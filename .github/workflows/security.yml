@@ -20,7 +20,7 @@ jobs:
       - name: Dependency audit
         run: npm audit --audit-level=high
       - name: Repository secret scan
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Verify source and built bundles contain no obvious secrets
