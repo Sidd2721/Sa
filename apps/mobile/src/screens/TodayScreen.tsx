@@ -66,9 +66,11 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
     [todayHook.data?.date],
   );
   const [form, setForm] = useState<DailyCardForm>(emptyDailyCardForm);
+  const [formDirty, setFormDirty] = useState(false);
   const [writeState, setWriteState] = useState<CardWriteState>('idle');
   const [writeError, setWriteError] = useState<string | null>(null);
   const [conflictServerEntry, setConflictServerEntry] = useState<Record<string, unknown> | null>(null);
+  const [conflictServerVersion, setConflictServerVersion] = useState<number | null>(null);
   const [clientVersion, setClientVersion] = useState(0);
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
 
@@ -120,26 +122,50 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
   );
 
   useEffect(() => {
+    setFormDirty(false);
+    setWriteState('idle');
+    setWriteError(null);
+    setConflictServerEntry(null);
+    setConflictServerVersion(null);
+  }, [selectedDate]);
+
+  useEffect(() => {
     const match = queuedItems.find((item) => item.payload.cardDate === selectedDate);
     if (match) {
       setForm(fromServerEntryPayload(match.payload.entry, match.payload.markComplete));
+      setFormDirty(false);
       setClientVersion(match.conflict?.serverVersion ?? match.payload.clientVersion);
       if (match.conflict) {
         setConflictServerEntry(match.conflict.serverEntry ?? null);
+        setConflictServerVersion(match.conflict.serverVersion ?? null);
         setWriteState('conflict');
         setWriteError(match.lastError ?? 'Another save updated this card on the server while your phone had edits.');
       } else {
         setConflictServerEntry(null);
+        setConflictServerVersion(null);
         setWriteState('queued');
         setWriteError(match.lockedReason ?? null);
       }
+      return;
+    }
+
+    if (formDirty) return;
+
+    if (todayHook.data?.saved && todayHook.data.entry) {
+      setForm(fromServerEntryPayload(todayHook.data.entry, todayHook.data.isComplete));
+      setClientVersion(todayHook.data.clientVersion);
     } else {
       setForm(emptyDailyCardForm);
-      setWriteState('idle');
-      setWriteError(null);
-      setConflictServerEntry(null);
+      setClientVersion(0);
     }
-  }, [queuedItems, selectedDate]);
+    setConflictServerEntry(null);
+    setConflictServerVersion(null);
+  }, [formDirty, queuedItems, selectedDate, todayHook.data?.clientVersion, todayHook.data?.entry, todayHook.data?.isComplete, todayHook.data?.saved]);
+
+  const updateForm = (updater: (prev: DailyCardForm) => DailyCardForm) => {
+    setFormDirty(true);
+    setForm(updater);
+  };
 
   const handleSave = async () => {
     if (!editable) return;
@@ -189,6 +215,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
         await queue.removeAfterConfirmed(userId, queueId);
         queuedCardsHook.retry();
       }
+      setFormDirty(false);
       setWriteState('saved');
       return;
     }
@@ -210,6 +237,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
 
     if (result?.conflict || saveDailyCard.state === 'conflict') {
       setConflictServerEntry(result?.serverEntry ?? null);
+      setConflictServerVersion(result?.serverVersion ?? null);
       setWriteState('conflict');
       setWriteError(result?.error ?? saveDailyCard.error ?? 'A newer version exists on the server.');
     } else {
@@ -225,8 +253,13 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
   const resolveConflict = (choice: 'local' | 'server') => {
     if (choice === 'server' && conflictServerEntry) {
       setForm(fromServerEntryPayload(conflictServerEntry, false));
+      setFormDirty(false);
+    }
+    if (conflictServerVersion !== null) {
+      setClientVersion(conflictServerVersion);
     }
     setConflictServerEntry(null);
+    setConflictServerVersion(null);
     setWriteState('idle');
   };
 
@@ -407,7 +440,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                   className="chip"
                   aria-pressed={form.sleep === preset}
                   disabled={!editable}
-                  onClick={() => setForm((prev) => ({ ...prev, sleep: preset }))}
+                  onClick={() => updateForm((prev) => ({ ...prev, sleep: preset }))}
                 >
                   {preset}
                 </button>
@@ -420,7 +453,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                 type="time"
                 value={form.sleep}
                 disabled={!editable}
-                onChange={(event) => setForm((prev) => ({ ...prev, sleep: event.target.value }))}
+                onChange={(event) => updateForm((prev) => ({ ...prev, sleep: event.target.value }))}
               />
             </label>
           </section>
@@ -441,7 +474,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                   className="chip"
                   aria-pressed={form.wake === preset}
                   disabled={!editable}
-                  onClick={() => setForm((prev) => ({ ...prev, wake: preset }))}
+                  onClick={() => updateForm((prev) => ({ ...prev, wake: preset }))}
                 >
                   {preset}
                 </button>
@@ -454,7 +487,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                 type="time"
                 value={form.wake}
                 disabled={!editable}
-                onChange={(event) => setForm((prev) => ({ ...prev, wake: event.target.value }))}
+                onChange={(event) => updateForm((prev) => ({ ...prev, wake: event.target.value }))}
               />
             </label>
           </section>
@@ -476,7 +509,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                   className="chip"
                   aria-pressed={form.chanting === preset}
                   disabled={!editable}
-                  onClick={() => setForm((prev) => ({ ...prev, chanting: preset }))}
+                  onClick={() => updateForm((prev) => ({ ...prev, chanting: preset }))}
                 >
                   {preset}
                 </button>
@@ -488,7 +521,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                 className="btn btn--secondary"
                 aria-label="Decrease chanting rounds"
                 disabled={!editable}
-                onClick={() => setForm((prev) => ({ ...prev, chanting: stepNumber(prev.chanting, -1, 0, 128) }))}
+                onClick={() => updateForm((prev) => ({ ...prev, chanting: stepNumber(prev.chanting, -1, 0, 128) }))}
               >
                 −
               </button>
@@ -503,7 +536,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                 value={form.chanting ?? ''}
                 disabled={!editable}
                 onChange={(event) =>
-                  setForm((prev) => ({
+                  updateForm((prev) => ({
                     ...prev,
                     chanting: event.target.value === '' ? null : Math.max(0, Number(event.target.value)),
                   }))
@@ -514,7 +547,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                 className="btn btn--secondary"
                 aria-label="Increase chanting rounds"
                 disabled={!editable}
-                onClick={() => setForm((prev) => ({ ...prev, chanting: stepNumber(prev.chanting, 1, 0, 128) }))}
+                onClick={() => updateForm((prev) => ({ ...prev, chanting: stepNumber(prev.chanting, 1, 0, 128) }))}
               >
                 +
               </button>
@@ -538,7 +571,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                   className="chip"
                   aria-pressed={form.reading === preset}
                   disabled={!editable}
-                  onClick={() => setForm((prev) => ({ ...prev, reading: preset }))}
+                  onClick={() => updateForm((prev) => ({ ...prev, reading: preset }))}
                 >
                   {preset}m
                 </button>
@@ -550,7 +583,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                 className="btn btn--secondary"
                 aria-label="Decrease reading minutes by 5"
                 disabled={!editable}
-                onClick={() => setForm((prev) => ({ ...prev, reading: stepNumber(prev.reading, -5, 0, 600) }))}
+                onClick={() => updateForm((prev) => ({ ...prev, reading: stepNumber(prev.reading, -5, 0, 600) }))}
               >
                 −5
               </button>
@@ -565,7 +598,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                 value={form.reading ?? ''}
                 disabled={!editable}
                 onChange={(event) =>
-                  setForm((prev) => ({
+                  updateForm((prev) => ({
                     ...prev,
                     reading: event.target.value === '' ? null : Math.max(0, Number(event.target.value)),
                   }))
@@ -576,7 +609,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                 className="btn btn--secondary"
                 aria-label="Increase reading minutes by 5"
                 disabled={!editable}
-                onClick={() => setForm((prev) => ({ ...prev, reading: stepNumber(prev.reading, 5, 0, 600) }))}
+                onClick={() => updateForm((prev) => ({ ...prev, reading: stepNumber(prev.reading, 5, 0, 600) }))}
               >
                 +5
               </button>
@@ -599,7 +632,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                   className="chip"
                   aria-pressed={form.hearing === preset}
                   disabled={!editable}
-                  onClick={() => setForm((prev) => ({ ...prev, hearing: preset }))}
+                  onClick={() => updateForm((prev) => ({ ...prev, hearing: preset }))}
                 >
                   {preset}m
                 </button>
@@ -611,7 +644,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                 className="btn btn--secondary"
                 aria-label="Decrease hearing minutes by 5"
                 disabled={!editable}
-                onClick={() => setForm((prev) => ({ ...prev, hearing: stepNumber(prev.hearing, -5, 0, 600) }))}
+                onClick={() => updateForm((prev) => ({ ...prev, hearing: stepNumber(prev.hearing, -5, 0, 600) }))}
               >
                 −5
               </button>
@@ -626,7 +659,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                 value={form.hearing ?? ''}
                 disabled={!editable}
                 onChange={(event) =>
-                  setForm((prev) => ({
+                  updateForm((prev) => ({
                     ...prev,
                     hearing: event.target.value === '' ? null : Math.max(0, Number(event.target.value)),
                   }))
@@ -637,7 +670,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                 className="btn btn--secondary"
                 aria-label="Increase hearing minutes by 5"
                 disabled={!editable}
-                onClick={() => setForm((prev) => ({ ...prev, hearing: stepNumber(prev.hearing, 5, 0, 600) }))}
+                onClick={() => updateForm((prev) => ({ ...prev, hearing: stepNumber(prev.hearing, 5, 0, 600) }))}
               >
                 +5
               </button>
@@ -666,7 +699,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                   className="chip"
                   aria-pressed={form.morning_program === value && value !== ''}
                   disabled={!editable}
-                  onClick={() => setForm((prev) => ({ ...prev, morning_program: value }))}
+                  onClick={() => updateForm((prev) => ({ ...prev, morning_program: value }))}
                 >
                   {label}
                 </button>
@@ -696,7 +729,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                   className="chip"
                   aria-pressed={form.sloka === value && value !== ''}
                   disabled={!editable}
-                  onClick={() => setForm((prev) => ({ ...prev, sloka: value }))}
+                  onClick={() => updateForm((prev) => ({ ...prev, sloka: value }))}
                 >
                   {label}
                 </button>
@@ -725,7 +758,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                 className="chip"
                 aria-pressed={form.day_rest_mode === 'blank'}
                 disabled={!editable}
-                onClick={() => setForm((prev) => ({ ...prev, day_rest_mode: 'blank', day_rest_minutes: null }))}
+                onClick={() => updateForm((prev) => ({ ...prev, day_rest_mode: 'blank', day_rest_minutes: null }))}
               >
                 Not filled
               </button>
@@ -734,7 +767,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                 className="chip"
                 aria-pressed={form.day_rest_mode === 'none'}
                 disabled={!editable}
-                onClick={() => setForm((prev) => ({ ...prev, day_rest_mode: 'none', day_rest_minutes: 0 }))}
+                onClick={() => updateForm((prev) => ({ ...prev, day_rest_mode: 'none', day_rest_minutes: 0 }))}
               >
                 No day rest (0m)
               </button>
@@ -745,7 +778,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                   className="chip"
                   aria-pressed={form.day_rest_mode === 'minutes' && form.day_rest_minutes === mins}
                   disabled={!editable}
-                  onClick={() => setForm((prev) => ({ ...prev, day_rest_mode: 'minutes', day_rest_minutes: mins }))}
+                  onClick={() => updateForm((prev) => ({ ...prev, day_rest_mode: 'minutes', day_rest_minutes: mins }))}
                 >
                   {mins}m
                 </button>
@@ -769,7 +802,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                   className="chip"
                   aria-pressed={form.seva === preset}
                   disabled={!editable}
-                  onClick={() => setForm((prev) => ({ ...prev, seva: preset }))}
+                  onClick={() => updateForm((prev) => ({ ...prev, seva: preset }))}
                 >
                   {preset}m
                 </button>
@@ -781,7 +814,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                 className="btn btn--secondary"
                 aria-label="Decrease seva minutes by 15"
                 disabled={!editable}
-                onClick={() => setForm((prev) => ({ ...prev, seva: stepNumber(prev.seva, -15, 0, 720) }))}
+                onClick={() => updateForm((prev) => ({ ...prev, seva: stepNumber(prev.seva, -15, 0, 720) }))}
               >
                 −15
               </button>
@@ -796,7 +829,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                 value={form.seva ?? ''}
                 disabled={!editable}
                 onChange={(event) =>
-                  setForm((prev) => ({
+                  updateForm((prev) => ({
                     ...prev,
                     seva: event.target.value === '' ? null : Math.max(0, Number(event.target.value)),
                   }))
@@ -807,7 +840,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                 className="btn btn--secondary"
                 aria-label="Increase seva minutes by 15"
                 disabled={!editable}
-                onClick={() => setForm((prev) => ({ ...prev, seva: stepNumber(prev.seva, 15, 0, 720) }))}
+                onClick={() => updateForm((prev) => ({ ...prev, seva: stepNumber(prev.seva, 15, 0, 720) }))}
               >
                 +15
               </button>
@@ -821,7 +854,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
                 placeholder="Short note (optional)"
                 value={form.seva_note}
                 disabled={!editable}
-                onChange={(event) => setForm((prev) => ({ ...prev, seva_note: event.target.value }))}
+                onChange={(event) => updateForm((prev) => ({ ...prev, seva_note: event.target.value }))}
               />
             </label>
           </section>
@@ -835,7 +868,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
               type="checkbox"
               checked={form.mark_complete}
               disabled={!editable}
-              onChange={(event) => setForm((prev) => ({ ...prev, mark_complete: event.target.checked }))}
+              onChange={(event) => updateForm((prev) => ({ ...prev, mark_complete: event.target.checked }))}
             />
             <span className="check-row__text">
               <strong>

@@ -10,8 +10,8 @@ values
   ('30000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'minor@test.invalid', crypt('TEST_ONLY_password', gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}', '{}'),
   ('30000000-0000-0000-0000-000000000006', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'inchargetest1@test.invalid', crypt('TEST_ONLY_password', gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}', '{}'),
   ('30000000-0000-0000-0000-000000000007', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'inchargetest2@test.invalid', crypt('TEST_ONLY_password', gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}', '{}'),
-  ('30000000-0000-0000-0000-000000000008', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'admin1@test.invalid', crypt('TEST_ONLY_password', gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}', '{}'),
-  ('30000000-0000-0000-0000-000000000009', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'admin2@test.invalid', crypt('TEST_ONLY_password', gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}', '{}')
+  ('30000000-0000-0000-0000-000000000008', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'radha_govinda@test.invalid', crypt('Lotus!Govinda72#Dawn', gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}', '{}'),
+  ('30000000-0000-0000-0000-000000000009', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'krishna_flute@test.invalid', crypt('BlueVenu$48!Melody', gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}', '{}')
 on conflict (id) do update set instance_id = excluded.instance_id;
 
 -- GoTrue scans token columns as strings; initialize the local fixtures instead of
@@ -39,8 +39,8 @@ values
   ('30000000-0000-0000-0000-000000000005', 'minor@test.invalid', 'TEST_ONLY Under Eighteen', (current_date - interval '15 years')::date, 'pending', null, null, null, null),
   ('30000000-0000-0000-0000-000000000006', 'inchargetest1@test.invalid', 'TEST_ONLY In Charge One', '1985-01-01', 'active', '10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', current_date - 365, null),
   ('30000000-0000-0000-0000-000000000007', 'inchargetest2@test.invalid', 'TEST_ONLY In Charge Two', '1985-01-01', 'active', '10000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000003', current_date - 365, null),
-  ('30000000-0000-0000-0000-000000000008', 'admin1@test.invalid', 'TEST_ONLY Admin One', '1980-01-01', 'active', '10000000-0000-0000-0000-000000000001', null, current_date - 365, null),
-  ('30000000-0000-0000-0000-000000000009', 'admin2@test.invalid', 'TEST_ONLY Admin Two', '1980-01-01', 'active', '10000000-0000-0000-0000-000000000002', null, current_date - 365, null)
+  ('30000000-0000-0000-0000-000000000008', 'radha_govinda@test.invalid', 'TEST_ONLY Admin One', '1980-01-01', 'active', '10000000-0000-0000-0000-000000000001', null, current_date - 365, null),
+  ('30000000-0000-0000-0000-000000000009', 'krishna_flute@test.invalid', 'TEST_ONLY Admin Two', '1980-01-01', 'active', '10000000-0000-0000-0000-000000000002', null, current_date - 365, null)
 on conflict (user_id) do update set
   email = excluded.email,
   full_name = excluded.full_name,

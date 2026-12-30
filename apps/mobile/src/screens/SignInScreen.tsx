@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { validateEmail, validatePassword } from '@sadhana/shared';
-import { KeyRound, LogIn, Mail, ShieldAlert, UserPlus } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, LogIn, Mail, ShieldAlert, UserPlus } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { configuredAuthClient, googleIntent } from '../auth/client';
 import { clientConfig } from '../config';
@@ -38,6 +38,8 @@ export function SignInScreen({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmation, setShowConfirmation] = useState(false);
   const [captchaToken, setCaptchaToken] = useState<string>();
   const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined;
   const authClient = useMemo(() => configuredAuthClient(), []);
@@ -235,15 +237,28 @@ export function SignInScreen({
           {effectiveMode !== 'reset' && (
             <label className="field">
               <span className="field__label">Password</span>
-              <input
-                data-testid="password"
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                autoComplete={effectiveMode === 'invited' ? 'new-password' : 'current-password'}
-                minLength={8}
-                required
-              />
+              <div className="password-row">
+                <input
+                  data-testid="password"
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete={effectiveMode === 'invited' ? 'new-password' : 'current-password'}
+                  minLength={8}
+                  required
+                />
+                <button
+                  type="button"
+                  className="btn btn--secondary password-toggle"
+                  data-testid="toggle-password-visibility"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                >
+                  {showPassword ? <EyeOff size={18} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.75} aria-hidden="true" />}
+                  <span>{showPassword ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
               {effectiveMode === 'invited' && <span className="caption">At least 8 characters.</span>}
             </label>
           )}
@@ -251,15 +266,28 @@ export function SignInScreen({
           {effectiveMode === 'invited' && (
             <label className="field">
               <span className="field__label">Confirm password</span>
-              <input
-                data-testid="password-confirmation"
-                type="password"
-                value={confirmation}
-                onChange={(event) => setConfirmation(event.target.value)}
-                autoComplete="new-password"
-                minLength={8}
-                required
-              />
+              <div className="password-row">
+                <input
+                  data-testid="password-confirmation"
+                  type={showConfirmation ? 'text' : 'password'}
+                  value={confirmation}
+                  onChange={(event) => setConfirmation(event.target.value)}
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                />
+                <button
+                  type="button"
+                  className="btn btn--secondary password-toggle"
+                  data-testid="toggle-confirm-password-visibility"
+                  aria-label={showConfirmation ? 'Hide confirm password' : 'Show confirm password'}
+                  aria-pressed={showConfirmation}
+                  onClick={() => setShowConfirmation((prev) => !prev)}
+                >
+                  {showConfirmation ? <EyeOff size={18} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.75} aria-hidden="true" />}
+                  <span>{showConfirmation ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
             </label>
           )}
 

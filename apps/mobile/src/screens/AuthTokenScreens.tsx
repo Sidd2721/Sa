@@ -1,7 +1,15 @@
+import { Capacitor } from '@capacitor/core';
 import type { EmailOtpType } from '@supabase/supabase-js';
-import { Download, KeyRound, MailCheck, RefreshCw, ShieldAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { mapAuthError, updatePasswordWithSession, verifyTokenHash } from '../auth/client';
+import { Download, Eye, EyeOff, KeyRound, LogIn, MailCheck, RefreshCw, ShieldAlert } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  completeWebOAuthCallback,
+  configuredAuthClient,
+  googleIntent,
+  mapAuthError,
+  updatePasswordWithSession,
+  verifyTokenHash,
+} from '../auth/client';
 import { APP_VERSION } from '../config';
 import { useSession } from '../data/hooks';
 import { AppShell } from '../ui/AppShell';
@@ -21,17 +29,48 @@ function parseOtpType(raw: string | null, fallback: EmailOtpType): EmailOtpType 
 
 export function AuthCallbackScreen({ maintenanceMessage = null }: { maintenanceMessage?: string | null }) {
   const session = useSession();
-  const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
-  const hashParams = typeof window !== 'undefined' && window.location.hash.startsWith('#')
-    ? new URLSearchParams(window.location.hash.slice(1))
-    : new URLSearchParams();
-  const rawError = params.get('error_description') ?? params.get('error') ?? hashParams.get('error_description') ?? hashParams.get('error');
+  const authClient = useMemo(() => configuredAuthClient(), []);
+  const android = Capacitor.getPlatform() === 'android';
+  const [callbackState, setCallbackState] = useState<'pending' | 'ok' | 'error'>('pending');
+  const [callbackError, setCallbackError] = useState<string | null>(null);
+  const [retryingGoogle, setRetryingGoogle] = useState(false);
+  const retrySessionRef = useRef(session.retry);
+  retrySessionRef.current = session.retry;
 
   useEffect(() => {
-    if (!rawError && session.data?.userId) {
+    let active = true;
+    void completeWebOAuthCallback(window.location.search, window.location.hash).then((result) => {
+      if (!active) return;
+      if (result.status === 'ok') {
+        setCallbackState('ok');
+        retrySessionRef.current();
+        navigateTo('/', true);
+      } else if (result.status === 'error') {
+        setCallbackState('error');
+        setCallbackError(result.message ?? 'Google sign-in could not be completed.');
+      }
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (callbackState === 'pending' && session.data?.userId) {
+      setCallbackState('ok');
       navigateTo('/', true);
     }
-  }, [rawError, session.data?.userId]);
+  }, [callbackState, session.data?.userId]);
+
+  const tryGoogleAgain = async () => {
+    setCallbackError(null);
+    setRetryingGoogle(true);
+    try {
+      await authClient.signInWithGoogle(googleIntent(android));
+    } catch (cause) {
+      setCallbackState('error');
+      setCallbackError(mapAuthError(cause));
+      setRetryingGoogle(false);
+    }
+  };
 
   return (
     <AppShell
@@ -41,17 +80,27 @@ export function AuthCallbackScreen({ maintenanceMessage = null }: { maintenanceM
       maintenanceMessage={maintenanceMessage}
       mainTestId="screen-auth-callback"
     >
-      {rawError ? (
+      {callbackState === 'error' ? (
         <section className="card stack-md">
           <StatePanel
             kind="error"
             title="Sign-in could not be completed"
-            message={mapAuthError(rawError)}
+            message={callbackError ?? 'Google sign-in was cancelled or could not be verified.'}
             testId="auth-callback-error"
           />
           <button
             type="button"
             className="btn btn--gold btn--full"
+            data-testid="auth-callback-retry-google"
+            disabled={retryingGoogle}
+            onClick={() => { void tryGoogleAgain(); }}
+          >
+            <LogIn size={20} strokeWidth={1.75} aria-hidden="true" />
+            <span>{retryingGoogle ? 'Opening Google…' : 'Try Google again'}</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn--secondary btn--full"
             data-testid="auth-callback-back"
             onClick={() => navigateTo('/sign-in', true)}
           >
@@ -77,6 +126,7 @@ export function AuthCallbackScreen({ maintenanceMessage = null }: { maintenanceM
           <button
             type="button"
             className="btn btn--ghost"
+            data-testid="auth-callback-back"
             onClick={() => navigateTo('/sign-in', true)}
           >
             Back to sign in
@@ -198,6 +248,8 @@ export function ResetPasswordScreen({ maintenanceMessage = null }: { maintenance
 
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmation, setShowConfirmation] = useState(false);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -311,28 +363,54 @@ export function ResetPasswordScreen({ maintenanceMessage = null }: { maintenance
             )}
             <label className="field">
               <span className="field__label">New password</span>
-              <input
-                type="password"
-                data-testid="reset-new-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                autoComplete="new-password"
-                minLength={8}
-                required
-              />
+              <div className="password-row">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  data-testid="reset-new-password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                />
+                <button
+                  type="button"
+                  className="btn btn--secondary password-toggle"
+                  data-testid="toggle-reset-password-visibility"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                >
+                  {showPassword ? <EyeOff size={18} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.75} aria-hidden="true" />}
+                  <span>{showPassword ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
               <span className="caption">At least 8 characters.</span>
             </label>
             <label className="field">
               <span className="field__label">Confirm new password</span>
-              <input
-                type="password"
-                data-testid="reset-confirm-password"
-                value={confirmation}
-                onChange={(event) => setConfirmation(event.target.value)}
-                autoComplete="new-password"
-                minLength={8}
-                required
-              />
+              <div className="password-row">
+                <input
+                  type={showConfirmation ? 'text' : 'password'}
+                  data-testid="reset-confirm-password"
+                  value={confirmation}
+                  onChange={(event) => setConfirmation(event.target.value)}
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                />
+                <button
+                  type="button"
+                  className="btn btn--secondary password-toggle"
+                  data-testid="toggle-reset-confirm-visibility"
+                  aria-label={showConfirmation ? 'Hide confirm password' : 'Show confirm password'}
+                  aria-pressed={showConfirmation}
+                  onClick={() => setShowConfirmation((prev) => !prev)}
+                >
+                  {showConfirmation ? <EyeOff size={18} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.75} aria-hidden="true" />}
+                  <span>{showConfirmation ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
             </label>
             <button
               type="submit"

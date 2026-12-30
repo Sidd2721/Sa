@@ -182,6 +182,25 @@ export function App() {
 
   if (session.status === 'offline') {
     if (session.data?.sessionWasPreviouslyEstablished) {
+      if (isSignedInEscapeRoute(pathname)) {
+        return (
+          <Suspense fallback={<LoadingFallback maintenanceMessage={maintenanceMessage} />}>
+            {pathname === '/delete-account' || pathname === '/settings/delete-account' ? (
+              <DeleteAccountScreen maintenanceMessage={maintenanceMessage} />
+            ) : (
+              <SettingsScreen maintenanceMessage={maintenanceMessage} />
+            )}
+          </Suspense>
+        );
+      }
+      const offlineGate = firstGate(session.data);
+      if (offlineGate !== 'today' && offlineGate !== 'sign-in') {
+        return (
+          <Suspense fallback={<LoadingFallback maintenanceMessage={maintenanceMessage} />}>
+            <GateScreen gate={offlineGate} maintenanceMessage={maintenanceMessage} />
+          </Suspense>
+        );
+      }
       return (
         <Suspense fallback={<LoadingFallback maintenanceMessage={maintenanceMessage} />}>
           {pathname === '/card' ? (
@@ -198,8 +217,6 @@ export function App() {
               pauseAnnouncements={pauseAnnouncements}
               maintenanceMessage={maintenanceMessage}
             />
-          ) : pathname === '/delete-account' || pathname === '/settings/delete-account' ? (
-            <DeleteAccountScreen maintenanceMessage={maintenanceMessage} />
           ) : pathname === '/settings/history' ? (
             <SettingsScreen subRoute="history" maintenanceMessage={maintenanceMessage} />
           ) : pathname === '/settings/permissions' ? (

@@ -13,7 +13,7 @@ type ClientEnv = ImportMetaEnv & {
   readonly VITE_TURNSTILE_SITE_KEY?: string;
 };
 
-const env = ((import.meta as ImportMeta & { env?: ClientEnv }).env ?? {}) as ClientEnv;
+const env = (import.meta.env ?? {}) as ClientEnv;
 const runtime: RuntimeEnvironment = env.VITE_SADHANA_ENV === 'live' ? 'live' : 'test';
 
 export const clientConfig = Object.freeze({

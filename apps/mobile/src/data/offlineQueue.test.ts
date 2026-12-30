@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   computeBackoffMs,
   drainOfflineQueue,
+  normalizeTodayCardRow,
   OfflineQueue,
   PersistentOfflineQueue,
   type QueueStorage,
@@ -122,5 +123,25 @@ describe('persistent offline queue', () => {
     assert.equal(phoneBItems[0]?.payload.entry.chanting, 12);
     assert.equal(phoneBItems[0]?.conflict?.serverVersion, 2);
     assert.equal(phoneBItems[0]?.conflict?.serverEntry?.chanting, 16);
+  });
+
+  it('normalizes TodayData server card rows cleanly for reload hydration', () => {
+    assert.deepEqual(normalizeTodayCardRow(null), {
+      saved: false,
+      entry: null,
+      isComplete: false,
+      clientVersion: 0,
+    });
+
+    assert.deepEqual(normalizeTodayCardRow({
+      entry: { chanting: 16, sleep: '22:00' },
+      is_complete: true,
+      client_version: 3,
+    }), {
+      saved: true,
+      entry: { chanting: 16, sleep: '22:00' },
+      isComplete: true,
+      clientVersion: 3,
+    });
   });
 });

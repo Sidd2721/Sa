@@ -118,7 +118,12 @@ export function googleProvider(isAndroid: boolean): AuthProvider {
 }
 
 export function isEmbeddedBrowser(userAgent: string): boolean {
-  return /; wv\)|\bVersion\/[^;]+ Mobile.*Safari|FBAN|FBAV|Instagram|Line\//i.test(userAgent);
+  if (/; wv\)|FBAN|FBAV|Instagram|Line\/|WhatsApp|MicroMessenger|Snapchat|LinkedInApp/i.test(userAgent)) {
+    return true;
+  }
+  const isIosWebKit = /(iPhone|iPad|iPod).*AppleWebKit/i.test(userAgent);
+  const hasBrowserToken = /Safari\/|CriOS\/|FxiOS\/|EdgiOS\/|OPiOS\//i.test(userAgent);
+  return isIosWebKit && !hasBrowserToken;
 }
 
 export type SignOutMode = 'local' | 'all-devices';

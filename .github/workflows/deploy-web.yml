@@ -1,28 +1,40 @@
-name: Verify web builds (Vercel)
+name: Verify and deploy web apps
 
 on:
-  pull_request: {}
+  pull_request:
   workflow_dispatch:
     inputs:
       target:
-        description: Target environment (TEST only; LIVE deployment is disabled in CI until APPROVE LIVE)
+        description: Test or live
         required: true
         default: test
         type: choice
-        options:
-          - test
+        options: [test, live]
+      confirm_live:
+        description: Type the manual approval flag for a Live deployment
+        required: false
+        default: false
+        type: boolean
+      preview:
+        description: Publish isolated workers.dev preview workers instead of named workers
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
-# Cloudflare Workers deployment is deprecated in favor of Vercel and intentionally disabled.
 jobs:
-  verify-vercel:
+  verify:
     runs-on: ubuntu-latest
     env:
       VITE_SADHANA_ENV: test
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_TEST_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_TEST_PUBLISHABLE_KEY }}
+      VITE_TURNSTILE_SITE_KEY: ${{ secrets.VITE_TURNSTILE_SITE_KEY }}
+      VITE_GOOGLE_WEB_CLIENT_ID: ${{ secrets.VITE_GOOGLE_WEB_CLIENT_ID }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -30,13 +42,11 @@ jobs:
       - run: npm ci
       - name: Enforce TEST Supabase host when configured
         shell: bash
-        env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_TEST_URL }}
         run: |
           set -euo pipefail
           TEST_HOST="bejrmaqxujrtezgezqiw.supabase.co"
           if [[ -z "${VITE_SUPABASE_URL:-}" ]]; then
-            echo "VITE_SUPABASE_URL not set in CI; running offline Vercel build verification only."
+            echo "VITE_SUPABASE_URL is not available to this build; continuing with offline source verification."
             exit 0
           fi
           ACTUAL_HOST="$(node -e "console.log(new URL(process.env.VITE_SUPABASE_URL).hostname)")"
@@ -44,23 +54,90 @@ jobs:
             echo "::error::TEST web verification must point to $TEST_HOST (got $ACTUAL_HOST)"
             exit 1
           fi
-      - name: Verify source, Vercel configs, and production web bundles (TEST)
-        env:
-          VITE_SADHANA_ENV: test
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_TEST_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_TEST_PUBLISHABLE_KEY }}
-          VITE_TURNSTILE_SITE_KEY: ${{ secrets.VITE_TURNSTILE_SITE_KEY }}
+      - name: Verify source, builds, and web security contract
         run: |
           npm run verify
           npm run test:e2e
-      - name: Verify Vercel output artifacts exist
+      - name: Verify Cloudflare Worker artifacts
         shell: bash
         run: |
           set -euo pipefail
-          for required in apps/mobile/vercel.json apps/mobile/dist/index.html apps/admin/vercel.json apps/admin/dist/index.html; do
-            if [[ ! -f "$required" ]]; then
-              echo "::error::Missing required Vercel build artifact: $required"
-              exit 1
-            fi
-          done
-          echo "Vercel build verification passed for apps/mobile and apps/admin (Cloudflare deploy disabled)." >> "$GITHUB_STEP_SUMMARY"
+          test -f workers/sadhana-web-worker.ts
+          test -f workers/wrangler.mobile.toml
+          test -f workers/wrangler.admin.toml
+          test -f apps/mobile/dist/index.html
+          test -f apps/admin/dist/index.html
+          grep -q "no-cache" workers/sadhana-web-worker.ts
+          grep -q "wss://\\*\\.supabase\\.co" workers/sadhana-web-worker.ts
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && (inputs.target == 'test' || inputs.confirm_live == true)
+    needs: verify
+    runs-on: ubuntu-latest
+    env:
+      TARGET_ENV: ${{ inputs.target }}
+      IS_PREVIEW: ${{ inputs.preview == true && 'true' || 'false' }}
+      VITE_SADHANA_ENV: ${{ inputs.target }}
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_TEST_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_TEST_PUBLISHABLE_KEY }}
+      VITE_TURNSTILE_SITE_KEY: ${{ secrets.VITE_TURNSTILE_SITE_KEY }}
+      VITE_GOOGLE_WEB_CLIENT_ID: ${{ secrets.VITE_GOOGLE_WEB_CLIENT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Validate deployment credentials without printing them
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] || { echo "::error::Missing CLOUDFLARE_API_TOKEN in the $TARGET_ENV environment"; exit 1; }
+          [[ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]] || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID in the $TARGET_ENV environment"; exit 1; }
+          [[ -n "${VITE_SUPABASE_URL:-}" ]] || { echo "::error::Missing VITE_SUPABASE_URL or SUPABASE_TEST_URL in the $TARGET_ENV environment"; exit 1; }
+          [[ -n "${VITE_SUPABASE_PUBLISHABLE_KEY:-}" ]] || { echo "::error::Missing VITE_SUPABASE_PUBLISHABLE_KEY or SUPABASE_TEST_PUBLISHABLE_KEY in the $TARGET_ENV environment"; exit 1; }
+          TEST_HOST="bejrmaqxujrtezgezqiw.supabase.co"
+          ACTUAL_HOST="$(node -e "console.log(new URL(process.env.VITE_SUPABASE_URL).hostname)")"
+          if [[ "$TARGET_ENV" == "test" && "$ACTUAL_HOST" != "$TEST_HOST" ]]; then
+            echo "::error::TEST deploy must point to $TEST_HOST (got $ACTUAL_HOST)"
+            exit 1
+          fi
+          if [[ "$TARGET_ENV" == "live" && "$ACTUAL_HOST" == "$TEST_HOST" ]]; then
+            echo "::error::LIVE deploy must not point to TEST host $TEST_HOST"
+            exit 1
+          fi
+      - name: Build web apps
+        run: npm run build
+      - name: Install pinned Wrangler major
+        run: npm install --global wrangler@4
+      - name: Deploy devotee web app
+        working-directory: apps/mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$IS_PREVIEW" == "true" ]]; then
+            WORKER_NAME="sadhana-mobile-preview-${GITHUB_RUN_ID}"
+            OUTPUT="$(wrangler deploy --config ../../workers/wrangler.mobile.toml --name "$WORKER_NAME" 2>&1 | tee /dev/stderr)"
+            PREVIEW_URL="$(printf '%s\n' "$OUTPUT" | grep -Eo 'https://[^[:space:]]+\.workers\.dev' | tail -n1 || true)"
+            [[ -n "$PREVIEW_URL" ]] || { echo "::error::Cloudflare did not return a reachable preview URL"; exit 1; }
+            echo "Mobile preview worker: $PREVIEW_URL" >> "$GITHUB_STEP_SUMMARY"
+          else
+            wrangler deploy --config ../../workers/wrangler.mobile.toml
+          fi
+      - name: Deploy dashboard web app
+        working-directory: apps/admin
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$IS_PREVIEW" == "true" ]]; then
+            WORKER_NAME="sadhana-admin-preview-${GITHUB_RUN_ID}"
+            OUTPUT="$(wrangler deploy --config ../../workers/wrangler.admin.toml --name "$WORKER_NAME" 2>&1 | tee /dev/stderr)"
+            PREVIEW_URL="$(printf '%s\n' "$OUTPUT" | grep -Eo 'https://[^[:space:]]+\.workers\.dev' | tail -n1 || true)"
+            [[ -n "$PREVIEW_URL" ]] || { echo "::error::Cloudflare did not return a reachable preview URL"; exit 1; }
+            echo "Admin preview worker: $PREVIEW_URL" >> "$GITHUB_STEP_SUMMARY"
+          else
+            wrangler deploy --config ../../workers/wrangler.admin.toml
+          fi

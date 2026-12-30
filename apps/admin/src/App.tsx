@@ -1,6 +1,6 @@
 import './styles/tokens.css';
 import './styles/admin.css';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { indiaDate } from '@sadhana/shared';
 import { canUseDashboard, STAFF_IDLE_MS, staffSessionExpired } from './auth/idleGuard';
 import { dashboardAccess, type DashboardSession } from './auth/roleGuard';
@@ -8,7 +8,15 @@ import { AdminSignIn } from './screens/AdminSignIn';
 import { DashboardScreen } from './screens/DashboardScreen';
 import { ThemeToggle } from './ui/ThemeToggle';
 import { isTestOnlyPreviewAllowed } from './ui/adminData';
-import { getCurrentStaffContext, restoreStaffSession, signOutStaff } from './auth/client';
+import {
+  completeStaffOAuthCallback,
+  getCurrentStaffContext,
+  getSupabaseClient,
+  isStaffOAuthCallbackUrl,
+  restoreStaffSession,
+  signOutStaff,
+  type RestoredStaffSession,
+} from './auth/client';
 
 type AuthState = {
   checking: boolean;
@@ -34,67 +42,114 @@ export function App() {
     forbiddenReason: null,
   }));
   const [staffEmail, setStaffEmail] = useState<string | null>(() => (previewAllowed ? 'Staff preview' : null));
+  const [callbackError, setCallbackError] = useState<string | null>(null);
   const lastActivityRef = useRef<number>(Date.now());
   const [now, setNow] = useState(() => Date.now());
+
+  const applyRestoredSession = useCallback((restored: RestoredStaffSession) => {
+    if (restored.kind === 'signed_out') {
+      setStaffEmail(null);
+      setAuth({
+        checking: false,
+        signedIn: false,
+        aal: 'aal1',
+        role: 'devotee',
+        centerId: null,
+        active: true,
+        accessUntil: null,
+        forbiddenReason: null,
+      });
+    } else if (restored.kind === 'totp_required') {
+      setStaffEmail(restored.email);
+      setAuth({
+        checking: false,
+        signedIn: true,
+        aal: 'aal1',
+        role: 'in_charge',
+        centerId: null,
+        active: true,
+        accessUntil: null,
+        forbiddenReason: null,
+      });
+    } else if (restored.kind === 'forbidden') {
+      setStaffEmail(restored.email);
+      setAuth({
+        checking: false,
+        signedIn: true,
+        aal: 'aal2',
+        role: 'devotee',
+        centerId: null,
+        active: false,
+        accessUntil: null,
+        forbiddenReason: restored.reason,
+      });
+    } else {
+      lastActivityRef.current = Date.now();
+      setStaffEmail(restored.email);
+      setAuth({
+        checking: false,
+        signedIn: true,
+        aal: 'aal2',
+        role: restored.context.role,
+        centerId: restored.context.center_id,
+        active: true,
+        accessUntil: null,
+        forbiddenReason: null,
+      });
+    }
+  }, []);
 
   useEffect(() => {
     if (previewAllowed) return undefined;
     let mounted = true;
-    void restoreStaffSession().then((restored) => {
-      if (!mounted) return;
-      if (restored.kind === 'signed_out') {
-        setStaffEmail(null);
-        setAuth({
-          checking: false,
-          signedIn: false,
-          aal: 'aal1',
-          role: 'devotee',
-          centerId: null,
-          active: true,
-          accessUntil: null,
-          forbiddenReason: null,
-        });
-      } else if (restored.kind === 'totp_required') {
-        setStaffEmail(restored.email);
-        setAuth({
-          checking: false,
-          signedIn: true,
-          aal: 'aal1',
-          role: 'in_charge',
-          centerId: null,
-          active: true,
-          accessUntil: null,
-          forbiddenReason: null,
-        });
-      } else if (restored.kind === 'forbidden') {
-        setStaffEmail(restored.email);
-        setAuth({
-          checking: false,
-          signedIn: true,
-          aal: 'aal2',
-          role: 'devotee',
-          centerId: null,
-          active: false,
-          accessUntil: null,
-          forbiddenReason: restored.reason,
-        });
-      } else {
-        lastActivityRef.current = Date.now();
-        setStaffEmail(restored.email);
-        setAuth({
-          checking: false,
-          signedIn: true,
-          aal: 'aal2',
-          role: restored.context.role,
-          centerId: restored.context.center_id,
-          active: true,
-          accessUntil: null,
-          forbiddenReason: null,
-        });
+    const isCallback = typeof window !== 'undefined'
+      && isStaffOAuthCallbackUrl(window.location.pathname, window.location.search, window.location.hash);
+
+    const bootstrap = async () => {
+      if (isCallback) {
+        const result = await completeStaffOAuthCallback(window.location.search, window.location.hash);
+        if (typeof window !== 'undefined') {
+          window.history.replaceState(null, '', '/');
+        }
+        if (!mounted) return;
+        if (result.status === 'error') {
+          setCallbackError(result.message);
+          applyRestoredSession({ kind: 'signed_out' });
+          return;
+        }
+        setCallbackError(null);
+        applyRestoredSession(result.session);
+        return;
       }
-    });
-    return () => { mounted = false; };
-  }, [previewAllowed]);
+
+      const restored = await restoreStaffSession();
+      if (!mounted) return;
+      applyRestoredSession(restored);
+    };
+
+    void bootstrap();
+
+    const client = getSupabaseClient();
+    const { data: listener } = client
+      ? client.auth.onAuthStateChange((event) => {
+          if (!mounted) return;
+          if (event === 'SIGNED_OUT') {
+            applyRestoredSession({ kind: 'signed_out' });
+            return;
+          }
+          if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'MFA_CHALLENGE_VERIFIED') {
+            void restoreStaffSession().then((restored) => {
+              if (mounted) applyRestoredSession(restored);
+            });
+          }
+        })
+      : { data: { subscription: { unsubscribe: () => undefined } } };
+
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+    };
+  }, [previewAllowed, applyRestoredSession]);
 
   useEffect(() => {
     if (!auth.signedIn) return undefined;
@@ -147,6 +202,7 @@ export function App() {
 
   const signOut = () => {
     lastActivityRef.current = Date.now();
+    setCallbackError(null);
     void signOutStaff();
     setStaffEmail(null);
     setAuth({
@@ -163,6 +219,7 @@ export function App() {
 
   const completeStaffSignIn = (email?: string) => {
     lastActivityRef.current = Date.now();
+    setCallbackError(null);
     if (email) setStaffEmail(email);
     void getCurrentStaffContext().then((context) => {
       setAuth({
@@ -192,13 +249,19 @@ export function App() {
   return (
     <div data-testid="dashboard-state">
       {gate === 'sign-in' && (
-        <AdminSignIn onAuthenticated={completeStaffSignIn} />
+        <AdminSignIn
+          initialError={callbackError}
+          onClearError={() => setCallbackError(null)}
+          onAuthenticated={completeStaffSignIn}
+        />
       )}
 
       {gate === 'totp' && (
         <AdminSignIn
           initialStep="totp-enrollment"
           initialEmail={staffEmail ?? ''}
+          initialError={callbackError}
+          onClearError={() => setCallbackError(null)}
           onAuthenticated={completeStaffSignIn}
         />
       )}
@@ -228,9 +291,14 @@ export function App() {
             <p>
               Staff dashboard access requires an active admin or center in-charge account within your allowed access dates and verified two-factor authentication.
             </p>
-            {auth.forbiddenReason && <p className="muted">{auth.forbiddenReason}</p>}
-            <button type="button" data-testid="forbidden-sign-out" onClick={signOut}>
-              Return to sign in
+            {staffEmail && (
+              <p className="muted" data-testid="forbidden-account-email">
+                Signed in as: <span className="mono">{staffEmail}</span>
+              </p>
+            )}
+            {auth.forbiddenReason && <p className="muted" data-testid="forbidden-reason">{auth.forbiddenReason}</p>}
+            <button type="button" className="btn-primary" data-testid="forbidden-sign-out" onClick={signOut}>
+              Sign out &amp; switch Google account
             </button>
           </div>
         </main>

@@ -26,9 +26,11 @@ import {
 import type { ReadHook, WriteHook, WriteState } from './contract';
 import {
   drainOfflineQueue,
+  normalizeTodayCardRow,
   PersistentOfflineQueue,
   type DrainSaveResult,
   type DrainSummary,
+  type HydratedTodayCard,
   type QueueItem,
   type QueueStorage,
 } from './offlineQueue';
@@ -40,7 +42,7 @@ import {
   upsertUserCachedPost,
 } from './updatesCache';
 
-export { drainOfflineQueue, formatSupportCode };
+export { drainOfflineQueue, formatSupportCode, normalizeTodayCardRow };
 
 export const QUEUE_UPDATED_EVENT = 'sadhana:queue-updated';
 
@@ -541,7 +543,17 @@ export type TodayData = Readonly<{
   saved: boolean;
   unlocked: boolean;
   editable: boolean;
+  entry: Record<string, unknown> | null;
+  isComplete: boolean;
+  clientVersion: number;
 }>;
+
+const emptyHydratedCard: HydratedTodayCard = {
+  saved: false,
+  entry: null,
+  isComplete: false,
+  clientVersion: 0,
+};
 
 export function useToday(selectedDate?: DateString): ReadHook<TodayData> {
   const client = getSupabaseClient();
@@ -551,6 +563,7 @@ export function useToday(selectedDate?: DateString): ReadHook<TodayData> {
   const fallbackEditable = isDateEditable(targetDate, new Date());
   const [editable, setEditable] = useState<boolean>(fallbackEditable);
   const [unlocked, setUnlocked] = useState<boolean>(false);
+  const [cardState, setCardState] = useState<HydratedTodayCard>(emptyHydratedCard);
   const [lockedReason, setLockedReason] = useState<string | null>(
     fallbackEditable ? null : CARD_LOCK_MESSAGES.date_locked!,
   );
@@ -560,19 +573,35 @@ export function useToday(selectedDate?: DateString): ReadHook<TodayData> {
     if (!client || (typeof navigator !== 'undefined' && !navigator.onLine)) {
       setEditable(localEditable);
       setUnlocked(false);
+      setCardState(emptyHydratedCard);
       setLockedReason(localEditable ? null : CARD_LOCK_MESSAGES.date_locked!);
       return;
     }
 
     const sessionRes = await client.auth.getSession();
-    if (!sessionRes.data.session?.user) {
+    const userId = sessionRes.data.session?.user.id;
+    if (!userId) {
       setEditable(localEditable);
       setUnlocked(false);
+      setCardState(emptyHydratedCard);
       setLockedReason(localEditable ? null : CARD_LOCK_MESSAGES.date_locked!);
       return;
     }
 
-    const rpcRes = await client.rpc('get_card_lock_status', { p_card_date: targetDate });
+    const [rpcRes, cardRes] = await Promise.all([
+      client.rpc('get_card_lock_status', { p_card_date: targetDate }),
+      client
+        .from('cards')
+        .select('entry,is_complete,client_version,score,last_saved_at')
+        .eq('user_id', userId)
+        .eq('card_date', targetDate)
+        .maybeSingle(),
+    ]);
+
+    if (!cardRes.error) {
+      setCardState(normalizeTodayCardRow(cardRes.data));
+    }
+
     if (rpcRes.error || !rpcRes.data || typeof rpcRes.data !== 'object') {
       setEditable(localEditable);
       setUnlocked(false);
@@ -608,7 +637,15 @@ export function useToday(selectedDate?: DateString): ReadHook<TodayData> {
   }, [checkLockStatus]);
 
   return {
-    data: { date: serverToday, saved: false, unlocked, editable },
+    data: {
+      date: serverToday,
+      saved: cardState.saved,
+      unlocked,
+      editable,
+      entry: cardState.entry,
+      isComplete: cardState.isComplete,
+      clientVersion: cardState.clientVersion,
+    },
     status: 'ready',
     error: null,
     lockedReason,
@@ -1185,8 +1222,8 @@ export function useSaveProfile(): WriteHook<ProfileWriteInput, boolean> {
     setState('saving');
     setError(null);
     if (!navigator.onLine || !client) {
-      setState('queued');
-      setError(!client ? 'Profile service is not configured.' : 'Saved locally; connect to send profile changes.');
+      setState('failed');
+      setError(!client ? 'Profile service is not configured.' : 'Profile updates require an internet connection.');
       return false;
     }
     const result = await client.rpc('update_my_profile', {
@@ -1220,8 +1257,8 @@ export function useSaveConsent(): WriteHook<ConsentWriteInput, boolean> {
     setState('saving');
     setError(null);
     if (!navigator.onLine || !client) {
-      setState('queued');
-      setError(!client ? 'Consent service is not configured.' : 'Connect to record consent.');
+      setState('failed');
+      setError(!client ? 'Consent service is not configured.' : 'Recording consent requires an internet connection.');
       return false;
     }
     const result = await client.rpc('record_consent', {

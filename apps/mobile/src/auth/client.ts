@@ -226,13 +226,96 @@ export async function updatePasswordWithSession(
   throwMappedError(error);
 }
 
-async function recordLoginEventBestEffort(client: SupabaseClient, provider: string): Promise<void> {
+async function recordLoginEventBestEffort(client: Pick<SupabaseClient, 'rpc'>, provider: string): Promise<void> {
   try {
     await client.rpc('record_login_event', { p_provider: provider });
   } catch {
     // Non-blocking audit event; never fail sign-in on transient logging failure.
   }
 }
+
+export async function startWebGoogleOAuth(
+  client: Pick<SupabaseClient, 'auth'>,
+  redirectTo?: string,
+): Promise<void> {
+  const { error } = await client.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      ...(redirectTo ? { redirectTo } : {}),
+      scopes: 'openid email profile',
+      queryParams: { prompt: 'select_account' },
+    },
+  });
+  throwMappedError(error);
+}
+
+export type WebOAuthCallbackResult = Readonly<{
+  status: 'ok' | 'error' | 'pending';
+  message?: string;
+}>;
+
+const pendingCodeExchanges = new Map<string, Promise<WebOAuthCallbackResult>>();
+
+export async function completeWebOAuthCallback(
+  urlSearch: string,
+  urlHash = '',
+  clientOverride?: Pick<SupabaseClient, 'auth' | 'rpc'>,
+): Promise<WebOAuthCallbackResult> {
+  const searchParams = new URLSearchParams(urlSearch);
+  const hashParams = new URLSearchParams(urlHash.startsWith('#') ? urlHash.slice(1) : urlHash);
+  const rawError =
+    searchParams.get('error_description') ??
+    searchParams.get('error') ??
+    hashParams.get('error_description') ??
+    hashParams.get('error');
+  if (rawError) {
+    return { status: 'error', message: mapAuthError(rawError) };
+  }
+
+  const client = clientOverride ?? getSupabaseClient();
+  if (!client) {
+    return {
+      status: 'error',
+      message: 'AUTH_NOT_CONFIGURED: connect the TEST Supabase project before using sign-in.',
+    };
+  }
+
+  const sessionRes = await client.auth.getSession();
+  if (sessionRes.error) {
+    return { status: 'error', message: mapAuthError(sessionRes.error) };
+  }
+  if (sessionRes.data.session?.user) {
+    await recordLoginEventBestEffort(client, 'google');
+    return { status: 'ok' };
+  }
+
+  const code = searchParams.get('code')?.trim();
+  if (!code) {
+    return { status: 'pending' };
+  }
+
+  const inFlight = pendingCodeExchanges.get(code);
+  if (inFlight) return inFlight;
+
+  const exchangePromise = (async (): Promise<WebOAuthCallbackResult> => {
+    const exchangeRes = await client.auth.exchangeCodeForSession(code);
+    if (exchangeRes.error) {
+      return { status: 'error', message: mapAuthError(exchangeRes.error) };
+    }
+    if (exchangeRes.data.session?.user) {
+      await recordLoginEventBestEffort(client, 'google');
+      return { status: 'ok' };
+    }
+    return { status: 'pending' };
+  })().finally(() => {
+    pendingCodeExchanges.delete(code);
+  });
+
+  pendingCodeExchanges.set(code, exchangePromise);
+  return exchangePromise;
+}
+
+export const resolveOAuthCallback = completeWebOAuthCallback;
 
 export function configuredAuthClient(): AuthClient {
   const client = getSupabaseClient();
@@ -244,13 +327,7 @@ export function configuredAuthClient(): AuthClient {
         await recordLoginEventBestEffort(client, 'google');
         return;
       }
-      const { error } = await client.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          ...(intent.redirectTo ? { redirectTo: intent.redirectTo } : {}),
-        },
-      });
-      throwMappedError(error);
+      await startWebGoogleOAuth(client, intent.redirectTo);
     },
     async signInWithPassword(email, password, captchaToken) {
       const { error } = await client.auth.signInWithPassword({

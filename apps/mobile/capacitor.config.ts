@@ -9,6 +9,15 @@ const config: CapacitorConfig = {
     PushNotifications: {
       presentationOptions: ['alert', 'banner', 'list', 'sound'],
     },
+    SocialLogin: {
+      providers: {
+        google: true,
+        facebook: false,
+        apple: false,
+        twitter: false,
+      },
+      logLevel: 1,
+    },
   },
 };
 

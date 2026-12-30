@@ -665,7 +665,7 @@ export function GateScreen({
   // gate === 'pending'
   const isUninvited = !session.data?.centerId;
   const pendingMessage = isUninvited
-    ? 'Your account is pending because this email has not been invited yet.'
+    ? 'This account authenticated, but your email is not invited to a center yet.'
     : message;
 
   return (
@@ -690,7 +690,7 @@ export function GateScreen({
         </div>
         <p className="muted">
           {isUninvited
-            ? 'Ask your center in-charge or administrator to invite this email address, then tap Continue.'
+            ? 'Ask your center in-charge or administrator to invite this email address, then tap Continue — or sign out to try a different account.'
             : 'Once your center in-charge approves your profile and assigns your batch, tap below to enter Today’s card.'}
         </p>
         <button
@@ -701,6 +701,16 @@ export function GateScreen({
         >
           Continue
         </button>
+        {isUninvited && (
+          <button
+            data-testid="pending-sign-out-switch"
+            type="button"
+            className="btn btn--secondary btn--full"
+            onClick={() => { void handleSignOutEscape(); }}
+          >
+            Sign out &amp; try another account
+          </button>
+        )}
         <div className="row-wrap">
           <button type="button" className="btn btn--ghost" onClick={() => { void handleSignOutEscape(); }}>
             Sign out

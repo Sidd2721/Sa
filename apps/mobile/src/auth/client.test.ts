@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  completeWebOAuthCallback,
   exchangeNativeGoogleToken,
   mapAuthError,
   sha256Hex,
+  startWebGoogleOAuth,
   verifyTokenHash,
   type AuthIntent,
   type SocialLoginBridge,
@@ -91,4 +93,63 @@ test('verifyTokenHash calls supabase.auth.verifyOtp and rejects empty token hash
   assert.deepEqual(received, { token_hash: 'hash-abc-123', type: 'signup' });
 
   await assert.rejects(verifyTokenHash('', 'recovery', fakeClient), /invalid|missing/i);
+});
+
+test('startWebGoogleOAuth passes openid email profile scopes and prompt select_account', async () => {
+  let captured: Record<string, unknown> | undefined;
+  const fakeClient = {
+    auth: {
+      async signInWithOAuth(input: Record<string, unknown>) {
+        captured = input;
+        return { error: null };
+      },
+    },
+  } as never;
+
+  await startWebGoogleOAuth(fakeClient, 'https://sadhana-mobile.vercel.app/auth/callback');
+  assert.deepEqual(captured, {
+    provider: 'google',
+    options: {
+      redirectTo: 'https://sadhana-mobile.vercel.app/auth/callback',
+      scopes: 'openid email profile',
+      queryParams: { prompt: 'select_account' },
+    },
+  });
+});
+
+test('completeWebOAuthCallback handles ?error, existing session, and PKCE ?code exchange cleanly', async () => {
+  const errResult = await completeWebOAuthCallback('?error=access_denied&error_description=User+cancelled', '', {} as never);
+  assert.equal(errResult.status, 'error');
+  assert.match(errResult.message ?? '', /cancelled/i);
+
+  const hashErrResult = await completeWebOAuthCallback('', '#error_description=Access+blocked', {} as never);
+  assert.equal(hashErrResult.status, 'error');
+  assert.match(hashErrResult.message ?? '', /testing mode|access blocked/i);
+
+  let exchangeCalls = 0;
+  const alreadySignedInClient = {
+    auth: {
+      async getSession() { return { data: { session: { user: { id: 'u1' } } }, error: null }; },
+      async exchangeCodeForSession() { exchangeCalls += 1; return { data: { session: null }, error: null }; },
+    },
+    rpc: async () => ({ error: null }),
+  } as never;
+  const existing = await completeWebOAuthCallback('?code=pkce-already', '', alreadySignedInClient);
+  assert.equal(existing.status, 'ok');
+  assert.equal(exchangeCalls, 0);
+
+  let exchangedCode: string | null = null;
+  const pkceClient = {
+    auth: {
+      async getSession() { return { data: { session: null }, error: null }; },
+      async exchangeCodeForSession(code: string) {
+        exchangedCode = code;
+        return { data: { session: { user: { id: 'u2' } } }, error: null };
+      },
+    },
+    rpc: async () => ({ error: null }),
+  } as never;
+  const exchanged = await completeWebOAuthCallback('?code=pkce-123', '', pkceClient);
+  assert.equal(exchanged.status, 'ok');
+  assert.equal(exchangedCode, 'pkce-123');
 });

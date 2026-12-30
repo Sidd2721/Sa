@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Copy, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Copy, Eye, EyeOff, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
   beginStaffSignIn,
+  beginStaffGoogleSignIn,
   completeStaffTotpEnrollment,
   signOutStaff,
   startStaffTotpEnrollment,
@@ -15,6 +16,10 @@ type SignInStep = 'password' | 'challenge' | 'enroll';
 
 function friendlyAuthError(message: string): string {
   if (/invalid login credentials/i.test(message)) return 'Incorrect email or password.';
+  if (/access_denied|cancelled|canceled/i.test(message)) return 'Google sign-in was cancelled. You can try again below.';
+  if (/GOOGLE_WEB_CLIENT_ID_NOT_CONFIGURED/i.test(message)) return 'Google sign-in is not configured for this dashboard deployment.';
+  if (/redirect_uri_mismatch/i.test(message)) return 'Google redirect is not configured for this dashboard URL.';
+  if (/provider.*not enabled|unsupported provider/i.test(message)) return 'Google sign-in is not enabled in the authentication provider.';
   if (/staff_required/i.test(message)) return 'This account does not have active staff access.';
   if (/staff_aal2_required/i.test(message)) return 'Two-factor authenticator verification is required.';
   if (/invalid.*code|otp|totp/i.test(message)) return 'That 6-digit authenticator code was not accepted. Check your device clock and try again.';
@@ -26,21 +31,37 @@ export function AdminSignIn({
   onAuthenticated,
   initialStep = 'password',
   initialEmail = '',
+  initialError = null,
+  onClearError,
 }: {
   onAuthenticated?: (email?: string) => void;
   initialStep?: 'password' | 'totp-enrollment';
   initialEmail?: string;
+  initialError?: string | null;
+  onClearError?: () => void;
 } = {}) {
   const [step, setStep] = useState<SignInStep>(initialStep === 'totp-enrollment' ? 'enroll' : 'password');
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState('');
   const [challenge, setChallenge] = useState<TotpChallenge | null>(null);
   const [enrollment, setEnrollment] = useState<TotpEnrollmentData | null>(null);
   const [copiedSecret, setCopiedSecret] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => (initialError ? friendlyAuthError(initialError) : null));
   const [saving, setSaving] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
+
+  useEffect(() => {
+    if (initialError) {
+      setError(friendlyAuthError(initialError));
+    }
+  }, [initialError]);
+
+  const clearErrors = () => {
+    setError(null);
+    onClearError?.();
+  };
 
   const beginEnrollmentFlow = useCallback(async () => {
     setSaving(true);
@@ -74,7 +95,7 @@ export function AdminSignIn({
 
   const submitPassword = async () => {
     setSaving(true);
-    setError(null);
+    clearErrors();
     setEnrollment(null);
     try {
       const nextChallenge = await beginStaffSignIn(email, password);
@@ -97,10 +118,21 @@ export function AdminSignIn({
     }
   };
 
+  const submitGoogle = async () => {
+    setSaving(true);
+    clearErrors();
+    try {
+      await beginStaffGoogleSignIn();
+    } catch (cause) {
+      setError(friendlyAuthError(cause instanceof Error ? cause.message : 'Unable to start Google sign-in.'));
+      setSaving(false);
+    }
+  };
+
   const submitTotp = async () => {
     if (!challenge) return;
     setSaving(true);
-    setError(null);
+    clearErrors();
     try {
       await verifyStaffTotp(challenge, code);
       setAuthenticated(true);
@@ -115,7 +147,7 @@ export function AdminSignIn({
   const submitEnrollmentCode = async () => {
     if (!enrollment) return;
     setSaving(true);
-    setError(null);
+    clearErrors();
     try {
       await completeStaffTotpEnrollment(enrollment.factorId, code);
       setAuthenticated(true);
@@ -143,7 +175,7 @@ export function AdminSignIn({
     setEnrollment(null);
     setCode('');
     setPassword('');
-    setError(null);
+    clearErrors();
     setStep('password');
   };
 
@@ -179,26 +211,57 @@ export function AdminSignIn({
                 type="email"
                 aria-label="Staff email"
                 value={email}
-                onChange={(event) => setEmail(event.target.value)}
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                  if (error) clearErrors();
+                }}
                 autoComplete="username"
                 required
               />
             </label>
             <label className="field">
               Password
-              <input
-                data-testid="staff-password"
-                type="password"
-                aria-label="Password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                autoComplete="current-password"
-                required
-              />
+              <div className="password-input-wrap">
+                <input
+                  data-testid="staff-password"
+                  type={showPassword ? 'text' : 'password'}
+                  aria-label="Password"
+                  value={password}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    if (error) clearErrors();
+                  }}
+                  autoComplete="current-password"
+                  required
+                />
+                <button
+                  type="button"
+                  className="btn-ghost password-toggle-btn"
+                  data-testid="staff-password-toggle"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((curr) => !curr)}
+                >
+                  {showPassword ? <EyeOff size={18} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.75} aria-hidden="true" />}
+                  <span>{showPassword ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
             </label>
             <button className="btn-primary" data-testid="staff-submit" type="submit" disabled={saving}>
               {saving ? 'Checking credentials…' : 'Continue to authenticator'}
             </button>
+            <button
+              className="btn-secondary"
+              data-testid="staff-google-submit"
+              type="button"
+              disabled={saving}
+              onClick={() => { void submitGoogle(); }}
+            >
+              {saving ? 'Opening Google…' : 'Continue with Google'}
+            </button>
+            <p className="muted" data-testid="staff-google-totp-notice">
+              Google sign-in still requires an active staff role and two-factor authenticator verification.
+            </p>
           </form>
         )}
 
@@ -210,7 +273,10 @@ export function AdminSignIn({
               void submitTotp();
             }}
           >
-            <p className="muted">Enter the 6-digit code from your authenticator app to unlock the staff dashboard.</p>
+            <p className="muted">
+              {email ? `Signing in as ${email}. ` : ''}
+              Enter the 6-digit code from your authenticator app to unlock the staff dashboard.
+            </p>
             <label className="field">
               Authenticator code
               <input
@@ -231,7 +297,7 @@ export function AdminSignIn({
                 {saving ? 'Verifying…' : 'Verify code'}
               </button>
               <button type="button" data-testid="staff-totp-back" onClick={resetToPassword}>
-                Back
+                Sign out &amp; switch account
               </button>
             </div>
           </form>
@@ -323,7 +389,7 @@ export function AdminSignIn({
                     New QR
                   </button>
                   <button type="button" data-testid="totp-enroll-back" disabled={saving} onClick={resetToPassword}>
-                    Back
+                    Sign out &amp; switch account
                   </button>
                 </div>
               </form>
@@ -335,7 +401,7 @@ export function AdminSignIn({
                   Try authenticator setup again
                 </button>
                 <button type="button" data-testid="totp-enroll-back" onClick={resetToPassword}>
-                  Back
+                  Sign out &amp; switch account
                 </button>
               </div>
             )}

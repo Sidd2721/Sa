@@ -821,3 +821,291 @@ All commands ran in `C:\dev\Sadhana`:
 1. Complete Owner Actions in `release-pack/README.md` (rotate Supabase DB password/PAT, supply IPv4 Session pooler string, `MY VALUES`, `google-services.json`, FCM SA JSON, Google OAuth clients, Resend domain).
 2. Run Phase 1 hosted TEST dry-run & push, deploy Edge Functions, run `scripts/check-hosted-settings.mjs`, and deploy both apps to Vercel.
 3. Build signed release APK/AAB (`1.0.0` / `1`), register release SHA-1, and execute `release-pack/CLIENT_SIGNOFF_SHEET.md` tests `1–20`.
+
+---
+
+## MAIN BRANCH FINAL RECONCILIATION — 2026-12-30 13:00 IST
+
+### DONE
+
+- Detected and reconciled the newly advanced remote `release/final` tip through `6b1d638` into the local `main` merge in progress, including workflow hardening, error redaction, hosted-settings preflight, release-pack documents, offline/Android regressions, and the latest contract tests.
+- Retained the AGENTS.md-required Cloudflare deployment workflow in `main`; the Vercel files and historical release ledger remain available as provenance, but no new hosted deployment is claimed by this session.
+- Post-merge verification passed on this exact tree: core verify, E2E, all seven security tests, secret scan, and high-severity npm audit. The previous verified code/APK evidence remains above; this section is the authoritative continuation record.
+
+### COMMANDS RUN
+
+- `git fetch origin`, `git ls-remote --heads origin`, and ancestry checks — detected the new `release/final` tip; merge is being reconciled before the next push.
+- Targeted conflict resolution kept the holder-owned Cloudflare deployment path, added safe `SUPABASE_TEST_URL` / `SUPABASE_TEST_PUBLISHABLE_KEY` fallbacks, and retained the newer release-candidate handoff ledger.
+- `npm run verify` — PASS: lint/typecheck, 5 root, 10 admin, 20 mobile, 17 shared tests, 28-table RLS/grant check, 24 database tests, and both builds.
+- `npm run test:e2e` — PASS, 3 tests; `node --test tests/security/*.test.mjs` — PASS, 7 tests; `npm run secret-scan` — PASS; `npm audit --audit-level=high` — PASS, 0 vulnerabilities.
+
+### NOT DONE
+
+- Push the resulting merge commit and re-check that every remote branch tip is contained in GitHub `main`.
+
+### BLOCKED
+
+- Hosted Test deployment, physical-device FCM receipt, official scoring inputs, production signing, and owner-only provider/legal values remain blocked exactly as listed above.
+
+### CONTRACT CHANGES
+
+- Added release-candidate error reporting/scrubbing, hosted-settings checks, release-pack sign-off and ownership documents, Android/workflow hardening, and additional security/offline regression coverage from the newly advanced release branch.
+
+### NEXT
+
+1. Finish the post-merge verification gates.
+2. Commit and push the reconciled merge under the GitHub holder identity.
+3. Verify the final remote SHA, GitHub author/committer mapping, and all branch-tip ancestry twice.
+
+---
+
+## FINAL PUSH VERIFICATION — 2026-12-30 13:04 IST
+
+### DONE
+
+- Final pushed `main` head before this documentation closeout: `a82f94db6bf5fdc7545915e76eb56df07b9b5229`, authored and committed as `Av27 (Avadut)` and linked by GitHub to `Sidd2721`.
+- Direct remote check: local and `refs/heads/main` matched exactly; worktree was clean.
+- Remote branch containment check: `release/final`, all four published Dependabot branches, and `main` were each reachable from `main` at verification time.
+- Independent GitHub API check: head/tree complete and untruncated; required monorepo, Android, Supabase, handoff, release-pack, and audit paths present. Recent API history shows holder-authored merge/fix commits and correctly attributed Dependabot bot commits.
+
+### NOT DONE / BLOCKED
+
+- Hosted Test deployment, real Supabase synthetic-account integration, physical Android FCM delivery, official scoring inputs, signed release artifact, and production approval remain owner-only blockers. No completion claim is made for those items.
+
+## INDEPENDENT GITHUB / VERCEL VERIFICATION — 2026-12-30
+
+This verification supersedes any earlier handoff claim that was not reproducible from
+the current workspace.
+
+### GITHUB
+
+- `C:\Users\avadu\OneDrive\Desktop\Sadhana` is not a standalone Git repository;
+  `git rev-parse --show-toplevel` resolves to `C:\Users\avadu\OneDrive\Desktop`.
+- The parent Desktop repository has no configured remote in this workspace.
+- The current parent HEAD is `babefdfa` on `main`, but it is an unrelated Desktop
+  repository and must not be treated as a Sadhana commit.
+- Sadhana appears as one untracked directory entry in the parent worktree alongside
+  unrelated Desktop changes. No Sadhana commit or GitHub push can be verified from this
+  checkout.
+- No commit or push was attempted because doing so would mix Sadhana with unrelated
+  Desktop files and no GitHub repository URL/remote was provided.
+
+### VERCEL
+
+- Vercel project `sadhana-mobile`: production deployment `Ready`, public URL
+  `https://sadhana-mobile.vercel.app`, root `apps/mobile`, build command `npm run build`.
+- Vercel project `sadhana-admin`: production deployment `Ready`, public URL
+  `https://sadhana-admin-delta.vercel.app`, root `apps/admin`, build command `npm run build`.
+- Both projects report no configured repository link. Therefore the deployed artifacts
+  cannot be proven to originate from a GitHub commit.
+- Public route checks passed for mobile `/`, `/privacy`, `/terms`,
+  `/delete-account-request`, `/auth/confirm`, `/sw.js`, and admin `/` and `/overview`.
+  Each returned HTTP 200 with CSP, HSTS and `X-Frame-Options: DENY`; admin also returned
+  `X-Robots-Tag: noindex, nofollow`.
+- Public bundles reference the Mumbai Test Supabase project and no longer contain the
+  old `NATIVE_GOOGLE_NOT_CONFIGURED` marker.
+- Public static deployment is working; authenticated application behavior remains
+  blocked because the hosted Test schema/functions still return HTTP 404.
+
+### BLOCKED OWNER ACTIONS
+
+1. Provide the intended GitHub repository URL and authorize the Sadhana repository
+   push, or initialize a standalone Git repository for this directory.
+2. Link both Vercel projects to that GitHub repository/branch and configure the protected
+   Test environment variables.
+3. Trigger a GitHub/Vercel deployment from the committed Sadhana SHA, then verify the
+   deployment metadata contains that SHA.
+
+## HOSTED ADMIN LOGIN CHECK — 2026-12-30
+
+- The exact hosted Vercel login `radha_govinda@test.invalid` with the TEST_ONLY password
+  returned Supabase Auth `invalid_credentials` (HTTP 400).
+- The Vercel admin project contains only `VITE_SUPABASE_URL`,
+  `VITE_SUPABASE_PUBLISHABLE_KEY` and `VITE_SADHANA_ENV`; no service/admin credential is
+  configured.
+- This confirms the TEST_ONLY local seed account is not a hosted Auth account. Changing
+  the client login form cannot fix it, and a preview/demo bypass is forbidden.
+- Required hosted fix: deploy the Test migrations/functions, create a confirmed Test
+  Auth user through the protected first-admin flow, assign the admin role, enroll that
+  user’s TOTP factor, then test the credentials on the Vercel admin URL.
+
+## CLOUDFLARE CUSTOMER-EXPERIENCE FIX — 2026-12-30
+
+### DONE
+
+- Fixed the Cloudflare Worker cache policy so `/`, `/index.html`, and `/sw.js` are
+  never cached, hashed `/assets/*` remain immutable, and error responses are not
+  cached. This prevents customers from being stuck on an old broken SPA shell.
+- Expanded the Worker CSP to match the web authentication contract: Supabase HTTPS and
+  WSS, Google OAuth, Google-hosted images/fonts, and Turnstile are allowed without
+  weakening frame, base, or form restrictions.
+- Added an explicit `APP_KIND` Worker variable. The admin Worker now sends
+  `X-Robots-Tag: noindex, nofollow`, matching the Vercel admin deployment.
+- Restricted SPA fallback to GET/HEAD requests so API-like non-GET requests are not
+  accidentally rewritten to `index.html`.
+- Reworked `.github/workflows/deploy-web.yml`: pull requests verify source/build
+  contracts only; manual Test/Live deploys require Cloudflare credentials and the
+  correct Supabase host; preview deploys use a real isolated Worker deployment and
+  fail if Cloudflare does not return a reachable workers.dev URL. The previous
+  `versions upload` step, which did not publish a reachable preview, is gone.
+- Added `tests/e2e/cloudflare-worker.test.mjs` regression coverage.
+
+### COMMANDS RUN
+
+- `npm run build` — PASS for mobile and admin web bundles.
+- `npm test` — PASS: root/shared/admin/mobile suites, 52 tests total in this run.
+- `npm run typecheck` — PASS for all workspaces.
+- `npm run test:e2e` — PASS: 6 tests, including 3 Cloudflare regression tests.
+- `npm exec tsc -- --noEmit workers/sadhana-web-worker.ts --lib ES2022,DOM --target ES2022 --module ESNext --skipLibCheck` — PASS.
+- `npx wrangler deploy --dry-run --config workers/wrangler.mobile.toml` — BLOCKED
+  locally because this environment could not resolve `registry.npmjs.org`; no
+  Cloudflare deployment or R2 mutation was attempted.
+
+### NOT DONE
+
+- A real Cloudflare Test Worker deployment and public smoke test have not been run in
+  this session. The repository workflow is ready for the owner’s authorized GitHub
+  environment, but deployment cannot be claimed from local source tests.
+
+### BLOCKED
+
+- The Cloudflare workflow needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
+  in the protected GitHub `test` environment. It also needs the client-safe Test
+  Supabase URL/publishable key. These values must not be committed or printed.
+- R2 remains unchanged and deferred as requested.
+
+### CONTRACT CHANGES
+
+- `workers/sadhana-web-worker.ts` now owns Cloudflare cache headers and the shared
+  web CSP; `workers/wrangler.*.toml` supplies `APP_KIND` and enables workers.dev for
+  explicitly requested previews.
+- Pull requests no longer publish Cloudflare workers or claim preview URLs. Only a
+  manual workflow dispatch deploys Test/Live; Live still requires the explicit
+  `confirm_live` input and protected environment approval.
+
+### NEXT
+
+1. Commit these changes on the standalone Sadhana Git repository and push only after
+   the correct GitHub remote/authorization is confirmed.
+2. Run `Verify and deploy web apps` with `target=test` and `preview=true`.
+3. Open both returned preview URLs and check `/`, a deep route, `/sw.js`, Google
+   redirect start, and Supabase realtime connection before any Live approval.
+
+## GOOGLE OAUTH CALLBACK VERIFICATION — 2026-12-30
+
+### DONE
+
+- Read-only HTTP probe of
+  `https://bejrmaqxujrtezgezqiw.supabase.co/auth/v1/callback` returned HTTP `303`.
+  This is the expected callback redirect response for a direct request without an
+  OAuth authorization code and state; it proves the endpoint is reachable, not that
+  a real user has completed Google sign-in.
+- Owner-provided Supabase Google provider screenshot shows the exact callback URL,
+  a Web client ID, a configured but masked OAuth client secret, nonce checks enabled,
+  and “Allow users without an email” disabled.
+- Admin web Google sign-in is implemented through Supabase browser OAuth and does not
+  require a Google client secret or a browser `VITE_GOOGLE_WEB_CLIENT_ID`. Native
+  Android Google sign-in still uses the public Web client ID in the Android build.
+
+### NOT RUN / BLOCKED
+
+- A real Google account round trip remains NOT RUN because hosted Test migrations,
+  staff role data, and a confirmed test account are not available in this workspace.
+  The callback probe must not be described as a successful account login.
+- The owner must add the deployed app callback URLs to Supabase Auth URL Configuration:
+  `https://sadhana-mobile.vercel.app/auth/callback` and
+  `https://sadhana-admin-delta.vercel.app/auth/callback`. Add any Cloudflare preview
+  callback URL only after the workflow returns its real workers.dev hostname.
+
+## DEPLOYMENT VERIFICATION — 2026-12-30
+
+### DONE
+
+- GitHub `origin/main` matches pushed SHA `19ee18419ebfbe5e623bbfbca6c933e546d4fc78`.
+- GitHub CI and Security/dependency checks passed for that SHA.
+- Vercel mobile production deployment is Ready and aliased to
+  `https://sadhana-mobile.vercel.app`. The served bundle contains the public Google
+  Web client ID and Turnstile site key; no OAuth or Turnstile secret is in the bundle.
+- Vercel admin production is Ready at `https://sadhana-admin-delta.vercel.app`; public
+  smoke checks returned HTTP 200 for `/` and `/overview`, with CSP, HSTS, DENY frame
+  protection, and `noindex, nofollow`. The served bundle contains the admin Google
+  sign-in button.
+- The Cloudflare workflow's verify job passed on SHA `19ee184`. The deploy job reached
+  Cloudflare but failed at `workers/scripts/*/assets-upload-session` with `No access
+  to the specified resource`.
+- The screenshot showing Google APIs traffic/errors as “No data” is informational and
+  is not a sign-in failure. Supabase Google OAuth does not require enabling unrelated
+  APIs; OAuth consent, a Web OAuth client, the Supabase callback, and test users are
+  the relevant setup.
+
+### BLOCKED OWNER ACTIONS
+
+- Replace the GitHub Test `CLOUDFLARE_API_TOKEN` with an account-scoped token that has
+  `Workers Scripts: Write`/`Workers Scripts: Edit` or `Workers Admin`. The current
+  token authenticates but lacks permission to upload Worker static assets. Then rerun
+  workflow run `52714031371` or dispatch `Verify and deploy web apps` with `target=test`
+  and `preview=true`.
+- A Google login started from `http://localhost:5173` returns to localhost by design.
+  Keep the local Vite server running for local testing, or start from the Vercel URL
+  to return to Vercel. The Vercel bundle uses `window.location.origin`; it does not
+  hard-code localhost for browser redirects.
+- Rotate the Google OAuth client secret, Cloudflare API token, and Turnstile secret
+  because they were pasted into chat. Do not put any of these secrets in Vercel,
+  GitHub client variables, the APK, or the repository.
+
+### FINISHER HANDOFF
+
+1. Rotate the exposed provider secrets and replace only the new Cloudflare deployment
+   token in GitHub Test secrets.
+2. Rerun the Cloudflare Test workflow and verify both returned Worker URLs, `/`, a
+   deep route, `/sw.js`, and security headers.
+3. In Google Auth Platform, finish the Get started flow, add the real tester email,
+   and register the Supabase callback URI. Verify a real Google account on the Vercel
+   mobile and admin URLs; admin still requires TOTP and active staff role.
+4. Keep R2 unchanged until the owner separately approves R2 setup and supplies rotated
+   R2 credentials.
+
+
+---
+
+## WAVE 3 AUTH, CARD-RELOAD, CLOUDFLARE & WORKFLOW VERIFICATION — 2026-12-30
+
+### DONE
+
+- **Mobile Auth, PKCE Callback, Embedded Browser & Card Reload (`packages/shared/`, `apps/mobile/`):**
+  - Updated `startWebGoogleOAuth` (`apps/mobile/src/auth/client.ts`) to send `scopes: 'openid email profile'` and `queryParams: { prompt: 'select_account' }` while keeping native `@capgo/capacitor-social-login` SHA-256 hex digest nonce unchanged.
+  - Exported `completeWebOAuthCallback(urlSearch, urlHash)` (`resolveOAuthCallback` alias) handling `?error` / `?error_description` / `#error_description`, existing sessions, and `?code=` exchange without duplicate calls.
+  - Fixed `isEmbeddedBrowser` (`packages/shared/src/auth.ts`) to allow iPhone Safari / iOS Chrome while blocking Android WebView and iOS WKWebView/in-app browsers.
+  - Fixed `useSaveProfile` / `useSaveConsent` offline state (`'failed'`, not `'queued'`), added `TodayData` server-card hydration (`saved`, `entry`, `isComplete`, `clientVersion`), hydrated `TodayScreen` on reload when no local queued draft exists, enforced `firstGate` offline when `sessionWasPreviouslyEstablished`, added password Show/Hide toggles (`SignInScreen`, `ResetPasswordScreen`), and added 1-click **"Sign out & try another account"** on uninvited `PendingScreen`.
+- **Admin Google PKCE Auth, Staff Guard & 50-Row Pagination (`apps/admin/`):**
+  - Enabled `flowType: 'pkce'`, `scopes: 'openid email profile'`, `prompt: 'select_account'` (without raw `nonce`) in `beginStaffGoogleSignIn()`.
+  - Enforced `checkStaffEligibility()` (`staff_members` + active `profiles.status` + `access_until`) BEFORE `totp_required` so non-staff / uninvited / inactive Google users immediately hit `forbidden` with **"Sign out & switch Google account"**.
+  - Handled `/auth/callback` and `onAuthStateChange` in `apps/admin/src/App.tsx`, added password Show/Hide toggle in `AdminSignIn.tsx`, and updated initial `get_staff_devotees` load in `adminData.ts` from `p_limit: 200` to `p_limit: 50`.
+- **Cloudflare Runtime 1101 Fix & GitHub Workflows (`workers/`, `tests/e2e/`, `.github/workflows/`):**
+  - Added failing `binding = "ASSETS"` assertion in `tests/e2e/cloudflare-worker.test.mjs` first, confirmed failure, then added `binding = "ASSETS"` under `[assets]` in both `workers/wrangler.mobile.toml` and `workers/wrangler.admin.toml`.
+  - Removed `environment: ${{ inputs.target }}` from `.github/workflows/deploy-web.yml` (confirmed `deploy-test.yml` and `android.yml` already had no `environment:` keys) so GitHub Free private repo runs use repo-level secrets without 0s environment errors.
+
+### COMMANDS RUN
+
+All commands ran in `C:\dev\Sadhana`:
+- `npm run verify`: EXIT 0 (`lint`, `typecheck`, `packages/shared/test/*.test.mjs` 5/5, `@sadhana/admin` 17/17, `@sadhana/mobile` 23/23, `@sadhana/shared` 17/17, `node scripts/check-database.mjs` 28 public tables, `npm run test:db` 24/24, `@sadhana/admin` max JS chunk `232.82 kB`, `@sadhana/mobile` max JS chunk `232.83 kB` — zero `>500 kB` warnings).
+- `npm run test:e2e`: EXIT 0 (`6/6` PASS).
+- `node --test tests/security/*.test.mjs`: EXIT 0 (`7/7` PASS).
+- `npm run secret-scan`: EXIT 0 (`secret scan passed`).
+- `npm audit --audit-level=high`: EXIT 0 (`found 0 vulnerabilities`).
+
+### NOT RUN / BLOCKED
+
+- Hosted Supabase TEST migration push, real Google OAuth login round trip, live admin TOTP sign-in, live Cloudflare Worker deploy/smoke test, physical-device FCM receipt, `docs/inputs/` official score chart/syllabus, and signed release APK/AAB (`google-services.json` pending).
+
+### CONTRACT CHANGES
+
+- `apps/mobile/src/data/hooks.ts`: `TodayData` now exposes `saved`, `entry`, `isComplete`, and `clientVersion`; `useSaveProfile` and `useSaveConsent` return `state: 'failed'` when offline.
+- `workers/wrangler.mobile.toml` & `workers/wrangler.admin.toml`: `[assets]` explicitly sets `binding = "ASSETS"`.
+- `.github/workflows/deploy-web.yml`: removed `environment: ${{ inputs.target }}` on `deploy` job.
+
+### NEXT
+
+1. Run GitHub Actions `Deploy Supabase Test` and `Verify and deploy web apps` (`target=test`, `preview=true`) with rotated repo-level secrets.
+2. Verify live Google OAuth round trip on both web URLs, admin TOTP enrollment, and mobile card reload against hosted TEST.
+3. Supply `google-services.json` + official `docs/inputs/` before Phase 8 release APK and Production sign-off.

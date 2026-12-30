@@ -222,3 +222,35 @@ export async function drainOfflineQueue<T>(options: {
   const remaining = (await queue.forUser(userId)).length;
   return { attempted, synced, conflicted, locked, failed, remaining };
 }
+
+export type HydratedTodayCard = Readonly<{
+  saved: boolean;
+  entry: Record<string, unknown> | null;
+  isComplete: boolean;
+  clientVersion: number;
+}>;
+
+export function normalizeTodayCardRow(row: unknown): HydratedTodayCard {
+  if (!row || typeof row !== 'object') {
+    return { saved: false, entry: null, isComplete: false, clientVersion: 0 };
+  }
+  const raw = row as {
+    entry?: unknown;
+    is_complete?: unknown;
+    client_version?: unknown;
+  };
+  const entry =
+    raw.entry && typeof raw.entry === 'object' && !Array.isArray(raw.entry)
+      ? (raw.entry as Record<string, unknown>)
+      : null;
+  const clientVersion =
+    typeof raw.client_version === 'number' && Number.isFinite(raw.client_version) && raw.client_version >= 0
+      ? raw.client_version
+      : 0;
+  return {
+    saved: true,
+    entry,
+    isComplete: raw.is_complete === true,
+    clientVersion,
+  };
+}

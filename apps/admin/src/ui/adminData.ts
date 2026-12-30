@@ -524,7 +524,7 @@ export function useAdminWorkspaceData(): AdminWorkspaceData {
         ] = await Promise.all([
           client.from('centers').select('id,name').order('name'),
           client.from('batches').select('id,center_id,name,exclude_from_averages').order('name'),
-          client.rpc('get_staff_devotees', { p_search: null, p_status: null, p_center_id: null, p_batch_id: null, p_limit: 200, p_offset: 0 }),
+          client.rpc('get_staff_devotees', { p_search: null, p_status: null, p_center_id: null, p_batch_id: null, p_limit: 50, p_offset: 0 }),
           client.from('staff_members').select('user_id,role,center_id,totp_enrolled_at'),
           client.from('profiles').select('user_id,full_name,email,status,access_until'),
           client.from('score_rules').select('id,batch_id,effective_from,rules').order('effective_from', { ascending: false }),

@@ -6,6 +6,7 @@ type ClientEnv = ImportMetaEnv & {
   readonly VITE_SADHANA_ENV?: string;
   readonly VITE_SUPABASE_URL?: string;
   readonly VITE_SUPABASE_PUBLISHABLE_KEY?: string;
+  readonly VITE_GOOGLE_WEB_CLIENT_ID?: string;
   readonly VITE_TURNSTILE_SITE_KEY?: string;
 };
 
@@ -16,6 +17,7 @@ export const clientConfig = Object.freeze({
   runtime,
   supabaseUrl: env.VITE_SUPABASE_URL?.trim() ?? '',
   supabasePublishableKey: env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? '',
+  googleWebClientId: env.VITE_GOOGLE_WEB_CLIENT_ID?.trim() ?? '',
   turnstileSiteKey: env.VITE_TURNSTILE_SITE_KEY?.trim() ?? '',
 });
 
