@@ -1,10 +1,17 @@
 node_modules/
 dist/
+build/
 .env
 .env.*
 !.env.example
 *.keystore
 *.jks
+google-services.json
+**/google-services.json
+*service-account*.json
+*firebase-adminsdk*.json
+local.properties
+**/local.properties
 coverage/
 .supabase/
 supabase/.temp/
@@ -15,3 +22,9 @@ supabase/.temp/
 *.log
 *.tsbuildinfo
 supabase/.branches/
+apps/mobile/android/.gradle/
+apps/mobile/android/app/build/
+apps/mobile/android/build/
+*.apk
+*.aab
+.vercel/
