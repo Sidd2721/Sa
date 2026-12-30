@@ -39,9 +39,9 @@ test('Edge Functions deploy with --no-verify-jwt for ES256 asymmetric JWT compat
   const configToml = await readFile(new URL('../config.toml', import.meta.url), 'utf8');
   const deployTest = await readFile(new URL('../../.github/workflows/deploy-test.yml', import.meta.url), 'utf8');
 
-  for (const fn of ['save-entry', 'delete-account', 'send-push', 'send-reminders']) {
+  for (const fn of ['save-entry', 'delete-account', 'create-account', 'send-push', 'send-reminders']) {
     assert.match(configToml, new RegExp(`\\[functions\\.${fn}\\]\\s*\\r?\\nverify_jwt = false`));
   }
-  assert.match(deployTest, /for function in save-entry send-push send-reminders delete-account/);
+  assert.match(deployTest, /for function in save-entry delete-account create-account send-push send-reminders/);
   assert.match(deployTest, /--no-verify-jwt/);
 });

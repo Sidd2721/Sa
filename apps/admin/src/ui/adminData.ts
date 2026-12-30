@@ -192,6 +192,7 @@ export type AdminDataset = {
   announcements: AdminAnnouncementRow[];
   centerStats: CenterStatRow[];
   inactiveRows: InactiveDevoteeRow[];
+  todayFilledUserIds: string[];
   runtimeConfig: AppRuntimeConfig;
 };
 
@@ -369,6 +370,15 @@ export function formatStaffError(cause: unknown, fallback: string): string {
   if (/not_approvable/i.test(raw)) {
     return 'Only pending accounts assigned to a center and batch can be approved.';
   }
+  if (/already_exists|already been registered|duplicate.*user|email_exists|account_exists/i.test(raw)) {
+    return 'An account with this email already exists.';
+  }
+  if (/cannot_reset_own_password/i.test(raw)) {
+    return 'Use your own security settings instead of resetting your own password here.';
+  }
+  if (/weak_password/i.test(raw)) {
+    return 'Password does not meet security requirements.';
+  }
   if (/birth_date_required/i.test(raw)) {
     return 'The devotee must complete their birth date before approval.';
   }
@@ -483,6 +493,7 @@ const EMPTY_DATASET: AdminDataset = {
   announcements: [],
   centerStats: [],
   inactiveRows: [],
+  todayFilledUserIds: [],
   runtimeConfig: EMPTY_RUNTIME_CONFIG,
 };
 
@@ -581,6 +592,7 @@ export function useAdminWorkspaceData(): AdminWorkspaceData {
           announcementsRpc,
           centerScoresRpc,
           runtimeConfigRpc,
+          todayCardsResult,
         ] = await Promise.all([
           client.from('centers').select('id,name').order('name'),
           client.from('batches').select('id,center_id,name,exclude_from_averages').order('name'),
@@ -594,6 +606,7 @@ export function useAdminWorkspaceData(): AdminWorkspaceData {
           client.rpc('get_staff_announcements', { p_limit: 50, p_offset: 0 }),
           client.rpc('get_center_scores', { p_week_start: selectedWeekStart }),
           client.rpc('get_app_runtime_config'),
+          client.from('cards').select('user_id').eq('card_date', today).limit(5000),
         ]);
 
         if (!active) return;
@@ -780,6 +793,13 @@ export function useAdminWorkspaceData(): AdminWorkspaceData {
         const runtimeConfig = mapRuntimeConfig(
           runtimeConfigRpc.data && typeof runtimeConfigRpc.data === 'object' ? (runtimeConfigRpc.data as Record<string, unknown>) : null,
         );
+        const todayFilledUserIds = Array.from(
+          new Set(
+            ((todayCardsResult.data ?? []) as Array<{ user_id?: unknown }>)
+              .map((row) => (typeof row.user_id === 'string' ? row.user_id : ''))
+              .filter(Boolean),
+          ),
+        );
 
         setDataset((current) => ({
           ...current,
@@ -793,6 +813,7 @@ export function useAdminWorkspaceData(): AdminWorkspaceData {
           announcements,
           centerStats,
           inactiveRows,
+          todayFilledUserIds,
           runtimeConfig,
         }));
         setLiveError(null);
@@ -1135,6 +1156,133 @@ export async function adminRenameBatchRpc(batchId: string, name: string): Promis
   await adminRenameBatchWithClient(client as unknown as RpcClientLike, batchId, name);
 }
 
+export type EdgeFunctionsClientLike = {
+  functions: {
+    invoke: (
+      fn: string,
+      options: { body: Record<string, unknown> },
+    ) => Promise<{ data: unknown; error: { message: string } | null }>;
+  };
+};
+
+export type CreateAccountInput = Readonly<{
+  email: string;
+  centerId: string;
+  batchId: string;
+  role?: 'devotee' | 'in_charge' | 'admin';
+}>;
+
+export type CreateAccountResult = Readonly<{
+  ok: true;
+  userId: string;
+  email: string;
+  temporaryPassword: string;
+  mustChangePassword: boolean;
+}>;
+
+export type ResetTempPasswordResult = Readonly<{
+  ok: true;
+  userId: string;
+  email: string;
+  temporaryPassword: string;
+}>;
+
+function extractFunctionPayloadError(data: unknown, error: { message: string } | null, fallback: string): string | null {
+  if (data && typeof data === 'object') {
+    const rec = data as Record<string, unknown>;
+    if (typeof rec.error === 'string' && rec.error.trim()) {
+      return formatStaffError(rec.error, fallback);
+    }
+    if (typeof rec.message === 'string' && rec.ok === false && rec.message.trim()) {
+      return formatStaffError(rec.message, fallback);
+    }
+  }
+  if (error) {
+    return formatStaffError(error.message, fallback);
+  }
+  return null;
+}
+
+export async function createAccountWithClient(
+  client: EdgeFunctionsClientLike,
+  input: CreateAccountInput,
+): Promise<CreateAccountResult> {
+  const email = input.email.trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error('Enter a valid email address.');
+  }
+  if (!input.centerId || !input.batchId) {
+    throw new Error('Choose both a center and a batch.');
+  }
+  const role = input.role ?? 'devotee';
+  const res = await client.functions.invoke('create-account', {
+    body: {
+      action: 'create',
+      email,
+      centerId: input.centerId,
+      batchId: input.batchId,
+      role,
+    },
+  });
+  const errMsg = extractFunctionPayloadError(res.data, res.error, 'Unable to create devotee account.');
+  if (errMsg) throw new Error(errMsg);
+
+  const payload = (res.data && typeof res.data === 'object' ? res.data : {}) as Record<string, unknown>;
+  const temporaryPassword = typeof payload.temporaryPassword === 'string' ? payload.temporaryPassword : '';
+  if (!temporaryPassword) {
+    throw new Error('Account creation did not return a temporary password.');
+  }
+  return {
+    ok: true,
+    userId: String(payload.userId ?? ''),
+    email: typeof payload.email === 'string' && payload.email ? payload.email : email,
+    temporaryPassword,
+    mustChangePassword: payload.mustChangePassword !== false,
+  };
+}
+
+export async function createAccountWithFunction(input: CreateAccountInput): Promise<CreateAccountResult> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('AUTH_NOT_CONFIGURED');
+  return createAccountWithClient(client as unknown as EdgeFunctionsClientLike, input);
+}
+
+export async function resetTempPasswordWithClient(
+  client: EdgeFunctionsClientLike,
+  userId: string,
+): Promise<ResetTempPasswordResult> {
+  const trimmedId = userId.trim();
+  if (!trimmedId) {
+    throw new Error('Select a devotee account first.');
+  }
+  const res = await client.functions.invoke('create-account', {
+    body: {
+      action: 'reset_password',
+      userId: trimmedId,
+    },
+  });
+  const errMsg = extractFunctionPayloadError(res.data, res.error, 'Unable to reset temporary password.');
+  if (errMsg) throw new Error(errMsg);
+
+  const payload = (res.data && typeof res.data === 'object' ? res.data : {}) as Record<string, unknown>;
+  const temporaryPassword = typeof payload.temporaryPassword === 'string' ? payload.temporaryPassword : '';
+  if (!temporaryPassword) {
+    throw new Error('Password reset did not return a temporary password.');
+  }
+  return {
+    ok: true,
+    userId: String(payload.userId ?? trimmedId),
+    email: typeof payload.email === 'string' ? payload.email : '',
+    temporaryPassword,
+  };
+}
+
+export async function resetTempPasswordWithFunction(userId: string): Promise<ResetTempPasswordResult> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('AUTH_NOT_CONFIGURED');
+  return resetTempPasswordWithClient(client as unknown as EdgeFunctionsClientLike, userId);
+}
+
 export async function adminSetAppConfigRpc(input: Partial<AppRuntimeConfig>): Promise<AppRuntimeConfig> {
   const client = getSupabaseClient();
   if (!client) throw new Error('AUTH_NOT_CONFIGURED');
@@ -1262,18 +1410,21 @@ export async function publishAnnouncementRpc(input: AnnouncementPublishInput): P
     throw new Error(formatStaffError(created.error?.message ?? 'announcement_create_failed', 'Unable to publish announcement.'));
   }
   const postId = created.data;
-  const push = await client.functions.invoke('send-push', { body: { postId } });
-  const pushNote = push.error
-    ? `Announcement saved, but push delivery could not be started yet (${push.error.message}).`
-    : 'Announcement published and push delivery queued.';
-  const statsResult = await client.rpc('notification_stats', { p_post_id: postId });
-  const rawStats = statsResult.data && typeof statsResult.data === 'object' ? (statsResult.data as Record<string, unknown>) : {};
+  let pushNote = 'Announcement published to feed.';
+  try {
+    const push = await client.functions.invoke('send-push', { body: { postId } });
+    if (!push.error) {
+      pushNote = 'Announcement published to feed.';
+    }
+  } catch {
+    // v1 announcements do not require FCM push delivery to succeed.
+  }
   const stats: DeliveryStats = {
-    sent: Number(rawStats.sent ?? 0),
-    reached: Number(rawStats.reached ?? 0),
-    failed: Number(rawStats.failed ?? 0),
-    seen: Number(rawStats.seen ?? 0),
-    acknowledged: Number(rawStats.acknowledged ?? 0),
+    sent: 0,
+    reached: 0,
+    failed: 0,
+    seen: 0,
+    acknowledged: 0,
   };
   return { postId, stats, pushNote };
 }

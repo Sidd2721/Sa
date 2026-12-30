@@ -1,6 +1,16 @@
 export type AccountStatus = 'pending' | 'active' | 'suspended' | 'expired' | 'blocked';
 export type ConsentKind = 'privacy' | 'terms' | 'phone_sharing' | 'reminders' | 'announcements' | 'guardian';
-export type Gate = 'sign-in' | 'consent' | 'profile' | 'guardian' | 'pending' | 'blocked' | 'reminders' | 'today';
+export type AuthGate =
+  | 'sign-in'
+  | 'change-password'
+  | 'consent'
+  | 'profile'
+  | 'guardian'
+  | 'pending'
+  | 'blocked'
+  | 'reminders'
+  | 'today';
+export type Gate = AuthGate;
 
 export const PUBLIC_MOBILE_ROUTES = [
   '/sign-in',
@@ -85,6 +95,7 @@ export type SessionSnapshot = {
   status: AccountStatus | null;
   isOffline: boolean;
   sessionWasPreviouslyEstablished: boolean;
+  mustChangePassword?: boolean;
   legalConsentVersion: string | null;
   requiredLegalConsentVersion: string;
   hasProfile: boolean;
@@ -102,6 +113,7 @@ export type SessionSnapshot = {
 /** Single ordered guard used by both apps on every start. Offline never becomes sign-out. */
 export function firstGate(snapshot: SessionSnapshot): Gate {
   if (!snapshot.userId && !snapshot.sessionWasPreviouslyEstablished) return 'sign-in';
+  if (snapshot.mustChangePassword) return 'change-password';
   if (snapshot.legalConsentVersion !== snapshot.requiredLegalConsentVersion) return 'consent';
   if (!snapshot.hasProfile) return 'profile';
   if (snapshot.age !== null && snapshot.age < 18 && !snapshot.guardianConfirmed) return 'guardian';

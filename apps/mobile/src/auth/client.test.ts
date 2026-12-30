@@ -161,34 +161,27 @@ test('completeWebOAuthCallback handles ?error, existing session, and PKCE ?code 
   assert.equal(exchangedCode, 'pkce-123');
 });
 
-test('resolveSignInScreenState hides email auth/signup/reset in UAT unless VITE_EMAIL_AUTH_ENABLED=true', () => {
-  const uatDefault = resolveSignInScreenState({
+test('resolveSignInScreenState shows email+password only in v1 and hides Google/signup/reset/Turnstile', () => {
+  const v1Default = resolveSignInScreenState({
     emailAuthFlag: undefined,
     signupEnabledFlag: undefined,
     pauseSignup: false,
     requestedMode: 'invited',
   });
-  assert.equal(uatDefault.emailAuthEnabled, false);
-  assert.equal(uatDefault.signupDisabled, true);
-  assert.equal(uatDefault.effectiveMode, 'sign-in');
+  assert.equal(v1Default.v1PasswordOnly, true);
+  assert.equal(v1Default.googleAuthEnabled, false);
+  assert.equal(v1Default.emailAuthEnabled, true);
+  assert.equal(v1Default.turnstileEnabled, false);
+  assert.equal(v1Default.signupDisabled, true);
+  assert.equal(v1Default.resetDisabled, true);
+  assert.equal(v1Default.effectiveMode, 'sign-in');
 
-  const emailEnabled = resolveSignInScreenState({
+  const v1ResetRequested = resolveSignInScreenState({
     emailAuthFlag: 'true',
-    signupEnabledFlag: undefined,
+    signupEnabledFlag: 'true',
     pauseSignup: false,
-    requestedMode: 'invited',
+    requestedMode: 'reset',
   });
-  assert.equal(emailEnabled.emailAuthEnabled, true);
-  assert.equal(emailEnabled.signupDisabled, false);
-  assert.equal(emailEnabled.effectiveMode, 'invited');
-
-  const emailEnabledButPaused = resolveSignInScreenState({
-    emailAuthFlag: 'true',
-    signupEnabledFlag: undefined,
-    pauseSignup: true,
-    requestedMode: 'invited',
-  });
-  assert.equal(emailEnabledButPaused.emailAuthEnabled, true);
-  assert.equal(emailEnabledButPaused.signupDisabled, true);
-  assert.equal(emailEnabledButPaused.effectiveMode, 'sign-in');
+  assert.equal(v1ResetRequested.effectiveMode, 'sign-in');
+  assert.equal(v1ResetRequested.googleAuthEnabled, false);
 });

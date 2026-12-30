@@ -2,9 +2,10 @@ import {
   computedAge,
   validateBirthDate,
   validateFullName,
+  validatePassword,
   type Gate,
 } from '@sadhana/shared';
-import { Bell, CheckCircle2, Clock, ExternalLink, FileText, Lock, RefreshCw, ShieldAlert } from 'lucide-react';
+import { Bell, CheckCircle2, Clock, ExternalLink, Eye, EyeOff, FileText, KeyRound, Lock, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { configuredAuthClient } from '../auth/client';
 import { StateMessage } from '../components/StateMessage';
@@ -12,12 +13,14 @@ import {
   useAcknowledgePost,
   useAnnouncement,
   useAnnouncements,
+  useCompletePasswordChange,
   useSaveConsent,
   useSaveNotificationPrefs,
   useSaveProfile,
   useSession,
   useSubmitGuardian,
 } from '../data/hooks';
+import { refreshLocalReminders } from '../notifications/localReminders';
 import { AppShell } from '../ui/AppShell';
 import { StatePanel } from '../ui/StatePanel';
 import { navigateTo } from '../ui/navigation';
@@ -35,7 +38,14 @@ export function GateScreen({
   const saveConsent = useSaveConsent();
   const saveNotificationPrefs = useSaveNotificationPrefs();
   const submitGuardian = useSubmitGuardian();
+  const completePasswordChange = useCompletePasswordChange();
   const authClient = useMemo(() => configuredAuthClient(), []);
+
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmNewPassword, setShowConfirmNewPassword] = useState(false);
+  const [passwordChangeError, setPasswordChangeError] = useState<string | null>(null);
 
   const [privacyChecked, setPrivacyChecked] = useState(false);
   const [termsChecked, setTermsChecked] = useState(false);
@@ -62,6 +72,7 @@ export function GateScreen({
   const reqVersion = session.data?.requiredLegalConsentVersion ?? 'v1';
 
   const copy: Record<typeof gate, [string, string]> = {
+    'change-password': ['Set your password', 'Your account uses a temporary password. Choose a new password to continue.'],
     consent: ['Review terms', 'Please review the current Privacy Policy and Terms of Use before continuing.'],
     profile: ['Your profile', 'Add your full name and birth date.'],
     guardian: ['Guardian confirmation', 'An in-charge must confirm guardian consent before approval.'],
@@ -80,6 +91,141 @@ export function GateScreen({
       // Ignore sign-out errors on fallback escape button.
     }
   };
+
+  if (gate === 'change-password') {
+    const handlePasswordSubmit = async (event: React.FormEvent) => {
+      event.preventDefault();
+      setPasswordChangeError(null);
+      if (isOffline) {
+        setPasswordChangeError('Connect to the internet to update your password.');
+        return;
+      }
+      const issues = validatePassword(newPassword, confirmNewPassword);
+      if (issues.length > 0) {
+        setPasswordChangeError(issues[0]!.message);
+        return;
+      }
+      setGateSubmitting(true);
+      try {
+        const ok = await completePasswordChange.run({ newPassword });
+        if (ok) {
+          setNewPassword('');
+          setConfirmNewPassword('');
+          session.retry();
+        }
+      } finally {
+        setGateSubmitting(false);
+      }
+    };
+
+    const busy = gateSubmitting || completePasswordChange.state === 'saving';
+
+    return (
+      <AppShell
+        title={title}
+        subtitle="Account security"
+        singleColumn
+        isOffline={isOffline}
+        maintenanceMessage={maintenanceMessage}
+        mainTestId="screen-change-password"
+      >
+        {isOffline && (
+          <StatePanel
+            kind="offline"
+            title="Offline"
+            message="Connect to the internet to change your temporary password."
+          />
+        )}
+
+        <section className="card">
+          <div className="row-wrap">
+            <KeyRound size={22} strokeWidth={1.75} aria-hidden="true" style={{ color: 'var(--teal)' }} />
+            <h1>{title}</h1>
+          </div>
+          <StateMessage state="ready" message={message} />
+
+          {passwordChangeError && <StateMessage state="error" message={passwordChangeError} />}
+          {completePasswordChange.error && <StateMessage state="error" message={completePasswordChange.error} />}
+          {completePasswordChange.state === 'saved' && (
+            <StatePanel kind="saved" title="Password updated" message="Continuing setup…" testId="change-password-saved" />
+          )}
+
+          <form className="stack-md" onSubmit={(event) => { void handlePasswordSubmit(event); }} noValidate>
+            <label className="field">
+              <span className="field__label">New password</span>
+              <div className="password-row">
+                <input
+                  data-testid="change-password-input"
+                  type={showNewPassword ? 'text' : 'password'}
+                  value={newPassword}
+                  onChange={(event) => setNewPassword(event.target.value)}
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                />
+                <button
+                  type="button"
+                  className="btn btn--secondary password-toggle"
+                  data-testid="change-password-toggle"
+                  aria-label={showNewPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showNewPassword}
+                  onClick={() => setShowNewPassword((prev) => !prev)}
+                >
+                  {showNewPassword ? <EyeOff size={18} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.75} aria-hidden="true" />}
+                  <span>{showNewPassword ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
+              <span className="caption">At least 8 characters.</span>
+            </label>
+
+            <label className="field">
+              <span className="field__label">Confirm new password</span>
+              <div className="password-row">
+                <input
+                  data-testid="change-confirm-input"
+                  type={showConfirmNewPassword ? 'text' : 'password'}
+                  value={confirmNewPassword}
+                  onChange={(event) => setConfirmNewPassword(event.target.value)}
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                />
+                <button
+                  type="button"
+                  className="btn btn--secondary password-toggle"
+                  data-testid="change-confirm-toggle"
+                  aria-label={showConfirmNewPassword ? 'Hide confirm password' : 'Show confirm password'}
+                  aria-pressed={showConfirmNewPassword}
+                  onClick={() => setShowConfirmNewPassword((prev) => !prev)}
+                >
+                  {showConfirmNewPassword ? <EyeOff size={18} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.75} aria-hidden="true" />}
+                  <span>{showConfirmNewPassword ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
+            </label>
+
+            <button
+              type="submit"
+              className="btn btn--gold btn--full"
+              data-testid="change-password-submit"
+              disabled={busy || isOffline}
+            >
+              {busy ? 'Updating…' : 'Save new password'}
+            </button>
+          </form>
+
+          <div className="row-wrap">
+            <button type="button" className="btn btn--ghost" onClick={() => { void handleSignOutEscape(); }}>
+              Sign out
+            </button>
+            <button type="button" className="btn btn--ghost" data-testid="gate-delete-account" onClick={() => navigateTo('/delete-account')}>
+              Delete account
+            </button>
+          </div>
+        </section>
+      </AppShell>
+    );
+  }
 
   if (gate === 'consent') {
     const prevVersion = session.data?.legalConsentVersion;
@@ -512,6 +658,7 @@ export function GateScreen({
           remindersEnabled: reminders,
           announcementsEnabled: announcements,
         });
+        void refreshLocalReminders(reminders, false).catch(() => undefined);
         session.retry();
       } finally {
         setGateSubmitting(false);

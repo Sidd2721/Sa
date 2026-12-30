@@ -236,10 +236,14 @@ async function runPlaywrightSuite(authSession) {
     if (r.page_errors.length) failures.push(`${r.name}: page errors: ${r.page_errors.join('; ')}`);
     if (r.server_5xx.length) failures.push(`${r.name}: 5xx responses: ${r.server_5xx.join('; ')}`);
     if (r.name === 'mobile-signin-360') {
-      if (r.extra.google_btn_count !== 1) failures.push('mobile-signin-360: google-sign-in button missing');
-      if (r.extra.email_submit_count !== 0 || r.extra.invited_btn_count !== 0 || r.extra.reset_btn_count !== 0) {
-        failures.push('mobile-signin-360: email/reset controls should be hidden in UAT');
+      if (r.extra.email_submit_count !== 1) failures.push('mobile-signin-360: email-submit button missing in v1');
+      if (r.extra.google_btn_count !== 0 || r.extra.invited_btn_count !== 0 || r.extra.reset_btn_count !== 0) {
+        failures.push('mobile-signin-360: google/signup/reset controls should be hidden in v1');
       }
+    }
+    if (r.name === 'admin-signin-360') {
+      if (r.extra.staff_email !== 1) failures.push('admin-signin-360: staff-email input missing in v1');
+      if (r.extra.staff_google_submit !== 0) failures.push('admin-signin-360: staff-google-submit should be hidden in v1');
     }
   }
   console.log(`qa-hosted-verify (${authSession.mode}): ${results.length} checks completed, screenshots in ${SCREENSHOT_DIR}`);

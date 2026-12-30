@@ -16,8 +16,6 @@ const SECTION_COMMANDS: readonly { id: AdminSection; label: string }[] = [
   { id: 'devotees', label: 'Devotees' },
   { id: 'inactive', label: 'Inactive' },
   { id: 'access', label: 'Access & invites' },
-  { id: 'scoring', label: 'Scoring rules' },
-  { id: 'audit', label: 'Audit log' },
   { id: 'updates', label: 'Updates' },
   { id: 'compose', label: 'Compose announcement' },
   { id: 'settings', label: 'Settings & support' },

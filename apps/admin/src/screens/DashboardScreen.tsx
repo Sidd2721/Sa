@@ -2,7 +2,6 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import {
   BarChart3,
   Bell,
-  ClipboardList,
   Clock,
   LayoutDashboard,
   LogOut,
@@ -11,7 +10,6 @@ import {
   Send,
   Settings,
   ShieldCheck,
-  SlidersHorizontal,
   Users,
   X,
 } from 'lucide-react';
@@ -25,8 +23,6 @@ const DevoteesScreen = lazy(() => import('./DevoteesScreens').then((m) => ({ def
 const DevoteeProfileScreen = lazy(() => import('./DevoteesScreens').then((m) => ({ default: m.DevoteeProfileScreen })));
 const InactiveScreen = lazy(() => import('./GovernanceScreens').then((m) => ({ default: m.InactiveScreen })));
 const AccessScreen = lazy(() => import('./GovernanceScreens').then((m) => ({ default: m.AccessScreen })));
-const ScoringRulesScreen = lazy(() => import('./GovernanceScreens').then((m) => ({ default: m.ScoringRulesScreen })));
-const AuditLogScreen = lazy(() => import('./GovernanceScreens').then((m) => ({ default: m.AuditLogScreen })));
 const SettingsSupportScreen = lazy(() => import('./GovernanceScreens').then((m) => ({ default: m.SettingsSupportScreen })));
 const UpdatesFeedScreen = lazy(() => import('./UpdatesAndSyllabusScreens').then((m) => ({ default: m.UpdatesFeedScreen })));
 const ComposeScreen = lazy(() => import('./UpdatesAndSyllabusScreens').then((m) => ({ default: m.ComposeScreen })));
@@ -45,8 +41,6 @@ const NAV_ITEMS: readonly NavEntry[] = [
   { id: 'devotees', href: '/devotees', label: 'Devotees', testId: 'nav-devotees', Icon: Users },
   { id: 'inactive', href: '/inactive', label: 'Inactive', testId: 'nav-inactive', Icon: Clock },
   { id: 'access', href: '/access', label: 'Access', testId: 'nav-access', Icon: ShieldCheck },
-  { id: 'scoring', href: '/scoring', label: 'Scoring rules', testId: 'nav-scoring', Icon: SlidersHorizontal },
-  { id: 'audit', href: '/audit', label: 'Audit log', testId: 'nav-audit', Icon: ClipboardList },
   { id: 'updates', href: '/updates', label: 'Updates', testId: 'nav-updates', Icon: Bell },
   { id: 'compose', href: '/compose', label: 'Compose', testId: 'nav-compose', Icon: Send },
   { id: 'settings', href: '/settings', label: 'Settings & support', testId: 'nav-settings', Icon: Settings },
@@ -74,8 +68,6 @@ function parseRoute(pathname: string): { section: AdminSection; devoteeId: strin
   if (pathname.startsWith('/devotees')) return { section: 'devotees', devoteeId: null };
   if (pathname.startsWith('/inactive')) return { section: 'inactive', devoteeId: null };
   if (pathname.startsWith('/access')) return { section: 'access', devoteeId: null };
-  if (pathname.startsWith('/scoring')) return { section: 'scoring', devoteeId: null };
-  if (pathname.startsWith('/audit')) return { section: 'audit', devoteeId: null };
   if (pathname.startsWith('/updates')) return { section: 'updates', devoteeId: null };
   if (pathname.startsWith('/compose')) return { section: 'compose', devoteeId: null };
   if (pathname.startsWith('/settings')) return { section: 'settings', devoteeId: null };
@@ -302,10 +294,6 @@ export function DashboardScreen({
           {section === 'access' && (
             <AccessScreen workspace={workspace} staffRole={staffRole} />
           )}
-          {section === 'scoring' && (
-            <ScoringRulesScreen workspace={workspace} staffRole={staffRole} />
-          )}
-          {section === 'audit' && <AuditLogScreen workspace={workspace} />}
           {section === 'updates' && <UpdatesFeedScreen workspace={workspace} onNavigate={navigate} />}
           {section === 'compose' && (
             <ComposeScreen workspace={workspace} staffRole={staffRole} staffCenterId={staffCenterId} />

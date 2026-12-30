@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useQueuedCards, useSaveDailyCard, useSession, useToday } from '../data/hooks';
+import { refreshLocalReminders } from '../notifications/localReminders';
 import { AppShell } from '../ui/AppShell';
 import { StatePanel } from '../ui/StatePanel';
 import { useLocationPath } from '../ui/navigation';
@@ -207,6 +208,9 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
         queueId,
       );
       queuedCardsHook.retry();
+      if (selectedDate === todayIst) {
+        void refreshLocalReminders(Boolean(session.data?.remindersEnabled), Boolean(form.mark_complete)).catch(() => undefined);
+      }
       setWriteState('queued');
       return;
     }
@@ -223,6 +227,9 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
       if (userId) {
         await queue.removeAfterConfirmed(userId, queueId);
         queuedCardsHook.retry();
+      }
+      if (selectedDate === todayIst) {
+        void refreshLocalReminders(Boolean(session.data?.remindersEnabled), Boolean(form.mark_complete)).catch(() => undefined);
       }
       setFormDirty(false);
       setWriteState('saved');

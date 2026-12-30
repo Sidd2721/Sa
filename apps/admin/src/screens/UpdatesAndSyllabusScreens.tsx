@@ -3,11 +3,9 @@ import { Bell, CheckCircle2, ExternalLink, Plus, Send, Trash2 } from 'lucide-rea
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { StatePanel, WriteStateBanner } from '../ui/StatePanel';
 import {
-  currentIstDateTimeLocal,
   deleteAnnouncementRpc,
   findDisallowedBodyLinks,
   formatIstDateTime,
-  istDateTimeLocalToIso,
   publishAnnouncementRpc,
   useAdminWriteAction,
   useOnlineStatus,
@@ -123,12 +121,12 @@ export function UpdatesFeedScreen({
                   <div>
                     <h2>{post.deletedAt ? '[deleted]' : post.title}</h2>
                     <p className="muted">
-                      Audience: <strong>{post.audienceLabel}</strong> · Publish: {formatIstDateTime(post.publishAt)}
+                      Audience: <strong>{post.audienceLabel}</strong> · Published: {formatIstDateTime(post.publishAt)}
                     </p>
                   </div>
                   <span className={`badge ${post.deletedAt ? 'badge-neutral' : 'badge-ok'}`}>
                     {!post.deletedAt && <CheckCircle2 size={14} strokeWidth={1.75} aria-hidden="true" />}
-                    {post.deletedAt ? 'Deleted' : 'Scheduled / Published'}
+                    {post.deletedAt ? 'Deleted' : 'Published'}
                   </span>
                 </div>
 
@@ -147,14 +145,6 @@ export function UpdatesFeedScreen({
                     )}
                   </>
                 )}
-
-                <dl className="stats-grid" aria-label="Delivery evidence">
-                  <div><dt>Sent</dt><dd>{post.stats.sent}</dd></div>
-                  <div><dt>FCM reached</dt><dd>{post.stats.reached}</dd></div>
-                  <div><dt>Seen</dt><dd>{post.stats.seen}</dd></div>
-                  <div><dt>Acknowledged</dt><dd>{post.stats.acknowledged}</dd></div>
-                  <div><dt>Failed</dt><dd>{post.stats.failed}</dd></div>
-                </dl>
 
                 {!post.deletedAt && (
                   <div className="row-wrap">
@@ -217,9 +207,7 @@ export function ComposeScreen({
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
-  const [publishAtLocal, setPublishAtLocal] = useState(() => currentIstDateTimeLocal());
   const [previewOpen, setPreviewOpen] = useState(true);
-  const [lastStats, setLastStats] = useState<{ sent: number; reached: number; failed: number; seen: number; acknowledged: number } | null>(null);
   const [pushNote, setPushNote] = useState<string | null>(null);
 
   useEffect(() => {
@@ -256,14 +244,13 @@ export function ComposeScreen({
     }
   }, [linkUrl]);
 
-  const publishIso = useMemo(() => istDateTimeLocalToIso(publishAtLocal), [publishAtLocal]);
-
   const publishHook = useAdminWriteAction<void>(
     previewMode,
     online,
     () => {
       const selectedCenter = audience.startsWith('center:') ? audience.slice('center:'.length) : null;
       const selectedBatch = audience.startsWith('batch:') ? audience.slice('batch:'.length) : null;
+      const publishIso = new Date().toISOString();
       const stats = { sent: 0, reached: 0, failed: 0, seen: 0, acknowledged: 0 };
       const safeLink = linkUrl.trim() ? validateHttpsLink(linkUrl) : null;
       mutateDataset((curr) => ({
@@ -286,7 +273,7 @@ export function ComposeScreen({
         auditLog: [
           {
             id: `audit-${Date.now()}`,
-            createdAt: new Date().toISOString(),
+            createdAt: publishIso,
             actorLabel: 'staff@sadhana',
             action: 'create_announcement',
             targetLabel: audienceLabel,
@@ -295,15 +282,15 @@ export function ComposeScreen({
           ...curr.auditLog,
         ],
       }));
-      setLastStats(stats);
       setTitle('');
       setBody('');
       setLinkUrl('');
-      setPushNote(null);
+      setPushNote('Announcement published to feed.');
     },
     async () => {
       const selectedCenter = audience.startsWith('center:') ? audience.slice('center:'.length) : null;
       const selectedBatch = audience.startsWith('batch:') ? audience.slice('batch:'.length) : null;
+      const publishIso = new Date().toISOString();
       const res = await publishAnnouncementRpc({
         title,
         body,
@@ -313,7 +300,6 @@ export function ComposeScreen({
         linkUrl: linkUrl.trim() || null,
       });
       setPushNote(res.pushNote);
-      setLastStats(res.stats);
       mutateDataset((curr) => ({
         ...curr,
         announcements: [
@@ -347,7 +333,7 @@ export function ComposeScreen({
         <div>
           <h1 id="compose-heading">Compose announcement</h1>
           <p className="muted">
-            Plain text and secure https:// links only. All schedules use India Standard Time (IST / Asia/Kolkata).
+            Plain text and secure https:// links only. Announcements publish immediately to the selected feed.
           </p>
         </div>
         <span className="badge badge-neutral" data-testid="compose-audience-badge">
@@ -442,17 +428,6 @@ export function ComposeScreen({
             </div>
           )}
 
-          <label className="field">
-            Schedule publish time (IST — Asia/Kolkata)
-            <input
-              type="datetime-local"
-              data-testid="compose-publish-at"
-              value={publishAtLocal}
-              onChange={(e) => setPublishAtLocal(e.target.value)}
-            />
-          </label>
-          <p className="muted" data-testid="compose-ist-display">Scheduled IST: {formatIstDateTime(publishIso)}</p>
-
           <div className="row-wrap">
             <button type="button" data-testid="compose-preview-toggle" onClick={() => setPreviewOpen((v) => !v)}>
               {previewOpen ? 'Hide preview' : 'Show preview'}
@@ -477,7 +452,7 @@ export function ComposeScreen({
                 <span className="badge badge-neutral">{audienceLabel}</span>
               </div>
               <div className="card-subtle stack">
-                <p className="muted" style={{ margin: 0 }}>Push &amp; feed preview · {formatIstDateTime(publishIso)}</p>
+                <p className="muted" style={{ margin: 0 }}>Feed preview</p>
                 <h3>{title.trim() || 'Untitled announcement'}</h3>
                 <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{body.trim() || 'Message preview appears here as you type.'}</p>
                 {linkUrl.trim() && !linkFieldIssue && (
@@ -485,19 +460,6 @@ export function ComposeScreen({
                 )}
               </div>
             </aside>
-          )}
-
-          {lastStats && (
-            <div className="card stack">
-              <h2>Delivery evidence</h2>
-              <dl className="stats-grid" data-testid="notification-stats">
-                <div><dt>Sent</dt><dd>{lastStats.sent}</dd></div>
-                <div><dt>Reached</dt><dd>{lastStats.reached}</dd></div>
-                <div><dt>Seen</dt><dd>{lastStats.seen}</dd></div>
-                <div><dt>Acknowledged</dt><dd>{lastStats.acknowledged}</dd></div>
-                <div><dt>Failed</dt><dd>{lastStats.failed}</dd></div>
-              </dl>
-            </div>
           )}
         </div>
       </div>

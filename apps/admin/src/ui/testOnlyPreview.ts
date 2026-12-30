@@ -269,6 +269,7 @@ export function buildTestOnlyDataset(today: DateString): AdminDataset {
         lastSeenAt: `${tenDaysAgo}T20:05:00+05:30`,
       },
     ],
+    todayFilledUserIds: devotees.filter((d) => d.filledDates.includes(today)).map((d) => d.userId),
     runtimeConfig: {
       minAndroidVersion: '1.0.0',
       minAndroidCode: 1,

@@ -5,10 +5,12 @@ import path from 'node:path';
 import {
   adminRenameBatchWithClient,
   adminRenameCenterWithClient,
+  createAccountWithClient,
   findDisallowedBodyLinks,
   formatStaffError,
   isTestOnlyPreviewAllowed,
   parseBulkInviteCsv,
+  resetTempPasswordWithClient,
   validateHttpsLink,
   validateOrgRenameName,
 } from './adminData.js';
@@ -184,5 +186,90 @@ describe('STEP 2 error formatting, CSS responsiveness, and double-submit guards'
     assert.match(govSource, /data-testid="inactive-export"[\s\S]*?disabled=\{rows\.length === 0 \|\| exportHook\.state === 'saving'\}/);
     const overviewSource = fs.readFileSync(path.resolve('src/screens/OverviewAndScoresScreens.tsx'), 'utf8');
     assert.match(overviewSource, /data-testid="center-scores-export"[\s\S]*?disabled=\{centerSummaries\.length === 0 \|\| exportHook\.state === 'saving'\}/);
+  });
+});
+
+describe('v1 admin create-account, password reset, who-filled-today, and scope hiding', () => {
+  it('calls create-account Edge Function for create and reset_password actions', async () => {
+    const calls: Array<{ fn: string; body: Record<string, unknown> }> = [];
+    const client = {
+      functions: {
+        async invoke(fn: string, options: { body: Record<string, unknown> }) {
+          calls.push({ fn, body: options.body });
+          if (options.body.action === 'create') {
+            return {
+              data: {
+                ok: true,
+                userId: 'u-new',
+                email: 'new@example.org',
+                temporaryPassword: 'TempPass!1234567',
+                mustChangePassword: true,
+              },
+              error: null,
+            };
+          }
+          return {
+            data: {
+              ok: true,
+              userId: 'u-1',
+              email: 'devotee@example.org',
+              temporaryPassword: 'ResetPass!123456',
+            },
+            error: null,
+          };
+        },
+      },
+    };
+
+    const created = await createAccountWithClient(client, {
+      email: '  New@Example.ORG ',
+      centerId: 'c-1',
+      batchId: 'b-1',
+      role: 'devotee',
+    });
+    assert.equal(created.email, 'new@example.org');
+    assert.equal(created.temporaryPassword, 'TempPass!1234567');
+    assert.equal(created.mustChangePassword, true);
+
+    const reset = await resetTempPasswordWithClient(client, 'u-1');
+    assert.equal(reset.temporaryPassword, 'ResetPass!123456');
+
+    assert.deepEqual(calls, [
+      {
+        fn: 'create-account',
+        body: { action: 'create', email: 'new@example.org', centerId: 'c-1', batchId: 'b-1', role: 'devotee' },
+      },
+      {
+        fn: 'create-account',
+        body: { action: 'reset_password', userId: 'u-1' },
+      },
+    ]);
+  });
+
+  it('hides Google sign-in, scoring rules, audit log, CSV bulk invite, and scheduled/ack UI in v1', () => {
+    const signInSource = fs.readFileSync(path.resolve('src/screens/AdminSignIn.tsx'), 'utf8');
+    assert.match(signInSource, /VITE_ENABLE_GOOGLE_AUTH/);
+
+    const dashboardSource = fs.readFileSync(path.resolve('src/screens/DashboardScreen.tsx'), 'utf8');
+    assert.ok(!/nav-scoring/.test(dashboardSource));
+    assert.ok(!/nav-audit/.test(dashboardSource));
+
+    const searchSource = fs.readFileSync(path.resolve('src/ui/CommandSearchModal.tsx'), 'utf8');
+    assert.ok(!/id:\s*'scoring'/.test(searchSource));
+    assert.ok(!/id:\s*'audit'/.test(searchSource));
+
+    const devoteesSource = fs.readFileSync(path.resolve('src/screens/DevoteesScreens.tsx'), 'utf8');
+    assert.ok(!/data-testid="bulk-invite-csv"/.test(devoteesSource));
+    assert.match(devoteesSource, /data-testid="temp-password-once"/);
+    assert.match(devoteesSource, /data-testid="profile-reset-password-btn"/);
+    assert.match(devoteesSource, /data-testid="profile-temp-password-once"/);
+
+    const updatesSource = fs.readFileSync(path.resolve('src/screens/UpdatesAndSyllabusScreens.tsx'), 'utf8');
+    assert.ok(!/data-testid="compose-publish-at"/.test(updatesSource));
+    assert.ok(!/data-testid="notification-stats"/.test(updatesSource));
+    assert.ok(!/<dt>Acknowledged<\/dt>/.test(updatesSource));
+
+    const overviewSource = fs.readFileSync(path.resolve('src/screens/OverviewAndScoresScreens.tsx'), 'utf8');
+    assert.match(overviewSource, /data-testid="who-filled-today-section"/);
   });
 });

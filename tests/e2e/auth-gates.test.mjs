@@ -7,6 +7,7 @@ const active = { userId: 'u1', status: 'active', isOffline: false, sessionWasPre
 test('every auth gate path resolves in the required order', () => {
   const cases = [
     [{ ...active, userId: null, sessionWasPreviouslyEstablished: false }, 'sign-in'],
+    [{ ...active, mustChangePassword: true }, 'change-password'],
     [{ ...active, legalConsentVersion: 'old' }, 'consent'],
     [{ ...active, hasProfile: false }, 'profile'],
     [{ ...active, age: 17, guardianConfirmed: false }, 'guardian'],

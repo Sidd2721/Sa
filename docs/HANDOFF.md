@@ -1152,3 +1152,39 @@ All commands ran in `C:\dev\Sadhana`:
 - Normalized `docs/QA_REGISTER.md` to strictly single-value statuses: `98` rows total (`71` PASS, `0` FAIL, `13` NOT TESTED, `14` DEFERRED TO PRODUCTION); `Sadhana_Test_Device` AVD uses `google_apis` android-35 with `PlayStore.enabled=no` and `adb devices` = 0.
 - Signed UAT release APK built (`release-pack/sadhana-uat-v1.0.0.apk`, `6,043,729` bytes, gitignored, SHA-256 `A8F2CF9CD0A9809FD132B904546C086C5093D569326B9894D6FD775DBC0FF68D`, `apksigner` v2 verified, `debuggable=false`, targets `bejrmaqxujrtezgezqiw.supabase.co`) and `scripts/secret-scan.mjs` updated (`Security Attack 10` PASS -> `10/10` security tests).
 - `docs/QA_REGISTER.md` updated to `100` rows (`73` PASS, `0` FAIL, `13` NOT TESTED, `14` DEFERRED TO PRODUCTION). Remaining hosted blockers: `SUPABASE_TEST_POOLER_URL`, `CRON_SHARED_SECRET`, and `FIREBASE_SERVICE_ACCOUNT_JSON`.
+
+
+---
+
+## VERSION 1 SIMPLIFIED BUILD (`1.0.1` / `versionCode 2`) — 2026-12-30
+
+### DONE
+
+- **Backend (`supabase/migrations/202612300007_v1_must_change_password.sql`, `supabase/functions/create-account/`, `scripts/bulk-create-accounts.mjs`, `.github/workflows/deploy-test.yml`):**
+  - Added `profiles.must_change_password boolean not null default false` and `public.complete_required_password_change()` (`SECURITY DEFINER`, `SET search_path = ''`, caller-only update + audit log).
+  - Added staff-only `create-account` Edge Function (`verify_jwt = false` in `config.toml`, verified inside via `auth.getUser()` + `current_staff_context()` `aal2`, strict CORS, 16-char CSPRNG temp password returned once for `create` and `reset_password`, `in_charge` scoped to `devotee` in own center) and `scripts/bulk-create-accounts.mjs` (TEST-only guard, writes temp passwords only to gitignored `test-reports/bulk-temp-passwords.csv`).
+- **Mobile (`apps/mobile/`, `packages/shared/`):**
+  - Simplified `SignInScreen.tsx` to Email + Password only in v1 (`resolveSignInScreenState`), added forced `'change-password'` gate in `firstGate` (`packages/shared/src/auth.ts`) + `ChangePasswordScreen` (`GateScreens.tsx`) + `useCompletePasswordChange` (`hooks.ts`), hid Google/signup/reset/Turnstile/syllabus routes in `App.tsx`, and set `DeleteAccountScreen` to password reauth only.
+  - Installed `@capacitor/local-notifications@^9.0.1`, implemented `localReminders.ts` (19:00, 21:00, 22:30 IST x 30 days on Android, cancelled on today's card completion), disabled active FCM registration in `pushRegistration.ts`, and bumped to `APP_VERSION = '1.0.1'` / `APP_ANDROID_CODE = 2` (`versionCode 2`, `versionName "1.0.1"`).
+- **Admin (`apps/admin/src/`):**
+  - Simplified `AdminSignIn.tsx` to Password + TOTP in v1, hid `scoring`, `audit`, CSV bulk invite, and scheduled/ack UI, wired `Create devotee account` (`temp-password-once`), `Reset temporary password` (`profile-temp-password-once`), and `Who filled today` (`who-filled-today-section`).
+- **APK, Vercel, Release Pack & Docs:**
+  - Built and verified signed v1 release APK `release-pack/sadhana-v1.0.1-code2.apk` (`6,069,258` bytes, gitignored, `apksigner` v2 verified, `versionCode='2'`, `versionName='1.0.1'`, `debuggable=false`, targets `bejrmaqxujrtezgezqiw.supabase.co`, SHA-256 `F87D9EDF40E9CF01AAF0538F90BEBEE413ED2C3A06214D52AD63E5C317D4439C`).
+  - Redeployed `sadhana-mobile` (`dpl_GsxrQqNTrG1vwaKn8AxuzQ34AuLF`) and `sadhana-admin` (`dpl_FiFgR8M3SFyzCRCQUj5UoSGMDWoQ`) and verified live HTTP `200` + v1 auth UI via Playwright (`360x800`, 0 errors, 0 overflow).
+  - Updated `release-pack/{GUIDE_DEVOTEE.md,GUIDE_INCHARGE.md,KNOWN_LIMITS.md,PHONE_UAT_CHECKLIST.md,README.md}` and `docs/FINAL_STATUS.md`.
+
+### COMMANDS RUN
+
+All commands ran in `C:\dev\Sadhana`:
+- `npm run verify`: EXIT 0 (`lint`, `typecheck`, `packages/shared` `.mjs` 5/5 + `.ts` 18/18, `apps/admin` 25/25, `apps/mobile` 33/33, `db:static-check` 28 public tables, `npm run test:db` 33/33, `@sadhana/admin` max JS chunk `218.68 kB`, `@sadhana/mobile` max JS chunk `218.68 kB` — zero `>500 kB` warnings).
+- `npm run test:e2e`: EXIT 0 (`6/6` PASS).
+- `node --test tests/security/*.test.mjs`: EXIT 0 (`11/11` PASS).
+- `npm run secret-scan`: EXIT 0 (`secret scan passed`).
+- `npm audit --audit-level=high`: EXIT 0 (`found 0 vulnerabilities`).
+- `npm run build:phone --workspace apps/mobile`, `npx cap sync android`, `.\gradlew.bat :app:assembleRelease --no-daemon`, `apksigner verify --print-certs --verbose`, `aapt2 dump badging`: EXIT 0 (`sadhana-v1.0.1-code2.apk`, SHA-256 `F87D9EDF40E9CF01AAF0538F90BEBEE413ED2C3A06214D52AD63E5C317D4439C`).
+- Live Vercel v1 Playwright & HTTP check: `https://sadhana-mobile.vercel.app` & `https://sadhana-admin-delta.vercel.app` HTTP `200`, 0 errors, 0 horizontal overflow.
+
+### BLOCKED (HOSTED TEST DEPLOY)
+
+1. `.env.supabase.local` is missing (`SUPABASE_TEST_POOLER_URL` not set locally or in GitHub Secrets).
+2. `supabase login` (`supabase projects list`) is currently authenticated to `Axis-Prod` (`bgkxfrbbbdxoedsfqcyz`) and `Axis` (`siutlouqtpzppavyvqoj`), not `bejrmaqxujrtezgezqiw`.

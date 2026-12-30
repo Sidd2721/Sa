@@ -11,6 +11,7 @@ const base = {
 
 test('guard keeps the required order', () => {
   assert.equal(mod.firstGate({ ...base, userId: null }), 'today', 'offline/known session is not signed out');
+  assert.equal(mod.firstGate({ ...base, mustChangePassword: true }), 'change-password');
   assert.equal(mod.firstGate({ ...base, legalConsentVersion: 'old' }), 'consent');
   assert.equal(mod.firstGate({ ...base, hasProfile: false }), 'profile');
   assert.equal(mod.firstGate({ ...base, age: 17, guardianConfirmed: false }), 'guardian');

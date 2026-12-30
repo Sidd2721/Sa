@@ -70,10 +70,30 @@ export function OverviewScreen({
   const avg = statsAgg?.avg ?? centerScore.data?.average ?? null;
   const inactiveCount = dataset.inactiveRows.length > 0 ? dataset.inactiveRows.length : (inactive.data?.length ?? 0);
 
-  const filledTodayCount = useMemo(
-    () => dataset.devotees.filter((d) => d.filledDates.includes(workspace.today) || d.lastEntryDate === workspace.today).length,
-    [dataset.devotees, workspace.today],
+  const todayFilledSet = useMemo(() => new Set(dataset.todayFilledUserIds), [dataset.todayFilledUserIds]);
+
+  const activeDevotees = useMemo(
+    () => dataset.devotees.filter((d) => d.status === 'active'),
+    [dataset.devotees],
   );
+
+  const filledTodayDevotees = useMemo(
+    () =>
+      activeDevotees.filter(
+        (d) => todayFilledSet.has(d.userId) || d.filledDates.includes(workspace.today) || d.lastEntryDate === workspace.today,
+      ),
+    [activeDevotees, todayFilledSet, workspace.today],
+  );
+
+  const pendingTodayDevotees = useMemo(
+    () =>
+      activeDevotees.filter(
+        (d) => !todayFilledSet.has(d.userId) && !d.filledDates.includes(workspace.today) && d.lastEntryDate !== workspace.today,
+      ),
+    [activeDevotees, todayFilledSet, workspace.today],
+  );
+
+  const filledTodayCount = Math.max(todayFilledSet.size, filledTodayDevotees.length);
   const totalForRing = total > 0 ? total : activeCount;
   const todayPct = totalForRing > 0 ? Math.round((filledTodayCount / totalForRing) * 100) : null;
 
@@ -240,6 +260,78 @@ export function OverviewScreen({
               <button type="button" className="btn-primary" onClick={() => onNavigate('compose')}>Send an update</button>
               <button type="button" onClick={() => onNavigate('updates')}>Updates feed</button>
             </div>
+          </article>
+
+          <article className="card card--full stack" data-testid="who-filled-today-section">
+            <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+              <div>
+                <h2 style={{ margin: 0 }}>Who filled today ({workspace.today})</h2>
+                <p className="muted" style={{ margin: 0 }}>
+                  {filledTodayDevotees.length} active filled · {pendingTodayDevotees.length} pending today
+                </p>
+              </div>
+              <button type="button" onClick={() => onNavigate('devotees')}>View in directory</button>
+            </div>
+
+            {activeDevotees.length === 0 ? (
+              <p className="muted" style={{ margin: 0 }}>No active devotees in scope.</p>
+            ) : (
+              <div className="overview-grid">
+                <div className="card-subtle stack">
+                  <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                    <strong>Filled today ({filledTodayDevotees.length})</strong>
+                    <span className="badge badge-ok">Submitted</span>
+                  </div>
+                  {filledTodayDevotees.length === 0 ? (
+                    <p className="muted" style={{ margin: 0 }}>No active devotees have submitted today&apos;s card yet.</p>
+                  ) : (
+                    <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+                      {filledTodayDevotees.slice(0, 12).map((row) => (
+                        <li key={row.userId} className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                          <span>
+                            <strong>{row.displayName || row.email}</strong>
+                            <span className="muted"> · {row.centerName || 'Unassigned'} · {row.batchName || '—'}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => (onSelectDevotee ? onSelectDevotee(row.userId) : onNavigate('devotees'))}
+                          >
+                            Profile
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="card-subtle stack">
+                  <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                    <strong>Not filled today ({pendingTodayDevotees.length})</strong>
+                    <span className="badge badge-warn">Pending</span>
+                  </div>
+                  {pendingTodayDevotees.length === 0 ? (
+                    <p className="muted" style={{ margin: 0 }}>All active devotees in this list have filled today&apos;s card.</p>
+                  ) : (
+                    <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+                      {pendingTodayDevotees.slice(0, 12).map((row) => (
+                        <li key={row.userId} className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                          <span>
+                            <strong>{row.displayName || row.email}</strong>
+                            <span className="muted"> · {row.centerName || 'Unassigned'} · {row.batchName || '—'}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => (onSelectDevotee ? onSelectDevotee(row.userId) : onNavigate('devotees'))}
+                          >
+                            Profile
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            )}
           </article>
 
           <article className="card card--full stack" data-testid="overview-devotees-card">

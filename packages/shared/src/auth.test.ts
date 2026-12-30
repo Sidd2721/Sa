@@ -2,12 +2,39 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   compareAppVersions,
+  firstGate,
   formatSupportCode,
   isPublicMobileRoute,
   isSignedInEscapeRoute,
   isVersionUpdateRequired,
+  type AuthGate,
   type ConsentKind,
+  type SessionSnapshot,
 } from './auth.js';
+
+test('firstGate routes mustChangePassword right after sign-in', () => {
+  const gate: AuthGate = 'change-password';
+  assert.equal(gate, 'change-password');
+
+  const base: SessionSnapshot = {
+    userId: 'u1',
+    status: 'active',
+    isOffline: false,
+    sessionWasPreviouslyEstablished: true,
+    mustChangePassword: false,
+    legalConsentVersion: 'v1',
+    requiredLegalConsentVersion: 'v1',
+    hasProfile: true,
+    age: 30,
+    guardianConfirmed: true,
+    remindersExplained: true,
+  };
+
+  assert.equal(firstGate({ ...base, userId: null, sessionWasPreviouslyEstablished: false, mustChangePassword: true }), 'sign-in');
+  assert.equal(firstGate({ ...base, mustChangePassword: true, legalConsentVersion: null, hasProfile: false }), 'change-password');
+  assert.equal(firstGate({ ...base, mustChangePassword: false, legalConsentVersion: null }), 'consent');
+  assert.equal(firstGate(base), 'today');
+});
 
 test('ConsentKind supports announcements and F-07 public/escape routes are strict', () => {
   const announcementsKind: ConsentKind = 'announcements';

@@ -178,6 +178,7 @@ test('Security Attack 7: Hosted settings checker compares auth, redirect, TOTP, 
     [
       { slug: 'save-entry', verify_jwt: false },
       { slug: 'delete-account', verify_jwt: false },
+      { slug: 'create-account', verify_jwt: false },
       { slug: 'send-push', verify_jwt: false },
       { slug: 'send-reminders', verify_jwt: false },
     ],
@@ -232,4 +233,24 @@ test('Security Attack 10: secret-scan skips gitignored local credential files bu
   assert.match(scanSrc, /dist/);
   assert.match(scanSrc, /AIza/);
   assert.match(scanSrc, /sb_secret_/);
+});
+
+test('Security Attack 11: v1 create-account & must_change_password enforce caller-only clearing, staff aal2 & in_charge boundaries', async () => {
+  const migSql = readFileSyncSync(path.join(migrationsDir, '202612300007_v1_must_change_password.sql'), 'utf8');
+  assert.match(migSql, /set search_path = ''/i);
+  assert.match(migSql, /v_uid uuid := auth\.uid\(\)/i);
+  assert.match(migSql, /where user_id = v_uid/i);
+  assert.doesNotMatch(migSql, /p_user_id/i);
+  assert.match(migSql, /revoke all on function public\.complete_required_password_change\(\) from public, anon/i);
+
+  const consumerSql = readFileSyncSync(path.join(migrationsDir, '202612300002_round2_reconciliation.sql'), 'utf8');
+  const updateProfileBody = consumerSql.slice(consumerSql.indexOf('function public.update_my_profile'), consumerSql.indexOf('function public.submit_guardian_request'));
+  assert.doesNotMatch(updateProfileBody, /must_change_password/i);
+
+  const fnSrc = await readFile(new URL('../../supabase/functions/create-account/index.ts', import.meta.url), 'utf8');
+  assert.match(fnSrc, /current_staff_context/);
+  assert.match(fnSrc, /staff\.role === 'in_charge' && \(role !== 'devotee' \|\| centerId !== staff\.center_id\)/);
+  assert.match(fnSrc, /target\.center_id !== staff\.center_id/);
+  assert.match(fnSrc, /Only admins can reset passwords for staff members/);
+  assert.doesNotMatch(fnSrc, /console\.log\([^)]*temporaryPassword/i);
 });

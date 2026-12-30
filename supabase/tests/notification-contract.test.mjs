@@ -31,11 +31,14 @@ test('push workers use backend-only FCM credentials, consent and deduplication',
   assert.doesNotMatch(push, /select\([^)]*score/);
 });
 
-test('android client registers, refreshes, opens and unregisters device tokens', async () => {
-  const source = await readFile(new URL('../../apps/mobile/src/notifications/pushRegistration.ts', import.meta.url), 'utf8');
-  assert.match(source, /requestPermissions/);
-  assert.match(source, /register_device/);
-  assert.match(source, /registration/);
-  assert.match(source, /unregister_device/);
-  assert.match(source, /announcements/);
+test('android client schedules local reminders and disables v1 FCM registration safely', async () => {
+  const pushSource = await readFile(new URL('../../apps/mobile/src/notifications/pushRegistration.ts', import.meta.url), 'utf8');
+  const localSource = await readFile(new URL('../../apps/mobile/src/notifications/localReminders.ts', import.meta.url), 'utf8');
+  assert.match(pushSource, /unregister_device/);
+  assert.match(pushSource, /announcements/);
+  assert.match(localSource, /@capacitor\/local-notifications/);
+  assert.match(localSource, /requestPermissions/);
+  assert.match(localSource, /createChannel/);
+  assert.match(localSource, /schedule/);
+  assert.match(localSource, /cancel/);
 });

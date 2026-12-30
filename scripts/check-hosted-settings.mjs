@@ -11,6 +11,7 @@ const DEFAULT_EXPECTED_URLS = [
 const EXPECTED_FUNCTION_JWT = {
   'save-entry': false,
   'delete-account': false,
+  'create-account': false,
   'send-push': false,
   'send-reminders': false,
 };

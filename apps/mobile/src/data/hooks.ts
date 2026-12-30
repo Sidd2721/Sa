@@ -17,12 +17,10 @@ import {
   type SessionSnapshot,
 } from '@sadhana/shared';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { authConfigurationError, ensureSessionStorageMigrated, getSupabaseClient } from '../auth/client';
+import { authConfigurationError, ensureSessionStorageMigrated, getSupabaseClient, mapAuthError } from '../auth/client';
 import { APP_ANDROID_CODE, APP_VERSION } from '../config';
-import {
-  configureConsumerPushNotifications,
-  registerStartupPushListeners,
-} from '../notifications/pushRegistration';
+import { refreshLocalReminders } from '../notifications/localReminders';
+import { registerStartupPushListeners } from '../notifications/pushRegistration';
 import type { ReadHook, WriteHook, WriteState } from './contract';
 import {
   drainOfflineQueue,
@@ -51,6 +49,7 @@ const initialSession: SessionSnapshot = {
   status: null,
   isOffline: false,
   sessionWasPreviouslyEstablished: false,
+  mustChangePassword: false,
   legalConsentVersion: null,
   requiredLegalConsentVersion: 'v1',
   hasProfile: false,
@@ -384,7 +383,7 @@ export function useSession(): ReadHook<SessionSnapshot> {
 
     const profileResult = await client
       .from('profiles')
-      .select('status,birth_date,access_until,center_id,batch_id,reminders_enabled,announcements_enabled')
+      .select('status,birth_date,access_until,center_id,batch_id,reminders_enabled,announcements_enabled,must_change_password')
       .eq('user_id', userId)
       .maybeSingle();
     if (gen !== refreshGenRef.current) return;
@@ -395,11 +394,12 @@ export function useSession(): ReadHook<SessionSnapshot> {
     }
     const profile = profileResult.data;
     const age = profile?.birth_date ? Math.max(0, computedAge(profile.birth_date)) : null;
-    const [privacy, guardian, reminders, announcements] = await Promise.all([
+    const [privacy, guardian, reminders, announcements, todayCard] = await Promise.all([
       client.from('consents').select('version').eq('user_id', userId).eq('kind', 'privacy').order('created_at', { ascending: false }).limit(1).maybeSingle(),
       client.from('consents').select('confirmed_at').eq('user_id', userId).eq('kind', 'guardian').not('confirmed_at', 'is', null).limit(1).maybeSingle(),
       client.from('consents').select('granted').eq('user_id', userId).eq('kind', 'reminders').limit(1).maybeSingle(),
       client.from('consents').select('granted').eq('user_id', userId).eq('kind', 'announcements').limit(1).maybeSingle(),
+      client.from('cards').select('is_complete').eq('user_id', userId).eq('card_date', indiaDate(new Date())).maybeSingle(),
     ]);
     if (gen !== refreshGenRef.current) return;
     const accountStatus = (profile?.status as AccountStatus | undefined) ?? 'pending';
@@ -414,6 +414,7 @@ export function useSession(): ReadHook<SessionSnapshot> {
       status: accountStatus,
       isOffline: typeof navigator !== 'undefined' ? !navigator.onLine : false,
       sessionWasPreviouslyEstablished: true,
+      mustChangePassword: Boolean(profile?.must_change_password),
       legalConsentVersion: privacy.data?.version ?? null,
       hasProfile: Boolean(profile?.birth_date),
       age,
@@ -428,6 +429,12 @@ export function useSession(): ReadHook<SessionSnapshot> {
     }));
     setStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'ready');
     setError(null);
+
+    if (accountStatus === 'active') {
+      void refreshLocalReminders(remindersEnabled, Boolean(todayCard.data?.is_complete)).catch(() => undefined);
+    } else {
+      void refreshLocalReminders(false, false).catch(() => undefined);
+    }
 
     if (accountStatus === 'active' && typeof navigator !== 'undefined' && navigator.onLine) {
       void drainUserCardQueue(userId!, client, true);
@@ -450,6 +457,7 @@ export function useSession(): ReadHook<SessionSnapshot> {
           } catch {
             // Ignore storage errors cleanly.
           }
+          void refreshLocalReminders(false, false).catch(() => undefined);
           setData(initialSession);
           setLockedReason(null);
           setStatus('ready');
@@ -500,13 +508,6 @@ export function useSession(): ReadHook<SessionSnapshot> {
       if (appListenerRemove) void appListenerRemove();
     };
   }, [client, data.userId, data.status]);
-
-  useEffect(() => {
-    if (!client || !data.userId || data.status !== 'active') return undefined;
-    if (!data.remindersExplained && !data.remindersEnabled && !data.announcementsEnabled) return undefined;
-    void configureConsumerPushNotifications(client).catch((cause) => console.warn('FCM setup failed', cause));
-    return undefined;
-  }, [client, data.userId, data.status, data.remindersExplained, data.remindersEnabled, data.announcementsEnabled]);
 
   return { data, status, error, lockedReason, retry: () => { void refresh(); } };
 }
@@ -1262,6 +1263,45 @@ export function useLoginHistory(limit = 50): ReadHook<readonly LoginHistoryEntry
   useEffect(() => { void refresh(); }, [refresh]);
 
   return { data, status, error, retry: () => { void refresh(); } };
+}
+
+export type CompletePasswordChangeInput = Readonly<{
+  newPassword: string;
+}>;
+
+export function useCompletePasswordChange(): WriteHook<CompletePasswordChangeInput, boolean> {
+  const [state, setState] = useState<WriteState>('idle');
+  const [error, setError] = useState<string | null>(null);
+  const client = getSupabaseClient();
+
+  const run = useCallback(async (input: CompletePasswordChangeInput) => {
+    setState('saving');
+    setError(null);
+    if (!client || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      setState('failed');
+      setError(!client ? 'Account service is not configured.' : 'Connect to the internet to update your password.');
+      return false;
+    }
+
+    const { error: updateError } = await client.auth.updateUser({ password: input.newPassword });
+    if (updateError) {
+      setState('failed');
+      setError(mapAuthError(updateError));
+      return false;
+    }
+
+    const rpcRes = await client.rpc('complete_required_password_change');
+    if (rpcRes.error) {
+      setState('failed');
+      setError(mapAuthError(rpcRes.error));
+      return false;
+    }
+
+    setState('saved');
+    return true;
+  }, [client]);
+
+  return { run, state, error };
 }
 
 export type ProfileWriteInput = Readonly<{

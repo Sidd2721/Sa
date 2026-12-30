@@ -6,36 +6,24 @@ import { ScoreChart } from '../ui/ScoreChart';
 import { StatePanel, WriteStateBanner } from '../ui/StatePanel';
 import {
   confirmGuardianRpc,
+  createAccountWithFunction,
   fetchDevoteeDetailRpc,
   fetchStaffDevoteesPageRpc,
   formatIstDateTime,
   formatStaffError,
-  parseBulkInviteCsv,
+  resetTempPasswordWithFunction,
   staffActionRpc,
-  staffBulkInviteRpc,
-  staffInviteRpc,
   staffReactivateRpc,
   useAdminWriteAction,
   useOnlineStatus,
   type AdminDevoteeRow,
   type AdminWorkspaceData,
+  type CreateAccountResult,
   type DevoteeDetailPayload,
+  type ResetTempPasswordResult,
 } from '../ui/adminData';
 
 const PAGE_SIZE = 50;
-const BULK_WAVE_SIZE = 100;
-
-type BulkPreviewRow = {
-  line: number;
-  email: string;
-  centerInput: string;
-  batchInput: string;
-  centerId: string | null;
-  batchId: string | null;
-  error: string | null;
-  applied?: boolean | undefined;
-  activated?: boolean | undefined;
-};
 
 export function DevoteesScreen({
   workspace,
@@ -69,9 +57,8 @@ export function DevoteesScreen({
   const [inviteCenter, setInviteCenter] = useState(() => (staffRole === 'in_charge' && staffCenterId ? staffCenterId : ''));
   const [inviteBatch, setInviteBatch] = useState('');
   const [inviteRole, setInviteRole] = useState<'devotee' | 'in_charge' | 'admin'>('devotee');
-  const [bulkText, setBulkText] = useState('');
-  const [bulkPreview, setBulkPreview] = useState<BulkPreviewRow[]>([]);
-  const [bulkWaveStatus, setBulkWaveStatus] = useState<string | null>(null);
+  const [createdCredential, setCreatedCredential] = useState<CreateAccountResult | null>(null);
+  const [copiedCreatedPassword, setCopiedCreatedPassword] = useState(false);
 
   useEffect(() => {
     if (staffRole === 'in_charge' && staffCenterId && !inviteCenter) {
@@ -106,7 +93,7 @@ export function DevoteesScreen({
     void loadLivePage();
   }, [loadLivePage]);
 
-  const inviteHook = useAdminWriteAction<{
+  const createAccountHook = useAdminWriteAction<{
     email: string;
     centerId: string;
     batchId: string;
@@ -118,32 +105,11 @@ export function DevoteesScreen({
       const normalized = input.email.trim().toLowerCase();
       const center = dataset.centers.find((c) => c.id === input.centerId);
       const batch = dataset.batches.find((b) => b.id === input.batchId);
+      const newUserId = `preview-${Date.now()}`;
       mutateDataset((curr) => {
-        const existing = curr.devotees.find((d) => d.email === normalized);
-        if (existing) {
-          if (existing.status === 'pending' && !existing.centerId) {
-            return {
-              ...curr,
-              devotees: curr.devotees.map((d) =>
-                d.userId === existing.userId
-                  ? {
-                      ...d,
-                      status: 'active',
-                      centerId: input.centerId,
-                      centerName: center?.name ?? '',
-                      batchId: input.batchId,
-                      batchName: batch?.name ?? '',
-                      joinedOn: workspace.today,
-                    }
-                  : d,
-              ),
-            };
-          }
-          return curr;
-        }
         const newRow: AdminDevoteeRow = {
-          userId: `preview-${Date.now()}`,
-          displayName: normalized.split('@')[0] || 'Invited Devotee',
+          userId: newUserId,
+          displayName: normalized.split('@')[0] || 'New Devotee',
           email: normalized,
           centerId: input.centerId,
           centerName: center?.name ?? '',
@@ -154,135 +120,36 @@ export function DevoteesScreen({
           percentage: null,
           filledDates: [],
           lastActivityDate: null,
-          status: 'pending',
+          status: 'active',
           accessUntil: null,
           isUnder18: false,
           guardianConfirmed: false,
           lastSeenAt: null,
           lastEntryDate: null,
-          supportCode: 'NEWINV01',
+          supportCode: 'NEWACC01',
         };
         return { ...curr, devotees: [newRow, ...curr.devotees] };
       });
+      setCreatedCredential({
+        ok: true,
+        userId: newUserId,
+        email: normalized,
+        temporaryPassword: 'TEST_ONLY-TempPass!1',
+        mustChangePassword: true,
+      });
+      setCopiedCreatedPassword(false);
       setInviteEmail('');
     },
     async (input) => {
-      await staffInviteRpc(input);
+      const created = await createAccountWithFunction({
+        email: input.email,
+        centerId: input.centerId,
+        batchId: input.batchId,
+        role: staffRole === 'in_charge' ? 'devotee' : input.role,
+      });
+      setCreatedCredential(created);
+      setCopiedCreatedPassword(false);
       setInviteEmail('');
-      await loadLivePage();
-      retry();
-      return true;
-    },
-  );
-
-  const bulkDryRunHook = useAdminWriteAction<void>(
-    previewMode,
-    online,
-    () => {
-      const parsed = parseBulkInviteCsv(bulkText, dataset.centers, dataset.batches);
-      const seenEmails = new Set<string>();
-      const results: BulkPreviewRow[] = parsed.map((row) => {
-        let error: string | null = null;
-        if (!row.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email)) {
-          error = 'Invalid email address';
-        } else if (seenEmails.has(row.email)) {
-          error = 'Duplicate email in CSV';
-        } else {
-          const existing = dataset.devotees.find((d) => d.email.trim().toLowerCase() === row.email);
-          if (existing && (existing.status === 'active' || existing.status === 'suspended')) {
-            error = `Existing ${existing.status} account cannot be invited`;
-          } else if (existing && existing.status === 'pending' && existing.centerId) {
-            error = 'Pending account already has a center';
-          } else if (!row.centerId) {
-            error = 'Unknown center';
-          } else if (!row.batchId) {
-            error = 'Batch does not belong to center';
-          }
-        }
-        if (row.email) seenEmails.add(row.email);
-        return { ...row, error };
-      });
-      setBulkPreview(results);
-      setBulkWaveStatus(null);
-    },
-    async () => {
-      const parsed = parseBulkInviteCsv(bulkText, dataset.centers, dataset.batches);
-      const payloadRows = parsed.map((r) => ({
-        email: r.email,
-        center_id: r.centerId,
-        batch_id: r.batchId,
-        center_name: r.centerInput,
-        batch_name: r.batchInput,
-        invite_role: 'devotee',
-      }));
-      const res = await staffBulkInviteRpc(payloadRows, true);
-      const merged: BulkPreviewRow[] = parsed.map((r, idx) => {
-        const srv = res.results[idx];
-        return {
-          ...r,
-          error: srv?.valid === false ? formatStaffError(srv.error ?? 'Invalid row', 'Invalid row') : null,
-        };
-      });
-      setBulkPreview(merged);
-      setBulkWaveStatus(`Dry-run complete: ${res.validCount} ready, ${res.invalidCount} with errors.`);
-      return true;
-    },
-  );
-
-  const bulkSubmitHook = useAdminWriteAction<void>(
-    previewMode,
-    online,
-    () => {
-      const validRows = bulkPreview.filter((r) => !r.error);
-      setBulkPreview((curr) => curr.map((r) => (r.error ? r : { ...r, applied: true })));
-      setBulkWaveStatus(`Preview applied ${validRows.length} invites.`);
-    },
-    async () => {
-      const validRows = bulkPreview.filter((r) => !r.error);
-      if (validRows.length === 0) throw new Error('No valid rows to invite.');
-      const totalWaves = Math.ceil(validRows.length / BULK_WAVE_SIZE);
-      let appliedTotal = 0;
-      let activatedTotal = 0;
-      const resultByEmail = new Map<string, { applied: boolean; activated: boolean; error: string | null }>();
-
-      for (let w = 0; w < totalWaves; w += 1) {
-        const slice = validRows.slice(w * BULK_WAVE_SIZE, (w + 1) * BULK_WAVE_SIZE);
-        setBulkWaveStatus(`Submitting wave ${w + 1} of ${totalWaves} (${slice.length} rows)…`);
-        const res = await staffBulkInviteRpc(
-          slice.map((r) => ({
-            email: r.email,
-            center_id: r.centerId,
-            batch_id: r.batchId,
-            center_name: r.centerInput,
-            batch_name: r.batchInput,
-            invite_role: 'devotee',
-          })),
-          false,
-        );
-        appliedTotal += res.appliedCount;
-        for (const item of res.results) {
-          if (item.activated) activatedTotal += 1;
-          resultByEmail.set(item.email.toLowerCase(), {
-            applied: item.applied,
-            activated: Boolean(item.activated),
-            error: item.error ? formatStaffError(item.error, item.error) : null,
-          });
-        }
-      }
-
-      setBulkPreview((curr) =>
-        curr.map((row) => {
-          const outcome = resultByEmail.get(row.email.toLowerCase());
-          if (!outcome) return row;
-          return {
-            ...row,
-            applied: outcome.applied,
-            activated: outcome.activated,
-            error: outcome.error ?? row.error,
-          };
-        }),
-      );
-      setBulkWaveStatus(`Completed ${totalWaves} wave(s): ${appliedTotal} invites saved, ${activatedTotal} verified pending accounts activated.`);
       await loadLivePage();
       retry();
       return true;
@@ -314,16 +181,6 @@ export function DevoteesScreen({
     ? previewFiltered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
     : serverPage.rows;
 
-  const validBulkCount = bulkPreview.filter((r) => !r.error).length;
-
-  const handleCsvFilePick = async (file: File | null) => {
-    if (!file) return;
-    const text = await file.text();
-    setBulkText(text);
-    setBulkPreview([]);
-    setBulkWaveStatus(null);
-  };
-
   return (
     <section className="stack" aria-labelledby="devotees-heading" data-testid="screen-devotees">
       <div className="page-header">
@@ -332,22 +189,52 @@ export function DevoteesScreen({
           <p className="muted">Paginated directory (50 per page). Search by name, email, or support code.</p>
         </div>
         <button type="button" className="btn-primary" data-testid="toggle-invite-panel" onClick={() => setShowInvite((v) => !v)}>
-          {showInvite ? 'Close invite panel' : 'Invite devotees'}
+          {showInvite ? 'Close create account' : 'Create devotee account'}
         </button>
       </div>
 
       {showInvite && (
         <div className="card stack" data-testid="invite-panel">
-          <h2>Invite devotee or bulk CSV import</h2>
+          <h2>Create devotee account</h2>
           <p className="muted">
-            In-charges may invite devotees only to their own center. Late invites activate verified pending accounts with no center.
+            Creates an account immediately with a one-time temporary password. In-charges may create devotee accounts only in their own center.
           </p>
-          <WriteStateBanner state={inviteHook.state} error={inviteHook.error} testIdPrefix="invite-write" />
+          <WriteStateBanner state={createAccountHook.state} error={createAccountHook.error} testIdPrefix="invite-write" />
+          {createdCredential && (
+            <div className="banner banner-warn stack" role="status" data-testid="temp-password-once">
+              <strong>Temporary password — shown once</strong>
+              <p style={{ margin: 0 }}>
+                Account created for <strong>{createdCredential.email}</strong>. Share this password directly with the devotee now; it cannot be shown again after you dismiss or refresh.
+              </p>
+              <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                <code className="mono">{createdCredential.temporaryPassword}</code>
+                <div className="row-wrap">
+                  <button
+                    type="button"
+                    data-testid="copy-temp-password"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(createdCredential.temporaryPassword);
+                      setCopiedCreatedPassword(true);
+                    }}
+                  >
+                    {copiedCreatedPassword ? 'Copied' : 'Copy password'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="dismiss-temp-password"
+                    onClick={() => setCreatedCredential(null)}
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
           <form
             className="filter-bar"
             onSubmit={(event) => {
               event.preventDefault();
-              void inviteHook.run({ email: inviteEmail, centerId: inviteCenter, batchId: inviteBatch, role: inviteRole });
+              void createAccountHook.run({ email: inviteEmail, centerId: inviteCenter, batchId: inviteBatch, role: inviteRole });
             }}
           >
             <label className="field">
@@ -401,87 +288,10 @@ export function DevoteesScreen({
                 {staffRole === 'admin' && <option value="admin">Admin (admin only)</option>}
               </select>
             </label>
-            <button type="submit" className="btn-primary" data-testid="invite-submit" disabled={!inviteEmail.trim() || !inviteCenter || !inviteBatch || inviteHook.state === 'saving'}>
-              Send invite
+            <button type="submit" className="btn-primary" data-testid="invite-submit" disabled={!inviteEmail.trim() || !inviteCenter || !inviteBatch || createAccountHook.state === 'saving'}>
+              {createAccountHook.state === 'saving' ? 'Creating…' : 'Create account'}
             </button>
           </form>
-
-          <div className="card-subtle stack">
-            <WriteStateBanner state={bulkDryRunHook.state} error={bulkDryRunHook.error} testIdPrefix="bulk-dry-run-write" />
-            <WriteStateBanner state={bulkSubmitHook.state} error={bulkSubmitHook.error} testIdPrefix="bulk-submit-write" />
-
-            <label className="field">
-              Upload CSV file (optional)
-              <input
-                type="file"
-                accept=".csv,text/csv"
-                data-testid="bulk-invite-file"
-                onChange={(e) => void handleCsvFilePick(e.target.files?.[0] ?? null)}
-              />
-            </label>
-
-            <label className="field">
-              CSV bulk invite (columns: email, center, batch)
-              <textarea
-                data-testid="bulk-invite-csv"
-                value={bulkText}
-                onChange={(e) => { setBulkText(e.target.value); setBulkPreview([]); setBulkWaveStatus(null); }}
-                placeholder="email, center, batch"
-              />
-            </label>
-            <div className="row-wrap">
-              <button
-                type="button"
-                data-testid="bulk-invite-dry-run"
-                onClick={() => void bulkDryRunHook.run()}
-                disabled={!bulkText.trim() || bulkDryRunHook.state === 'saving'}
-              >
-                {bulkDryRunHook.state === 'saving' ? 'Checking…' : 'Run dry-run check'}
-              </button>
-              {validBulkCount > 0 && (
-                <button
-                  type="button"
-                  className="btn-primary"
-                  data-testid="bulk-invite-submit"
-                  disabled={bulkSubmitHook.state === 'saving'}
-                  onClick={() => void bulkSubmitHook.run()}
-                >
-                  {bulkSubmitHook.state === 'saving' ? 'Submitting waves…' : `Submit ${validBulkCount} valid invite(s)`}
-                </button>
-              )}
-            </div>
-            {bulkWaveStatus && <p className="muted" role="status" data-testid="bulk-wave-status">{bulkWaveStatus}</p>}
-            {bulkPreview.length > 0 && (
-              <div className="table-wrap" data-testid="bulk-invite-results">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Line</th>
-                      <th>Email</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {bulkPreview.map((row) => (
-                      <tr key={row.line}>
-                        <td>{row.line}</td>
-                        <td className="mono">{row.email || '—'}</td>
-                        <td>
-                          {row.error ? (
-                            <span className="badge badge-danger">{row.error}</span>
-                          ) : row.applied ? (
-                            <span className="badge badge-ok">{row.activated ? 'Invited & activated' : 'Invited'}</span>
-                          ) : (
-                            <span className="badge badge-ok">Ready</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
         </div>
       )}
 
@@ -636,6 +446,9 @@ export function DevoteeProfileScreen({
   const [showGuardianForm, setShowGuardianForm] = useState(false);
   const [confirmSuspend, setConfirmSuspend] = useState(false);
   const [confirmReactivate, setConfirmReactivate] = useState(false);
+  const [confirmResetPassword, setConfirmResetPassword] = useState(false);
+  const [resetCredential, setResetCredential] = useState<ResetTempPasswordResult | null>(null);
+  const [copiedResetPassword, setCopiedResetPassword] = useState(false);
 
   const loadLiveDetail = useCallback(async () => {
     if (previewMode || !online || !userId) return;
@@ -667,6 +480,36 @@ export function DevoteeProfileScreen({
   useEffect(() => {
     setAccessUntilInput(devotee?.accessUntil ?? '');
   }, [devotee?.userId, devotee?.accessUntil]);
+
+  useEffect(() => {
+    setResetCredential(null);
+    setConfirmResetPassword(false);
+    setCopiedResetPassword(false);
+  }, [userId]);
+
+  const resetPasswordWrite = useAdminWriteAction<void>(
+    previewMode,
+    online,
+    () => {
+      if (!devotee) return;
+      setResetCredential({
+        ok: true,
+        userId: devotee.userId,
+        email: devotee.email,
+        temporaryPassword: 'TEST_ONLY-ResetPass!1',
+      });
+      setCopiedResetPassword(false);
+      setConfirmResetPassword(false);
+    },
+    async () => {
+      if (!devotee) return false;
+      const result = await resetTempPasswordWithFunction(devotee.userId);
+      setResetCredential(result);
+      setCopiedResetPassword(false);
+      setConfirmResetPassword(false);
+      return true;
+    },
+  );
 
   const profileWrite = useAdminWriteAction<{ kind: 'suspend' | 'reactivate' | 'approve' | 'guardian' | 'access_until' | 'move' | 'unlock' }>(
     previewMode,
@@ -1131,6 +974,57 @@ export function DevoteeProfileScreen({
                   </div>
                 )}
 
+                <div className="card-subtle stack">
+                  <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                    <div>
+                      <strong>Reset temporary password</strong>
+                      <p className="muted" style={{ margin: 0 }}>
+                        Generates a new one-time temporary password and requires the devotee to change it on next sign-in.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      data-testid="profile-reset-password-btn"
+                      disabled={resetPasswordWrite.state === 'saving'}
+                      onClick={() => setConfirmResetPassword(true)}
+                    >
+                      Reset temporary password
+                    </button>
+                  </div>
+                  <WriteStateBanner state={resetPasswordWrite.state} error={resetPasswordWrite.error} testIdPrefix="profile-reset-password-write" />
+                  {resetCredential && (
+                    <div className="banner banner-warn stack" role="status" data-testid="profile-temp-password-once">
+                      <strong>New temporary password — shown once</strong>
+                      <p style={{ margin: 0 }}>
+                        Share this temporary password securely with <strong>{resetCredential.email || devotee.email}</strong>. It cannot be viewed again after leaving this screen.
+                      </p>
+                      <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                        <code className="mono">{resetCredential.temporaryPassword}</code>
+                        <div className="row-wrap">
+                          <button
+                            type="button"
+                            data-testid="profile-copy-temp-password"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(resetCredential.temporaryPassword);
+                              setCopiedResetPassword(true);
+                            }}
+                          >
+                            {copiedResetPassword ? 'Copied' : 'Copy password'}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="profile-dismiss-temp-password"
+                            onClick={() => setResetCredential(null)}
+                          >
+                            Done
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <div className="card-subtle row-wrap" style={{ justifyContent: 'space-between' }}>
                   <div>
                     <strong>{devotee.status === 'suspended' ? 'Reactivate account' : 'Suspend account'}</strong>
@@ -1192,6 +1086,22 @@ export function DevoteeProfileScreen({
                   busy={profileWrite.state === 'saving'}
                   onCancel={() => setConfirmReactivate(false)}
                   onConfirm={() => void profileWrite.run({ kind: 'reactivate' })}
+                />
+
+                <ConfirmDialog
+                  open={confirmResetPassword}
+                  title="Confirm temporary password reset"
+                  summary={`You are about to issue a new temporary password for ${devotee.displayName} (${devotee.email}).`}
+                  changes={[
+                    'Replaces the current password with a newly generated one-time password.',
+                    'Sets must_change_password so the devotee chooses a new password on next sign-in.',
+                  ]}
+                  confirmLabel="Reset password"
+                  danger={false}
+                  testId="confirm-reset-password-dialog"
+                  busy={resetPasswordWrite.state === 'saving'}
+                  onCancel={() => setConfirmResetPassword(false)}
+                  onConfirm={() => void resetPasswordWrite.run()}
                 />
               </div>
             )}

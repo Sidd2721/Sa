@@ -9,13 +9,13 @@
 
 | Artifact | Value | Status |
 |---|---|---|
-| Devotee Web App (Vercel) | `https://sadhana-mobile.vercel.app` | Deployed (no SSO wall); `/`, `/privacy`, `/terms`, `/delete-account-request`, `/auth/confirm`, `/sw.js` HTTP `200` + CSP/HSTS/`DENY`/`no-cache` verified; live Google/iPhone checks pending |
-| Admin Dashboard (Vercel) | `https://sadhana-admin-delta.vercel.app` | Deployed (no SSO wall); `/`, `/overview` HTTP `200` + `X-Robots-Tag: noindex, nofollow`/CSP/`DENY` verified; live TOTP check pending |
+| Devotee Web App (Vercel) | `https://sadhana-mobile.vercel.app` | Deployed v1 (`dpl_GsxrQqNTrG1vwaKn8AxuzQ34AuLF`); HTTP `200` + Email+Password visible (Google/sign-up/reset/Turnstile hidden); CSP/HSTS/`DENY`/`no-cache` verified |
+| Admin Dashboard (Vercel) | `https://sadhana-admin-delta.vercel.app` | Deployed v1 (`dpl_FiFgR8M3SFyzCRCQUj5UoSGMDWoQ`); HTTP `200` + Password+TOTP visible (Google hidden); `X-Robots-Tag: noindex, nofollow`/CSP/`DENY` verified |
 | Android Package ID | `org.sadhana.app` | Verified free on Google Play (HTTP 404); permanent once published |
-| Version | `versionName "1.0.0"`, `versionCode 1` | Set in `apps/mobile/android/app/build.gradle` |
+| Version | `versionName "1.0.1"`, `versionCode 2` | Set in `apps/mobile/src/config.ts` and `apps/mobile/android/app/build.gradle` |
 | Android SDK Targets | `minSdk 26`, `targetSdk 36` | Configured in `apps/mobile/android/variables.gradle` |
 | Debug APK (local test only) | `apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk` | `8,921,754` bytes, SHA-256: `BBBAC1DB9C57E7D3D869590CA210E86F0609F914AEDDE8FB4DF4C58D10BE025F` |
-| Signed Release APK (UAT) | `release-pack/sadhana-uat-v1.0.0.apk` (gitignored) | `6,043,729` bytes; `apksigner` v2 verified (`CN=Sadhana, O=Sadhana, C=IN`), `debuggable=false`, targets TEST host `bejrmaqxujrtezgezqiw.supabase.co`; SHA-256: `A8F2CF9CD0A9809FD132B904546C086C5093D569326B9894D6FD775DBC0FF68D` (Play AAB `DEFERRED TO PRODUCTION`) |
+| Signed Release APK (v1 UAT) | `release-pack/sadhana-v1.0.1-code2.apk` (gitignored) | `6,069,258` bytes; `apksigner` v2 verified (`CN=Sadhana, O=Sadhana, C=IN`), `debuggable=false`, targets TEST host `bejrmaqxujrtezgezqiw.supabase.co`; SHA-256: `F87D9EDF40E9CF01AAF0538F90BEBEE413ED2C3A06214D52AD63E5C317D4439C` (Play AAB `DEFERRED TO PRODUCTION`) |
 | Release Keystore (outside repo) | `C:\dev\Sadhana-keys\sadhana-release.jks` (`alias: sadhana-release`) | SHA-1: `33:44:C5:E7:89:28:BA:2E:4E:A4:8A:F8:2F:34:60:D4:72:A9:0D:7F`<br>SHA-256: `73:A0:ED:BD:F5:96:2C:26:3D:80:DE:D0:EF:86:AF:FD:40:02:0B:6A:B3:6D:1B:1D:CA:6D:7C:34:42:A7:0C:C5` |
 
 > [!CAUTION]
@@ -39,12 +39,11 @@
 ### CLIENT UAT: **NOT READY**
 
 Every local build, lint, typecheck, unit, static DB, DB-contract, security-attack, e2e header/gate, and git-history secret scan passes, but UAT requires completing these open items:
-1. **Phase 1 (Hosted TEST Backend):** Supply **`SUPABASE_TEST_POOLER_URL`** and **`CRON_SHARED_SECRET`** in GitHub Secrets and run `Deploy Supabase Test` to push migrations (`0001`..`202612300006`), deploy Edge Functions (`save-entry`, `delete-account`, `send-push`, `send-reminders`), and configure Vault cron jobs + CORS (`https://localhost`, `https://sadhana-mobile.vercel.app`, `https://sadhana-admin-delta.vercel.app`).
+1. **Phase 1 (Hosted TEST Backend):** Supply **`SUPABASE_TEST_POOLER_URL`** (missing from `.env.supabase.local` / GitHub Secrets) and run `supabase login` / PAT scoped to the `bejrmaqxujrtezgezqiw` TEST project (currently `supabase projects list` shows `Axis-Prod` / `Axis`), then run `Deploy Supabase Test` to push migrations (`0001`..`202612300007`), deploy Edge Functions (`save-entry`, `delete-account`, `create-account`, `send-push`, `send-reminders`), and configure Vault cron jobs + CORS.
 2. **Phase 1B (Initial TEST Data & Admins):** Fill `MY VALUES` (client organization, phone app name, grievance email, client admin emails, centers/batches, tester phone brands); seed TEST; create owner and client admins with `scripts/first-admin.mjs` + TOTP UI enrollment.
-3. **Phase 2 (Google Sign-In):** Register debug + release SHA-1 (`33:44:C5:E7:89:28:BA:2E:4E:A4:8A:F8:2F:34:60:D4:72:A9:0D:7F`) in Google Cloud Android OAuth clients and confirm Web OAuth redirect URI `https://bejrmaqxujrtezgezqiw.supabase.co/auth/v1/callback` + both Vercel callback URLs in Supabase.
-4. **Phase 5 (Push):** Supply **`FIREBASE_SERVICE_ACCOUNT_JSON`** in Supabase Edge Function Secrets (`google-services.json` is already present locally) and test FCM foreground, background, closed, and notification tap on a real phone. (Email sign-up/reset & Resend SMTP are `DEFERRED TO PRODUCTION`.)
-5. **Phase 6 (Hosted Permission & Settings Verification):** Run `scripts/check-hosted-settings.mjs` and `scripts/qa-hosted-permissions.mjs` against hosted TEST. (k6 load & live backup/restore drill are `DEFERRED TO PRODUCTION`.)
-6. **Phase 9 & TOP-UP J:** Execute physical phone acceptance tests (`release-pack/PHONE_UAT_CHECKLIST.md` / [`CLIENT_SIGNOFF_SHEET.md`](CLIENT_SIGNOFF_SHEET.md)) using `release-pack/sadhana-uat-v1.0.0.apk`.
+3. **Phase 5 (Reminders in v1):** v1 Android uses `@capacitor/local-notifications` daily local IST reminders (`19:00`, `21:00`, `22:30` for 30 days, cancelled when today's card completes); server FCM (`FIREBASE_SERVICE_ACCOUNT_JSON`) and email sign-up/reset (Resend SMTP) are deferred.
+4. **Phase 6 (Hosted Permission & Settings Verification):** Run `scripts/check-hosted-settings.mjs` and `scripts/qa-hosted-permissions.mjs` against hosted TEST. (k6 load & live backup/restore drill are `DEFERRED TO PRODUCTION`.)
+5. **Phase 9 & TOP-UP J:** Execute physical phone acceptance tests (`release-pack/PHONE_UAT_CHECKLIST.md` / [`CLIENT_SIGNOFF_SHEET.md`](CLIENT_SIGNOFF_SHEET.md)) using `release-pack/sadhana-v1.0.1-code2.apk`.
 
 ### PRODUCTION: **NOT READY**
 

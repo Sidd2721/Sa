@@ -2,17 +2,15 @@ import { Capacitor } from '@capacitor/core';
 import {
   firstGate,
   isEmbeddedBrowser,
-  isPublicMobileRoute,
   isSignedInEscapeRoute,
 } from '@sadhana/shared';
 import { Suspense, lazy, useEffect } from 'react';
 import './styles/tokens.css';
 import './styles/mobile.css';
 import { useAppRuntimeConfig, useSession } from './data/hooks';
-import { consumePendingPushRoute, pushOpenedEventName } from './notifications/pushRegistration';
 import { AppShell } from './ui/AppShell';
 import { StatePanel } from './ui/StatePanel';
-import { useLocationPath } from './ui/navigation';
+import { navigateTo, useLocationPath } from './ui/navigation';
 import { useTheme } from './ui/theme';
 
 const SignInScreen = lazy(() => import('./screens/SignInScreen').then((m) => ({ default: m.SignInScreen })));
@@ -28,10 +26,23 @@ const GateScreen = lazy(() => import('./screens/GateScreens').then((m) => ({ def
 const AnnouncementScreen = lazy(() => import('./screens/GateScreens').then((m) => ({ default: m.AnnouncementScreen })));
 const PrivacyPage = lazy(() => import('./screens/GateScreens').then((m) => ({ default: m.PrivacyPage })));
 const EmbeddedBrowserScreen = lazy(() => import('./screens/GateScreens').then((m) => ({ default: m.EmbeddedBrowserScreen })));
-const AuthCallbackScreen = lazy(() => import('./screens/AuthTokenScreens').then((m) => ({ default: m.AuthCallbackScreen })));
-const AuthConfirmScreen = lazy(() => import('./screens/AuthTokenScreens').then((m) => ({ default: m.AuthConfirmScreen })));
-const ResetPasswordScreen = lazy(() => import('./screens/AuthTokenScreens').then((m) => ({ default: m.ResetPasswordScreen })));
 const MinVersionScreen = lazy(() => import('./screens/AuthTokenScreens').then((m) => ({ default: m.MinVersionScreen })));
+
+const V1_HIDDEN_ROUTES = new Set([
+  '/auth/callback',
+  '/auth/confirm',
+  '/reset-password',
+  '/sign-up',
+  '/forgot-password',
+  '/syllabus',
+]);
+
+const V1_PUBLIC_ROUTES = new Set([
+  '/sign-in',
+  '/privacy',
+  '/terms',
+  '/delete-account-request',
+]);
 
 function LoadingFallback({ maintenanceMessage }: { maintenanceMessage: string | null }) {
   return (
@@ -62,7 +73,6 @@ export function App() {
   const { pathname, search, navigate } = useLocationPath();
 
   const maintenanceMessage = runtimeConfig.data?.maintenanceMessage || null;
-  const pauseSignup = runtimeConfig.data?.pauseSignup ?? false;
   const pauseAnnouncements = runtimeConfig.data?.pauseAnnouncements ?? false;
 
   useEffect(() => {
@@ -79,17 +89,10 @@ export function App() {
   }, [session.data?.supportCode]);
 
   useEffect(() => {
-    const pending = consumePendingPushRoute();
-    if (pending) {
-      navigate(pending);
+    if (V1_HIDDEN_ROUTES.has(pathname)) {
+      navigateTo(session.data?.userId ? '/' : '/sign-in', true);
     }
-    const onPushOpened = (event: Event) => {
-      const detail = (event as CustomEvent<{ route?: string }>).detail;
-      if (detail?.route) navigate(detail.route);
-    };
-    window.addEventListener(pushOpenedEventName, onPushOpened);
-    return () => window.removeEventListener(pushOpenedEventName, onPushOpened);
-  }, [navigate]);
+  }, [pathname, session.data?.userId]);
 
   // Minimum Android version gate (F-h2 / TOP-UP G) — legal pages remain accessible.
   if (
@@ -109,8 +112,8 @@ export function App() {
     );
   }
 
-  // Strict F-07 + TOP-UP D public routes ONLY bypass session auth.
-  if (isPublicMobileRoute(pathname)) {
+  // Strict v1 public routes ONLY bypass session auth.
+  if (V1_PUBLIC_ROUTES.has(pathname)) {
     return (
       <Suspense fallback={<LoadingFallback maintenanceMessage={maintenanceMessage} />}>
         {pathname === '/privacy' ? (
@@ -119,18 +122,8 @@ export function App() {
           <PrivacyPage terms maintenanceMessage={maintenanceMessage} />
         ) : pathname === '/delete-account-request' ? (
           <PublicDeleteInfoScreen maintenanceMessage={maintenanceMessage} />
-        ) : pathname === '/auth/callback' ? (
-          <AuthCallbackScreen maintenanceMessage={maintenanceMessage} />
-        ) : pathname === '/auth/confirm' ? (
-          <AuthConfirmScreen maintenanceMessage={maintenanceMessage} />
-        ) : pathname === '/reset-password' ? (
-          <ResetPasswordScreen maintenanceMessage={maintenanceMessage} />
-        ) : pathname === '/forgot-password' ? (
-          <SignInScreen initialMode="reset" pauseSignup={pauseSignup} maintenanceMessage={maintenanceMessage} />
-        ) : pathname === '/sign-up' ? (
-          <SignInScreen initialMode="invited" pauseSignup={pauseSignup} maintenanceMessage={maintenanceMessage} />
         ) : (
-          <SignInScreen pauseSignup={pauseSignup} maintenanceMessage={maintenanceMessage} />
+          <SignInScreen />
         )}
       </Suspense>
     );
@@ -242,12 +235,12 @@ export function App() {
   }
 
   // Exact consumer gate order preserved:
-  // Sign in -> Consent -> Profile -> Guardian -> Pending/Blocked -> Reminders -> Today
+  // Sign in -> Change password -> Consent -> Profile -> Guardian -> Pending/Blocked -> Reminders -> Today
   const gate = firstGate(session.data!);
   if (gate === 'sign-in') {
     return (
       <Suspense fallback={<LoadingFallback maintenanceMessage={maintenanceMessage} />}>
-        <SignInScreen pauseSignup={pauseSignup} maintenanceMessage={maintenanceMessage} />
+        <SignInScreen />
       </Suspense>
     );
   }

@@ -250,18 +250,22 @@ export function AdminSignIn({
             <button className="btn-primary" data-testid="staff-submit" type="submit" disabled={saving}>
               {saving ? 'Checking credentials…' : 'Continue to authenticator'}
             </button>
-            <button
-              className="btn-secondary"
-              data-testid="staff-google-submit"
-              type="button"
-              disabled={saving}
-              onClick={() => { void submitGoogle(); }}
-            >
-              {saving ? 'Opening Google…' : 'Continue with Google'}
-            </button>
-            <p className="muted" data-testid="staff-google-totp-notice">
-              Google sign-in still requires an active staff role and two-factor authenticator verification.
-            </p>
+            {(import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_ENABLE_GOOGLE_AUTH === 'true' && (
+              <>
+                <button
+                  className="btn-secondary"
+                  data-testid="staff-google-submit"
+                  type="button"
+                  disabled={saving}
+                  onClick={() => { void submitGoogle(); }}
+                >
+                  {saving ? 'Opening Google…' : 'Continue with Google'}
+                </button>
+                <p className="muted" data-testid="staff-google-totp-notice">
+                  Google sign-in still requires an active staff role and two-factor authenticator verification.
+                </p>
+              </>
+            )}
           </form>
         )}
 

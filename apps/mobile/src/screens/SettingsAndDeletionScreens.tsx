@@ -1,4 +1,3 @@
-import { Capacitor } from '@capacitor/core';
 import { formatSupportCode } from '@sadhana/shared';
 import {
   Bell,
@@ -12,7 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { completeWebOAuthCallback, configuredAuthClient, getSupabaseClient, googleIntent } from '../auth/client';
+import { configuredAuthClient } from '../auth/client';
 import { APP_VERSION } from '../config';
 import {
   useDeleteAccount,
@@ -20,7 +19,9 @@ import {
   useQueuedCards,
   useSaveNotificationPrefs,
   useSession,
+  useToday,
 } from '../data/hooks';
+import { refreshLocalReminders } from '../notifications/localReminders';
 import { AppShell } from '../ui/AppShell';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { InstallGuideCard } from '../ui/InstallGuideCard';
@@ -48,6 +49,7 @@ export function SettingsScreen({
   maintenanceMessage?: string | null;
 }) {
   const session = useSession();
+  const todayHook = useToday();
   const queuedCards = useQueuedCards();
   const loginHistory = useLoginHistory();
   const saveNotificationPrefs = useSaveNotificationPrefs();
@@ -149,6 +151,7 @@ export function SettingsScreen({
       if (result) {
         setRemindersPref(result.remindersEnabled);
         setAnnouncementsPref(result.announcementsEnabled);
+        void refreshLocalReminders(result.remindersEnabled, Boolean(todayHook.data?.isComplete)).catch(() => undefined);
         session.retry();
       }
     };
@@ -487,97 +490,29 @@ export function SettingsScreen({
 export function DeleteAccountScreen({ maintenanceMessage = null }: { maintenanceMessage?: string | null }) {
   const session = useSession();
   const deleteAccount = useDeleteAccount();
-  const authClient = useMemo(() => configuredAuthClient(), []);
-  const emailAuthEnabled = import.meta.env.VITE_EMAIL_AUTH_ENABLED === 'true';
-  const [provider, setProvider] = useState<'email' | 'google'>(() => (emailAuthEnabled ? 'email' : 'google'));
   const [confirmChecked, setConfirmChecked] = useState(false);
   const [confirmPhrase, setConfirmPhrase] = useState('');
   const [password, setPassword] = useState('');
-  const [reauthToken, setReauthToken] = useState('');
-  const [reauthStatus, setReauthStatus] = useState<'idle' | 'working' | 'ready'>('idle');
   const [validationError, setValidationError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const isOffline = session.status === 'offline' || !navigator.onLine;
-  const android = Capacitor.getPlatform() === 'android';
-  const hasReauth = provider === 'email' ? password.length >= 8 : reauthToken.length > 0;
-  const canSubmit = confirmChecked && confirmPhrase.trim() === 'DELETE' && hasReauth && !isOffline;
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    if (!params.has('code') && !params.has('error') && !params.has('error_description')) return;
-    let active = true;
-    setProvider('google');
-    setReauthStatus('working');
-    void (async () => {
-      const outcome = await completeWebOAuthCallback(window.location.search, window.location.hash);
-      if (!active) return;
-      if (outcome.status === 'error') {
-        setReauthStatus('idle');
-        setValidationError(outcome.message ?? 'Google verification failed.');
-        return;
-      }
-      const client = getSupabaseClient();
-      const refreshed = client ? await client.auth.getSession() : null;
-      const freshToken = refreshed?.data.session?.access_token ?? '';
-      if (freshToken) {
-        setReauthToken(freshToken);
-        setReauthStatus('ready');
-      } else {
-        setReauthStatus('idle');
-      }
-      window.history.replaceState(null, '', '/delete-account');
-    })();
-    return () => { active = false; };
-  }, []);
-
-  const handleGoogleReauth = async () => {
-    setValidationError(null);
-    if (isOffline) {
-      setValidationError('Connect to the internet to verify your Google account.');
-      return;
-    }
-    const client = getSupabaseClient();
-    if (!client) {
-      setValidationError('Account service is not configured.');
-      return;
-    }
-    setReauthStatus('working');
-    try {
-      const prevSession = await client.auth.getSession();
-      const prevToken = prevSession.data.session?.access_token ?? '';
-      await authClient.signInWithGoogle(googleIntent(android, `${window.location.origin}/delete-account`));
-      const nextSession = await client.auth.getSession();
-      const nextToken = nextSession.data.session?.access_token ?? '';
-      if (!nextToken || nextToken === prevToken) {
-        setReauthStatus('idle');
-        setValidationError('Google verification did not return a fresh session token. Try again.');
-        return;
-      }
-      setReauthToken(nextToken);
-      setReauthStatus('ready');
-    } catch (cause) {
-      setReauthStatus('idle');
-      setValidationError(cause instanceof Error ? cause.message : 'Unable to verify Google account.');
-    }
-  };
+  const canSubmit = confirmChecked && confirmPhrase.trim() === 'DELETE' && password.length >= 8 && !isOffline;
 
   const submitDeletion = async () => {
     setValidationError(null);
     if (!canSubmit) {
-      setValidationError('Complete all confirmation steps and verify your account first.');
+      setValidationError('Complete all confirmation steps and enter your password.');
       return;
     }
     setConfirmOpen(false);
-    const result = await deleteAccount.run(
-      provider === 'email'
-        ? { provider: 'email', password, confirm: true }
-        : { provider: 'google', reauthAccessToken: reauthToken, confirm: true },
-    );
+    const result = await deleteAccount.run({
+      provider: 'email',
+      password,
+      confirm: true,
+    });
     if (result?.deleted) {
       setPassword('');
-      setReauthToken('');
     }
   };
 
@@ -625,31 +560,12 @@ export function DeleteAccountScreen({ maintenanceMessage = null }: { maintenance
           <StatePanel kind="error" title="Deletion failed" message={activeError} testId="delete-account-error" />
         )}
 
-        <div className="chip-group" role="group" aria-label="Verification method">
-          <button
-            type="button"
-            className="chip"
-            aria-pressed={provider === 'email'}
-            onClick={() => { setProvider('email'); setValidationError(null); }}
-          >
-            Verify with password
-          </button>
-          <button
-            type="button"
-            className="chip"
-            aria-pressed={provider === 'google'}
-            onClick={() => { setProvider('google'); setValidationError(null); }}
-          >
-            Verify with Google
-          </button>
-        </div>
-
         <form
           className="stack-md"
           onSubmit={(event) => {
             event.preventDefault();
             if (!canSubmit) {
-              setValidationError('Complete all confirmation steps and verify your account.');
+              setValidationError('Complete all confirmation steps and enter your password.');
               return;
             }
             setValidationError(null);
@@ -680,35 +596,17 @@ export function DeleteAccountScreen({ maintenanceMessage = null }: { maintenance
             />
           </label>
 
-          {provider === 'email' ? (
-            <label className="field">
-              <span className="field__label">Confirm your password (re-authentication)</span>
-              <input
-                type="password"
-                data-testid="delete-password-input"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                autoComplete="current-password"
-                minLength={8}
-              />
-            </label>
-          ) : (
-            <div className="stack-sm">
-              <button
-                type="button"
-                className="btn btn--secondary btn--full"
-                data-testid="delete-google-reauth"
-                disabled={reauthStatus === 'working' || isOffline}
-                onClick={() => { void handleGoogleReauth(); }}
-              >
-                {reauthStatus === 'working'
-                  ? 'Verifying Google account…'
-                  : reauthStatus === 'ready'
-                    ? 'Google account verified'
-                    : 'Re-authenticate with Google'}
-              </button>
-            </div>
-          )}
+          <label className="field">
+            <span className="field__label">Confirm your password (re-authentication)</span>
+            <input
+              type="password"
+              data-testid="delete-password-input"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+              minLength={8}
+            />
+          </label>
 
           <button
             type="submit"

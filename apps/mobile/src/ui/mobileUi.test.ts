@@ -36,3 +36,20 @@ test('mobile screens do not expose TEST_ONLY or hook pending jargon in user copy
     assert.equal(src.includes('app.sadhana.example'), false, `${rel} must not contain placeholder domain`);
   }
 });
+
+test('v1 scope hides auth token/syllabus routes, enforces change-password gate, and uses password-only deletion reauth', async () => {
+  const appSrc = await readFile(new URL('../App.tsx', import.meta.url), 'utf8');
+  assert.match(appSrc, /V1_HIDDEN_ROUTES/);
+  for (const route of ['/auth/callback', '/auth/confirm', '/reset-password', '/sign-up', '/forgot-password', '/syllabus']) {
+    assert.ok(appSrc.includes(`'${route}'`), `App.tsx should list ${route} in V1_HIDDEN_ROUTES`);
+  }
+
+  const gateSrc = await readFile(new URL('../screens/GateScreens.tsx', import.meta.url), 'utf8');
+  assert.match(gateSrc, /gate === 'change-password'/);
+  assert.match(gateSrc, /change-password-submit/);
+  assert.match(gateSrc, /useCompletePasswordChange/);
+
+  const settingsSrc = await readFile(new URL('../screens/SettingsAndDeletionScreens.tsx', import.meta.url), 'utf8');
+  assert.equal(settingsSrc.includes('delete-google-reauth'), false);
+  assert.match(settingsSrc, /refreshLocalReminders/);
+});

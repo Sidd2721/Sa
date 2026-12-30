@@ -72,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           # Deploy with --no-verify-jwt so ES256 asymmetric JWTs are verified in-function via auth.getUser() / x-cron-secret.
-          for function in save-entry send-push send-reminders delete-account; do
+          for function in save-entry delete-account create-account send-push send-reminders; do
             supabase functions deploy "$function" \
               --project-ref "$SUPABASE_PROJECT_REF" \
               --no-verify-jwt
