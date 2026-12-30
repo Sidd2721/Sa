@@ -44,4 +44,6 @@ test('deploy-test.yml supports pooler or linked-password Test deployment and set
   assert.match(wf, /ALLOWED_WEB_ORIGINS=/);
   assert.match(wf, /https:\/\/sadhana-mobile\.vercel\.app/);
   assert.match(wf, /https:\/\/sadhana-admin-delta\.vercel\.app/);
+  assert.match(wf, /CRON_SHARED_SECRET is not set; scheduled push\/reminder functions remain fail-closed/);
+  assert.match(wf, /if \[\[ -n "\$\{CRON_SHARED_SECRET:-\}" \]\]/);
 });

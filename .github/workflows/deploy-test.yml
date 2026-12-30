@@ -28,10 +28,9 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN || secrets.SUPABASE_TEST_ACCESS_TOKEN }}
           SUPABASE_TEST_POOLER_URL: ${{ secrets.SUPABASE_TEST_POOLER_URL }}
           SUPABASE_TEST_DB_PASSWORD: ${{ secrets.SUPABASE_TEST_DB_PASSWORD || secrets.SUPABASE_DB_PASSWORD }}
-          CRON_SHARED_SECRET: ${{ secrets.CRON_SHARED_SECRET }}
         run: |
           set -euo pipefail
-          for name in SUPABASE_ACCESS_TOKEN CRON_SHARED_SECRET; do
+          for name in SUPABASE_ACCESS_TOKEN; do
             if [[ -z "${!name:-}" ]]; then
               echo "::error::Missing GitHub secret: $name"
               exit 1
@@ -79,11 +78,19 @@ jobs:
           CRON_SHARED_SECRET: ${{ secrets.CRON_SHARED_SECRET }}
         run: |
           set -euo pipefail
-          supabase secrets set \
-            --project-ref "$SUPABASE_PROJECT_REF" \
-            CRON_SHARED_SECRET="$CRON_SHARED_SECRET" \
-            ALLOWED_WEB_ORIGINS="$ALLOWED_WEB_ORIGINS" \
-            --yes
+          if [[ -n "${CRON_SHARED_SECRET:-}" ]]; then
+            supabase secrets set \
+              --project-ref "$SUPABASE_PROJECT_REF" \
+              CRON_SHARED_SECRET="$CRON_SHARED_SECRET" \
+              ALLOWED_WEB_ORIGINS="$ALLOWED_WEB_ORIGINS" \
+              --yes
+          else
+            echo "::notice::CRON_SHARED_SECRET is not set; scheduled push/reminder functions remain fail-closed."
+            supabase secrets set \
+              --project-ref "$SUPABASE_PROJECT_REF" \
+              ALLOWED_WEB_ORIGINS="$ALLOWED_WEB_ORIGINS" \
+              --yes
+          fi
       - name: Deploy Test Edge Functions
         shell: bash
         env:

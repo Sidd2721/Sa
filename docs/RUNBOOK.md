@@ -72,7 +72,7 @@ is no production bypass for missing TOTP.
 
 ## Test notification scheduling
 
-Set `FIREBASE_SERVICE_ACCOUNT_JSON` and `CRON_SHARED_SECRET` only in Supabase Test Edge Function secrets. Never put the service-account JSON, its private key, or the cron secret in a frontend environment, repository, APK, or chat message.
+Set `FIREBASE_SERVICE_ACCOUNT_JSON` and `CRON_SHARED_SECRET` only in Supabase Test Edge Function secrets when push/reminder delivery is being enabled. Never put the service-account JSON, its private key, or the cron secret in a frontend environment, repository, APK, or chat message. The core Test deployment does not require `CRON_SHARED_SECRET`; if it is absent, `send-push` and `send-reminders` remain fail-closed and the local reminder fallback can still be used.
 
 For the database cron migration, create Vault secrets named `sadhana_functions_base_url` (the Test project URL) and `sadhana_cron_shared_secret` (the same value as `CRON_SHARED_SECRET`). The migration creates one due-announcement job every minute and reminder jobs at 13:30, 15:30 and 17:00 UTC. If the hosted project does not expose `pg_cron`/`pg_net`, configure the equivalent Supabase scheduled invocations manually and keep the same secret names.
 

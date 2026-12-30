@@ -45,6 +45,10 @@
 - Read-only Test Auth Admin API verification found `22` Auth users, `18` staff
   rows, and exactly `2` `admin`-role staff accounts with verified TOTP factors.
   No identities or credentials were printed.
+- The Test deploy workflow now treats `CRON_SHARED_SECRET` as optional for the
+  core deployment. When it is absent, only scheduled push/reminder delivery is
+  disabled; the workflow still requires Test-scoped deployment access and a
+  Test database connection, and keeps the cron functions fail-closed.
 
 ### COMMANDS RUN
 
@@ -54,9 +58,10 @@
 - `supabase db push --db-url <Test pooler URL> --include-all --include-seed --yes`
   — first run exposed `score_rule_date_overlap`; after the seed fix, rerun EXIT 0.
 - `npm run test:db` — PASS, 38/38; `node scripts/check-database.mjs` — PASS,
-  28 public tables with RLS and explicit grants. The current full run is
-  `npm run verify` EXIT 0 with unit suites `5 + 25 + 34 + 18`, database
-  contracts `38/38`, and both Vite builds.
+  28 public tables with RLS and explicit grants. `npm run verify` passed lint,
+  typecheck, unit suites `5 + 25 + 34 + 18`, static checks and database
+  contracts `38/38`; its first build phase hit the generated-cache EPERM noted
+  below, and the two workspace builds passed in the elevated rerun.
 - Hosted `save-entry` unauthenticated POST — PASS, HTTP 401.
 - `node scripts/qa-hosted-permissions.mjs` — PASS, 18/18.
 - `node scripts/verify-test-project.mjs` with Test server key — PASS (`Auth 200`,
@@ -65,6 +70,14 @@
 - `npm run test:e2e` — PASS, 6/6; `node --test tests/security/*.test.mjs` — PASS,
   11/11; `npm run secret-scan` — PASS; `npm audit --audit-level=high` — PASS,
   0 vulnerabilities.
+- `node --test supabase/tests/admin-rename-org-contract.test.mjs` — PASS, 3/3
+  after making the cron secret optional for core Test deployment. The first
+  `npm run verify` build phase hit a Windows EPERM on generated
+  `apps/*/tsconfig.tsbuildinfo`; after removing those generated cache files in
+  an approved elevated rerun, `npm run build --workspace @sadhana/admin` and
+  `npm run build --workspace @sadhana/mobile` both passed. A fresh `npm audit`
+  retry was blocked by local DNS (`registry.npmjs.org`), while the prior audit
+  result remains 0 vulnerabilities.
 
 ### NOT DONE
 
@@ -91,6 +104,9 @@
 - `supabase/seed.sql`: repeatable TEST_ONLY score-rule update/insert logic.
 - Hosted verification scripts: new API keys are sent only in `apikey`; user JWTs
   remain separate `Authorization: Bearer` headers.
+- `.github/workflows/deploy-test.yml`: `CRON_SHARED_SECRET` is optional for core
+  Test deployment; when absent, scheduled push/reminder functions remain
+  fail-closed while migrations, auth, card saving and admin flows can deploy.
 
 ### NEXT
 
@@ -100,7 +116,8 @@
 2. Confirm that the two verified Test admin accounts are the owner-selected
    accounts, then perform the real-device admin sign-in check.
 3. Keep scheduled push/Vault, real-device, native Google/FCM and official scoring
-   inputs as explicit blockers until their evidence exists.
+   inputs as explicit blockers until their evidence exists. `CRON_SHARED_SECRET`
+   is only required when enabling scheduled push/reminder delivery.
 
 ## BUILDER REFERENCE
 
