@@ -250,7 +250,7 @@ export function AdminSignIn({
             <button className="btn-primary" data-testid="staff-submit" type="submit" disabled={saving}>
               {saving ? 'Checking credentials…' : 'Continue to authenticator'}
             </button>
-            {(import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_ENABLE_GOOGLE_AUTH === 'true' && (
+            {(import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_ENABLE_GOOGLE_AUTH !== 'false' && (
               <>
                 <button
                   className="btn-secondary"

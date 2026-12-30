@@ -161,15 +161,15 @@ test('completeWebOAuthCallback handles ?error, existing session, and PKCE ?code 
   assert.equal(exchangedCode, 'pkce-123');
 });
 
-test('resolveSignInScreenState shows email+password only in v1 and hides Google/signup/reset/Turnstile', () => {
+test('resolveSignInScreenState enables Google by default and allows an explicit fallback disable', () => {
   const v1Default = resolveSignInScreenState({
     emailAuthFlag: undefined,
     signupEnabledFlag: undefined,
     pauseSignup: false,
     requestedMode: 'invited',
   });
-  assert.equal(v1Default.v1PasswordOnly, true);
-  assert.equal(v1Default.googleAuthEnabled, false);
+  assert.equal(v1Default.v1PasswordOnly, false);
+  assert.equal(v1Default.googleAuthEnabled, true);
   assert.equal(v1Default.emailAuthEnabled, true);
   assert.equal(v1Default.turnstileEnabled, false);
   assert.equal(v1Default.signupDisabled, true);
@@ -179,6 +179,7 @@ test('resolveSignInScreenState shows email+password only in v1 and hides Google/
   const v1ResetRequested = resolveSignInScreenState({
     emailAuthFlag: 'true',
     signupEnabledFlag: 'true',
+    googleAuthFlag: 'false',
     pauseSignup: false,
     requestedMode: 'reset',
   });

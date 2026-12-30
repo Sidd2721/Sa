@@ -1,7 +1,8 @@
 import { validateEmail, validatePassword } from '@sadhana/shared';
+import { Capacitor } from '@capacitor/core';
 import { Eye, EyeOff, LogIn } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { configuredAuthClient, mapAuthError } from '../auth/client';
+import { configuredAuthClient, googleIntent, mapAuthError } from '../auth/client';
 import { resolveSignInScreenState, type SignInMode } from '../auth/signInMode';
 import { StateMessage } from '../components/StateMessage';
 import { useSession } from '../data/hooks';
@@ -28,9 +29,10 @@ export function SignInScreen({
   const authClient = useMemo(() => configuredAuthClient(), []);
   const [saving, setSaving] = useState(false);
 
-  resolveSignInScreenState({
+  const signInState = resolveSignInScreenState({
     emailAuthFlag: import.meta.env.VITE_EMAIL_AUTH_ENABLED as string | undefined,
     signupEnabledFlag: import.meta.env.VITE_SIGNUP_ENABLED as string | undefined,
+    googleAuthFlag: import.meta.env.VITE_GOOGLE_AUTH_ENABLED as string | undefined,
     pauseSignup,
     requestedMode: initialMode,
   });
@@ -67,6 +69,21 @@ export function SignInScreen({
     }
   };
 
+  const signInWithGoogle = async () => {
+    setError(null);
+    if (isOffline) {
+      setError('You appear to be offline. Connect to the internet to sign in.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await authClient.signInWithGoogle(googleIntent(Capacitor.getPlatform() === 'android'));
+    } catch (cause) {
+      setError(mapAuthError(cause));
+      setSaving(false);
+    }
+  };
+
   return (
     <AppShell
       title="Sadhana"
@@ -96,6 +113,23 @@ export function SignInScreen({
           </p>
         </div>
       </section>
+
+      {signInState.googleAuthEnabled && (
+        <section className="card" aria-label="Sign in with Google">
+          <button
+            type="button"
+            className="btn btn--secondary btn--full"
+            data-testid="google-sign-in"
+            disabled={saving || isOffline}
+            onClick={() => { void signInWithGoogle(); }}
+          >
+            <span>{saving ? 'Opening Google…' : 'Continue with Google'}</span>
+          </button>
+          <p className="muted" data-testid="google-sign-in-help">
+            Android opens the native Google picker. Web sign-in opens Google in a secure browser redirect.
+          </p>
+        </section>
+      )}
 
       <section className="card" aria-label="Sign in with email and password">
         {error && <StateMessage state="error" message={error} />}

@@ -52,4 +52,9 @@ test('v1 scope hides auth token/syllabus routes, enforces change-password gate, 
   const settingsSrc = await readFile(new URL('../screens/SettingsAndDeletionScreens.tsx', import.meta.url), 'utf8');
   assert.equal(settingsSrc.includes('delete-google-reauth'), false);
   assert.match(settingsSrc, /refreshLocalReminders/);
+
+  const signInSrc = await readFile(new URL('../screens/SignInScreen.tsx', import.meta.url), 'utf8');
+  assert.match(signInSrc, /data-testid="google-sign-in"/);
+  assert.match(signInSrc, /googleIntent\(Capacitor\.getPlatform\(\) === 'android'\)/);
+  assert.match(appSrc, /AuthCallbackScreen/);
 });

@@ -1305,3 +1305,7 @@ All commands ran in `C:\dev\Sadhana`:
 - These nine edits were not created, staged, committed, reverted, or deployed by
   this session. Resolve the v1-versus-Google decision with the owner/other agent
   before committing or redeploying.
+- Read-only Vercel environment listings show no `VITE_GOOGLE_AUTH_ENABLED` or
+  `VITE_ENABLE_GOOGLE_AUTH` override on either production UAT project. If these
+  uncommitted source edits are deployed unchanged, Google will be enabled by
+  default; this session deliberately did not alter Vercel settings.

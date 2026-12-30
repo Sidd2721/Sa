@@ -14,6 +14,7 @@ import { navigateTo, useLocationPath } from './ui/navigation';
 import { useTheme } from './ui/theme';
 
 const SignInScreen = lazy(() => import('./screens/SignInScreen').then((m) => ({ default: m.SignInScreen })));
+const AuthCallbackScreen = lazy(() => import('./screens/AuthTokenScreens').then((m) => ({ default: m.AuthCallbackScreen })));
 const HomeScreen = lazy(() => import('./screens/HomeScreen').then((m) => ({ default: m.HomeScreen })));
 const TodayScreen = lazy(() => import('./screens/TodayScreen').then((m) => ({ default: m.TodayScreen })));
 const ProgressScreen = lazy(() => import('./screens/ProgressScreen').then((m) => ({ default: m.ProgressScreen })));
@@ -29,7 +30,6 @@ const EmbeddedBrowserScreen = lazy(() => import('./screens/GateScreens').then((m
 const MinVersionScreen = lazy(() => import('./screens/AuthTokenScreens').then((m) => ({ default: m.MinVersionScreen })));
 
 const V1_HIDDEN_ROUTES = new Set([
-  '/auth/callback',
   '/auth/confirm',
   '/reset-password',
   '/sign-up',
@@ -38,6 +38,7 @@ const V1_HIDDEN_ROUTES = new Set([
 ]);
 
 const V1_PUBLIC_ROUTES = new Set([
+  '/auth/callback',
   '/sign-in',
   '/privacy',
   '/terms',
@@ -122,6 +123,8 @@ export function App() {
           <PrivacyPage terms maintenanceMessage={maintenanceMessage} />
         ) : pathname === '/delete-account-request' ? (
           <PublicDeleteInfoScreen maintenanceMessage={maintenanceMessage} />
+        ) : pathname === '/auth/callback' ? (
+          <AuthCallbackScreen maintenanceMessage={maintenanceMessage} />
         ) : (
           <SignInScreen />
         )}

@@ -246,9 +246,10 @@ describe('v1 admin create-account, password reset, who-filled-today, and scope h
     ]);
   });
 
-  it('hides Google sign-in, scoring rules, audit log, CSV bulk invite, and scheduled/ack UI in v1', () => {
+  it('shows Google sign-in by default while keeping unfinished dashboard areas hidden', () => {
     const signInSource = fs.readFileSync(path.resolve('src/screens/AdminSignIn.tsx'), 'utf8');
     assert.match(signInSource, /VITE_ENABLE_GOOGLE_AUTH/);
+    assert.match(signInSource, /!== 'false'/);
 
     const dashboardSource = fs.readFileSync(path.resolve('src/screens/DashboardScreen.tsx'), 'utf8');
     assert.ok(!/nav-scoring/.test(dashboardSource));
