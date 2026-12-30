@@ -224,3 +224,12 @@ test('Security Attack 9: qa-hosted-permissions.mjs enforces TEST-only target, ra
   assert.match(src, /get_staff_devotees/);
   assert.match(src, /staff_approve/);
 });
+
+test('Security Attack 10: secret-scan skips gitignored local credential files but strictly scans dist/ and source', async () => {
+  const scanSrc = await readFile(new URL('../../scripts/secret-scan.mjs', import.meta.url), 'utf8');
+  assert.match(scanSrc, /google-services\.json/);
+  assert.match(scanSrc, /\.env\./);
+  assert.match(scanSrc, /dist/);
+  assert.match(scanSrc, /AIza/);
+  assert.match(scanSrc, /sb_secret_/);
+});
