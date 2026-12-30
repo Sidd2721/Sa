@@ -990,3 +990,29 @@ the current workspace.
 2. Run `Verify and deploy web apps` with `target=test` and `preview=true`.
 3. Open both returned preview URLs and check `/`, a deep route, `/sw.js`, Google
    redirect start, and Supabase realtime connection before any Live approval.
+
+## GOOGLE OAUTH CALLBACK VERIFICATION — 2026-12-30
+
+### DONE
+
+- Read-only HTTP probe of
+  `https://bejrmaqxujrtezgezqiw.supabase.co/auth/v1/callback` returned HTTP `303`.
+  This is the expected callback redirect response for a direct request without an
+  OAuth authorization code and state; it proves the endpoint is reachable, not that
+  a real user has completed Google sign-in.
+- Owner-provided Supabase Google provider screenshot shows the exact callback URL,
+  a Web client ID, a configured but masked OAuth client secret, nonce checks enabled,
+  and “Allow users without an email” disabled.
+- Admin web Google sign-in is implemented through Supabase browser OAuth and does not
+  require a Google client secret or a browser `VITE_GOOGLE_WEB_CLIENT_ID`. Native
+  Android Google sign-in still uses the public Web client ID in the Android build.
+
+### NOT RUN / BLOCKED
+
+- A real Google account round trip remains NOT RUN because hosted Test migrations,
+  staff role data, and a confirmed test account are not available in this workspace.
+  The callback probe must not be described as a successful account login.
+- The owner must add the deployed app callback URLs to Supabase Auth URL Configuration:
+  `https://sadhana-mobile.vercel.app/auth/callback` and
+  `https://sadhana-admin-delta.vercel.app/auth/callback`. Add any Cloudflare preview
+  callback URL only after the workflow returns its real workers.dev hostname.
