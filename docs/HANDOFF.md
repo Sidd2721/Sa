@@ -1287,25 +1287,26 @@ All commands ran in `C:\dev\Sadhana`:
 
 ---
 
-## UNCOMMITTED AUTH CHANGE FROM ANOTHER AGENT — 2026-12-30 19:33 IST
+## CURRENT AUTH SCOPE & CONCURRENT VERSION BUMP — 2026-12-30 19:45 IST
 
-- The worktree currently contains uncommitted edits in nine app/config/test files:
-  `apps/admin/src/screens/AdminSignIn.tsx`, `apps/admin/src/ui/adminData.test.ts`,
-  `apps/mobile/android/app/build.gradle`, `apps/mobile/src/App.tsx`,
-  `apps/mobile/src/auth/client.test.ts`,
-  `apps/mobile/src/auth/signInMode.ts`, `apps/mobile/src/screens/SignInScreen.tsx`,
-  `apps/mobile/src/ui/mobileUi.test.ts`, and `apps/mobile/src/config.ts`.
-- These edits enable Google sign-in by default and expose the mobile
-  `/auth/callback` route. That conflicts with the approved v1 scope above, which
-  keeps Google sign-in and FCM registration hidden/disabled until their release
-  prerequisites are complete.
-- The modified mobile suite (`33/33`) and admin suite (`25/25`) pass, but passing
-  tests do not resolve the scope conflict because the tests were changed to expect
-  Google enabled by default.
-- These nine edits were not created, staged, committed, reverted, or deployed by
-  this session. Resolve the v1-versus-Google decision with the owner/other agent
-  before committing or redeploying.
+- Commit `5a6b685` now contains the other agent's Google-auth change: Google sign-in
+  is enabled by default and mobile `/auth/callback` is public. The modified mobile
+  suite (`33/33`) and admin suite (`25/25`) pass, but those tests now expect Google
+  enabled by default.
+- This differs from the earlier approved v1 scope in this handoff, which kept
+  Google sign-in and FCM registration hidden/disabled until release prerequisites
+  were complete. The owner/other agent must resolve that scope before a new UAT
+  deployment; this session did not alter or redeploy it.
 - Read-only Vercel environment listings show no `VITE_GOOGLE_AUTH_ENABLED` or
-  `VITE_ENABLE_GOOGLE_AUTH` override on either production UAT project. If these
-  uncommitted source edits are deployed unchanged, Google will be enabled by
-  default; this session deliberately did not alter Vercel settings.
+  `VITE_ENABLE_GOOGLE_AUTH` override on either production UAT project. Deploying
+  commit `5a6b685` as-is would enable Google by default.
+- The current worktree additionally has uncommitted edits in
+  `apps/mobile/android/app/build.gradle`, `apps/mobile/android/app/capacitor.build.gradle`,
+  `apps/mobile/android/capacitor.settings.gradle`, and `apps/mobile/src/config.ts`.
+  The substantive version bump is `APP_VERSION=1.0.2` / `APP_ANDROID_CODE=3` and
+  Android `versionCode=3` / `versionName=1.0.2`; these edits were not created or
+  committed by this session.
+- Against the current worktree, `npm run verify` passed: lint/typecheck, unit
+  suites (`5 + 25 + 33 + 18`), database static check (`28` public tables), DB
+  contracts (`33/33`) and both builds. This is evidence of build integrity, not
+  evidence that the v1 auth-scope decision is correct.
