@@ -42,6 +42,9 @@
   secret for the protected schema probe and passed with `Auth 200, REST 200`;
   without that key it reports `BLOCKED` instead of falsely reporting a REST
   deployment failure.
+- Read-only Test Auth Admin API verification found `22` Auth users, `18` staff
+  rows, and exactly `2` `admin`-role staff accounts with verified TOTP factors.
+  No identities or credentials were printed.
 
 ### COMMANDS RUN
 
@@ -68,8 +71,9 @@
 - The Test Auth public-signup switch is still not verified as disabled. The public
   Auth settings endpoint currently reports `disable_signup=false`; the Test
   provider setting must be changed/verified before invite-only UAT is claimed.
-- Two owner-selected, persistent admin accounts and their real-device TOTP
-  enrollment remain owner actions; the temporary hosted TOTP loop is proven.
+- Test currently has two persistent `admin`-role accounts with verified TOTP;
+  exact owner identity matching is not asserted by the read-only count. Real
+  device sign-in still needs owner verification.
 - Physical-device checks, Vault cron equality, push delivery, and Google/native
   Android round-trip remain unverified as listed below.
 
