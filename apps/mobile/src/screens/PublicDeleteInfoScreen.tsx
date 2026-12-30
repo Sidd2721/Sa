@@ -1,14 +1,18 @@
 import { LogIn, ShieldCheck, Trash2 } from 'lucide-react';
+import { useSession } from '../data/hooks';
 import { AppShell } from '../ui/AppShell';
 import { navigateTo } from '../ui/navigation';
 
 export function PublicDeleteInfoScreen({ maintenanceMessage = null }: { maintenanceMessage?: string | null }) {
+  const session = useSession();
+  const isSignedIn = Boolean(session.data?.userId);
+
   return (
     <AppShell
       title="Account deletion"
       subtitle="How to remove your Sadhana account"
       showBack
-      backTo="/sign-in"
+      backTo={isSignedIn ? '/settings' : '/sign-in'}
       singleColumn
       maintenanceMessage={maintenanceMessage}
       mainTestId="screen-delete-account-request"
@@ -53,10 +57,10 @@ export function PublicDeleteInfoScreen({ maintenanceMessage = null }: { maintena
             type="button"
             className="btn btn--gold btn--full"
             data-testid="delete-info-sign-in"
-            onClick={() => navigateTo('/sign-in')}
+            onClick={() => navigateTo(isSignedIn ? '/delete-account' : '/sign-in')}
           >
             <LogIn size={20} strokeWidth={1.75} aria-hidden="true" />
-            <span>Sign in to delete account</span>
+            <span>{isSignedIn ? 'Open account deletion' : 'Sign in to delete account'}</span>
           </button>
         </div>
       </section>

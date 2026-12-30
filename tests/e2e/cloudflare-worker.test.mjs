@@ -19,11 +19,12 @@ test('Cloudflare Worker keeps the SPA shell fresh and supports the hosted auth t
   assert.match(worker, /request\.method === 'GET' \|\| request\.method === 'HEAD'/);
 });
 
-test('Cloudflare deployment does not claim a preview from versions upload', async () => {
+test('Cloudflare deployment is deferred to production while worker configs stay valid', async () => {
   const workflow = await text('.github/workflows/deploy-web.yml');
   assert.doesNotMatch(workflow, /versions upload/);
+  assert.match(workflow, /DEFERRED TO PRODUCTION/i);
+  assert.match(workflow, /\n\s*deploy:\s*\n\s*if:\s*false\b/);
   assert.match(workflow, /wrangler deploy --config/);
-  assert.match(workflow, /Cloudflare did not return a reachable preview URL/);
   assert.match(workflow, /CLOUDFLARE_API_TOKEN/);
   assert.match(workflow, /CLOUDFLARE_ACCOUNT_ID/);
 });

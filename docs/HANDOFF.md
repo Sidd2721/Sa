@@ -1109,3 +1109,38 @@ All commands ran in `C:\dev\Sadhana`:
 1. Run GitHub Actions `Deploy Supabase Test` and `Verify and deploy web apps` (`target=test`, `preview=true`) with rotated repo-level secrets.
 2. Verify live Google OAuth round trip on both web URLs, admin TOTP enrollment, and mobile card reload against hosted TEST.
 3. Supply `google-services.json` + official `docs/inputs/` before Phase 8 release APK and Production sign-off.
+
+
+---
+
+## UAT CUTS, STEP 1/2 HARDENING & QA REGISTER — 2026-12-30
+
+### DONE
+
+- **UAT Scope Cuts (`DEFERRED TO PRODUCTION`):**
+  - Cloudflare Workers web deployment disabled in `.github/workflows/deploy-web.yml` (`if: false` on `deploy`); Vercel is the sole UAT web host.
+  - Mobile `SignInScreen` defaults to Google-first UAT mode (`Continue with Google` hero CTA; email sign-in/sign-up/reset & Turnstile hidden unless `VITE_EMAIL_AUTH_ENABLED === 'true'`).
+  - Android `buildTypes.release` sets `minifyEnabled false` (R8/ProGuard deferred to Production; Play AAB, k6 load test, live backup/restore drill, `localhost` OAuth, Syllabus, and media upload remain `DEFERRED TO PRODUCTION`).
+- **Backend & Org Management (`supabase/`, `.github/workflows/`):**
+  - Added `supabase/migrations/202612300006_admin_rename_org.sql` (`admin_rename_center`, `admin_rename_batch`, `admin` + `aal2` gated, audited) and updated `supabase/seed.sql` center/batch names to `TEST*`.
+  - Updated `.github/workflows/deploy-test.yml` to pass `--db-url "$SUPABASE_TEST_POOLER_URL"` (IPv4 Session pooler), set `ALLOWED_WEB_ORIGINS`, and align all 4 Edge Functions with ES256 `--no-verify-jwt` + in-function `auth.getUser()` / `x-cron-secret`.
+  - Fixed `supabase/functions/delete-account/index.ts` via `_shared/reauth.ts` (`evaluateGoogleReauthToken`) so fresh Google OAuth reauth works cleanly when `reauthToken === currentBearerToken`.
+- **Admin, Mobile & QA Hardening:**
+  - Wired `adminRenameCenterRpc` / `adminRenameBatchRpc` + admin-only rename panel in `GovernanceScreens.tsx`, expanded `formatStaffError` to all backend error codes, fixed `AccessScreen` / `SettingsSupportScreen` server queries past 50 rows, and fixed `360px`/`200%` CSS wrapping.
+  - Fixed `useSession` `SIGNED_IN` profile/consent refresh (`handleSessionAuthEvent`), `TodayScreen` `?date=` sync, `PublicDeleteInfoScreen` signed-in link, `DeleteAccountScreen` UAT Google default + callback handling, `gateSubmitting` double-tap locks, `mobile.css` `.badge--warning` & `.password-row` wrap, and `SignInScreen` plain-English error mapping.
+  - Added `test-reports/` to `.gitignore` and compiled full inventory in `docs/QA_REGISTER.md`.
+
+### COMMANDS RUN
+
+All commands ran in `C:\dev\Sadhana`:
+- `npm run verify`: EXIT 0 (`lint`, `typecheck`, `packages/shared/test/*.test.mjs` 5/5, `@sadhana/admin` 23/23, `@sadhana/mobile` 29/29, `@sadhana/shared` 17/17, `node scripts/check-database.mjs` 28 public tables, `npm run test:db` 29/29, `@sadhana/admin` max JS chunk `232.82 kB`, `@sadhana/mobile` max JS chunk `232.83 kB` — zero `>500 kB` warnings).
+- `npm run test:e2e`: EXIT 0 (`6/6` PASS).
+- `node --test tests/security/*.test.mjs`: EXIT 0 (`8/8` PASS).
+- `npm run secret-scan`: EXIT 0 (`secret scan passed`).
+- `npm audit --audit-level=high`: EXIT 0 (`found 0 vulnerabilities`).
+
+### BLOCKED / MISSING OWNER SECRETS
+
+- `SUPABASE_TEST_POOLER_URL` and `CRON_SHARED_SECRET` missing in GitHub Secrets (`gh secret list -R Sidd2721/Sa`).
+- `apps/mobile/android/app/google-services.json` and `FIREBASE_SERVICE_ACCOUNT_JSON` missing (plus `VITE_GOOGLE_WEB_CLIENT_ID` missing from local `apps/mobile/.env.local`).
+- Official `docs/inputs/` score chart, golden cards, and syllabus deferred for Production.

@@ -441,7 +441,7 @@ export function CenterScoresScreen({
               {refreshStatsHook.state === 'saving' ? 'Refreshing…' : 'Refresh center scores'}
             </button>
           )}
-          <button type="button" data-testid="center-scores-export" onClick={handleExport} disabled={centerSummaries.length === 0}>
+          <button type="button" data-testid="center-scores-export" onClick={handleExport} disabled={centerSummaries.length === 0 || exportHook.state === 'saving'}>
             <Download size={18} strokeWidth={1.75} aria-hidden="true" />
             Export CSV
           </button>

@@ -1,5 +1,5 @@
 begin;
-select plan(36);
+select plan(40);
 select ok((select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity) >= 27, 'all public tables have RLS');
 select ok(has_schema_privilege('anon', 'public', 'USAGE'), 'anon has explicit schema usage');
 select ok(has_schema_privilege('authenticated', 'public', 'USAGE'), 'authenticated has explicit schema usage');
@@ -36,5 +36,9 @@ select ok(has_function_privilege('anon', 'public.preview_rescore(uuid,date,date)
 select ok(has_function_privilege('anon', 'public.apply_rescore(uuid,date,date)', 'EXECUTE') = false, 'anon cannot call apply_rescore');
 select ok(has_function_privilege('anon', 'public.rollback_rescore(uuid)', 'EXECUTE') = false, 'anon cannot call rollback_rescore');
 select ok(has_function_privilege('anon', 'public.complete_staff_totp_enrollment()', 'EXECUTE') = false, 'anon cannot call complete_staff_totp_enrollment');
+select ok(has_function_privilege('authenticated', 'public.admin_rename_center(uuid,text)', 'EXECUTE'), 'authenticated can call admin_rename_center');
+select ok(has_function_privilege('anon', 'public.admin_rename_center(uuid,text)', 'EXECUTE') = false, 'anon cannot call admin_rename_center');
+select ok(has_function_privilege('authenticated', 'public.admin_rename_batch(uuid,text)', 'EXECUTE'), 'authenticated can call admin_rename_batch');
+select ok(has_function_privilege('anon', 'public.admin_rename_batch(uuid,text)', 'EXECUTE') = false, 'anon cannot call admin_rename_batch');
 select * from finish();
 rollback;

@@ -176,8 +176,8 @@ test('Security Attack 7: Hosted settings checker compares auth, redirect, TOTP, 
     },
     { mailer_autoconfirm: false },
     [
-      { slug: 'save-entry', verify_jwt: true },
-      { slug: 'delete-account', verify_jwt: true },
+      { slug: 'save-entry', verify_jwt: false },
+      { slug: 'delete-account', verify_jwt: false },
       { slug: 'send-push', verify_jwt: false },
       { slug: 'send-reminders', verify_jwt: false },
     ],
@@ -192,4 +192,18 @@ test('Security Attack 7: Hosted settings checker compares auth, redirect, TOTP, 
   );
   assert.equal(failing.ok, false);
   assert.ok(failing.mismatchedCount >= 5);
+});
+
+test('Security Attack 8: 202612300006 admin_rename_center & admin_rename_batch lock search_path="", gate on admin+aal2, and revoke anon/public', async () => {
+  const renameSql = readFileSyncSync(path.join(migrationsDir, '202612300006_admin_rename_org.sql'), 'utf8');
+  for (const fn of ['admin_rename_center', 'admin_rename_batch']) {
+    const idx = renameSql.indexOf(`function public.${fn}`);
+    assert.ok(idx > -1, `${fn} missing`);
+    const fnBlock = renameSql.slice(idx, idx + 1800);
+    assert.match(fnBlock, /security definer/i);
+    assert.match(fnBlock, /set search_path = ''/i);
+    assert.match(fnBlock, /private\.is_staff_aal2\(\)/);
+    assert.match(fnBlock, /s\.role = 'admin'::public\.staff_role|s\.role = 'admin'|v_role is distinct from 'admin'::public\.staff_role/);
+    assert.match(renameSql, new RegExp(`revoke all on function[\\s\\S]*?public\\.${fn}[\\s\\S]*?from public, anon`, 'i'));
+  }
 });

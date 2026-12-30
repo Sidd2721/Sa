@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  adminRenameBatchWithClient,
+  adminRenameCenterWithClient,
   findDisallowedBodyLinks,
   formatStaffError,
   isTestOnlyPreviewAllowed,
   parseBulkInviteCsv,
   validateHttpsLink,
+  validateOrgRenameName,
 } from './adminData.js';
 import { reportClientError } from '@sadhana/shared';
 
@@ -99,5 +102,87 @@ describe('admin PII-free error reporting', () => {
     assert.equal(captured.length, 1);
     assert.ok(!captured[0]!.includes('devotee@example.org'));
     assert.ok(!captured[0]!.includes('9876543210'));
+  });
+});
+
+describe('admin center and batch rename RPCs', () => {
+  it('validates trimmed organization names between 2 and 80 characters', () => {
+    assert.equal(validateOrgRenameName('  Mumbai East  '), 'Mumbai East');
+    assert.throws(() => validateOrgRenameName('   '), /between 2 and 80/i);
+    assert.throws(() => validateOrgRenameName('A'), /between 2 and 80/i);
+    assert.throws(() => validateOrgRenameName('X'.repeat(81)), /between 2 and 80/i);
+  });
+
+  it('calls admin_rename_center and admin_rename_batch with trimmed names and surfaces errors', async () => {
+    const rpcCalls: Array<{ fn: string; params: Record<string, unknown> | undefined }> = [];
+    const client = {
+      async rpc(fn: string, params?: Record<string, unknown>) {
+        rpcCalls.push({ fn, params });
+        if (params?.p_name === 'FAIL') {
+          return { data: null, error: { message: 'admin_aal2_required' } };
+        }
+        return { data: { ok: true, id: params?.p_center_id ?? params?.p_batch_id, name: params?.p_name }, error: null };
+      },
+    };
+
+    await adminRenameCenterWithClient(client, 'c-1', '  Mumbai Center  ');
+    await adminRenameBatchWithClient(client, 'b-1', '  Batch Alpha  ');
+    assert.deepEqual(rpcCalls, [
+      { fn: 'admin_rename_center', params: { p_center_id: 'c-1', p_name: 'Mumbai Center' } },
+      { fn: 'admin_rename_batch', params: { p_batch_id: 'b-1', p_name: 'Batch Alpha' } },
+    ]);
+
+    await assert.rejects(() => adminRenameCenterWithClient(client, 'c-1', 'FAIL'), /administrators|aal2|admin/i);
+  });
+
+  it('gates rename center/batch UI to admin role with stable testids and keeps no public admin sign-up', () => {
+    const govSource = fs.readFileSync(path.resolve('src/screens/GovernanceScreens.tsx'), 'utf8');
+    assert.match(govSource, /staffRole === 'admin'/);
+    assert.match(govSource, /rename-center-open-/);
+    assert.match(govSource, /rename-batch-open-/);
+    assert.match(govSource, /data-testid="rename-org-input"/);
+    assert.match(govSource, /data-testid="rename-org-save"/);
+
+    const signInSource = fs.readFileSync(path.resolve('src/screens/AdminSignIn.tsx'), 'utf8');
+    assert.ok(!/signUp\(/i.test(signInSource));
+  });
+});
+
+describe('STEP 2 error formatting, CSS responsiveness, and double-submit guards', () => {
+  it('translates all backend RPC error codes into plain English without raw snake_case codes', () => {
+    const cases: Array<[string, RegExp]> = [
+      ['invalid_name', /between 2 and 80/i],
+      ['center_not_found', /center/i],
+      ['batch_not_found', /batch/i],
+      ['target_not_found', /devotee|account/i],
+      ['not_approvable', /pending|assigned/i],
+      ['birth_date_required', /birth date/i],
+      ['duplicate_email', /duplicate/i],
+      ['rescore_already_rolled_back', /already rolled back/i],
+      ['invalid_apk_url', /https:\/\//i],
+      ['rate_limit_exceeded', /too many requests/i],
+      ['AUTH_NOT_CONFIGURED', /connection settings/i],
+    ];
+    for (const [code, pattern] of cases) {
+      const msg = formatStaffError(new Error(code), 'fallback');
+      assert.match(msg, pattern);
+      assert.ok(!msg.includes(code), `Expected "${msg}" not to leak raw code "${code}"`);
+    }
+  });
+
+  it('keeps narrow-viewport and 200%-font wrapping rules in admin.css', () => {
+    const css = fs.readFileSync(path.resolve('src/styles/admin.css'), 'utf8');
+    assert.match(css, /\.password-input-wrap[\s\S]*?flex-wrap:\s*wrap/);
+    assert.match(css, /\.topbar-week-input[\s\S]*?min-width:\s*min\(100%,\s*9\.5rem\)/);
+    assert.match(css, /\.stats-grid[\s\S]*?min\(100%,\s*7rem\)/);
+  });
+
+  it('disables export and guardian buttons while saving', () => {
+    const devoteesSource = fs.readFileSync(path.resolve('src/screens/DevoteesScreens.tsx'), 'utf8');
+    assert.match(devoteesSource, /data-testid="profile-guardian-submit"[\s\S]*?disabled=\{profileWrite\.state === 'saving'\}/);
+    const govSource = fs.readFileSync(path.resolve('src/screens/GovernanceScreens.tsx'), 'utf8');
+    assert.match(govSource, /data-testid="inactive-export"[\s\S]*?disabled=\{rows\.length === 0 \|\| exportHook\.state === 'saving'\}/);
+    const overviewSource = fs.readFileSync(path.resolve('src/screens/OverviewAndScoresScreens.tsx'), 'utf8');
+    assert.match(overviewSource, /data-testid="center-scores-export"[\s\S]*?disabled=\{centerSummaries\.length === 0 \|\| exportHook\.state === 'saving'\}/);
   });
 });

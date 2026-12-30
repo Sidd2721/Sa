@@ -19,11 +19,11 @@ test('Phase 1B: hosted seed.sql has NO users or passwords and no bracket placeho
   assert.doesNotMatch(seed, /TEST_ONLY_password/i);
   assert.doesNotMatch(seed, /\[organization name\]|\[grievance email\]|\[effective date\]/i);
 
-  assert.match(seed, /TEST_ONLY Mumbai Center/);
-  assert.match(seed, /TEST_ONLY Pune Center/);
-  assert.match(seed, /TEST_ONLY Batch A/);
-  assert.match(seed, /TEST_ONLY Sahadev/);
-  assert.match(seed, /TEST_ONLY Batch B/);
+  assert.match(seed, /TEST Center 1/);
+  assert.match(seed, /TEST Center 2/);
+  assert.match(seed, /TEST Batch A/);
+  assert.match(seed, /TEST Sahadev/);
+  assert.match(seed, /TEST Batch B/);
   assert.match(seed, /insert into public\.channels/i);
   assert.match(seed, /insert into public\.score_rules/i);
   assert.match(seed, /insert into public\.legal_documents/i);

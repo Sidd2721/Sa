@@ -30,6 +30,13 @@ refresh_token_reuse_interval = 10
 enable_confirmations = true
 double_confirm_changes = true
 
+# ES256 asymmetric JWTs are verified inside each Edge Function via client.auth.getUser() / x-cron-secret.
+[functions.save-entry]
+verify_jwt = false
+
+[functions.delete-account]
+verify_jwt = false
+
 [functions.send-push]
 verify_jwt = false
 

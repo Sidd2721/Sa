@@ -1,6 +1,6 @@
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   addDays,
   computedAge,
@@ -298,6 +298,37 @@ export function useQueuedCards(): ReadHook<readonly QueueItem<QueuedCardPayload>
   return { data, status, error: null, retry: () => { void refresh(); }, drainNow };
 }
 
+export type SessionAuthEventDeps = Readonly<{
+  refresh: () => void;
+  resetSignedOut: () => void;
+  updateOfflineUser: (userId: string | null) => void;
+  drainQueue: (userId: string) => void;
+  isOnline: () => boolean;
+}>;
+
+export function handleSessionAuthEvent(
+  event: string,
+  userId: string | null,
+  deps: SessionAuthEventDeps,
+): void {
+  if (!deps.isOnline()) {
+    deps.updateOfflineUser(userId);
+    return;
+  }
+  if (event === 'SIGNED_OUT') {
+    deps.resetSignedOut();
+    return;
+  }
+  if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+    if (userId) deps.refresh();
+    else deps.resetSignedOut();
+    return;
+  }
+  if (event === 'TOKEN_REFRESHED' && userId) {
+    deps.drainQueue(userId);
+  }
+}
+
 export function useSession(): ReadHook<SessionSnapshot> {
   const client = getSupabaseClient();
   const configurationError = authConfigurationError();
@@ -305,8 +336,12 @@ export function useSession(): ReadHook<SessionSnapshot> {
   const [status, setStatus] = useState<ReadHook<SessionSnapshot>['status']>(configurationError ? 'error' : 'loading');
   const [error, setError] = useState<string | null>(configurationError);
   const [lockedReason, setLockedReason] = useState<string | null>(null);
+  const refreshGenRef = useRef(0);
+  const accountStatusRef = useRef<AccountStatus | null>(null);
+  accountStatusRef.current = data.status;
 
   const refresh = useCallback(async () => {
+    const gen = ++refreshGenRef.current;
     if (!client) {
       setStatus('error');
       setError(configurationError ?? 'AUTH_NOT_CONFIGURED');
@@ -318,6 +353,7 @@ export function useSession(): ReadHook<SessionSnapshot> {
     void registerStartupPushListeners(client);
 
     const result = await client.auth.getSession();
+    if (gen !== refreshGenRef.current) return;
     if (result.error) {
       setStatus(navigator.onLine ? 'error' : 'offline');
       setError(result.error.message);
@@ -351,6 +387,7 @@ export function useSession(): ReadHook<SessionSnapshot> {
       .select('status,birth_date,access_until,center_id,batch_id,reminders_enabled,announcements_enabled')
       .eq('user_id', userId)
       .maybeSingle();
+    if (gen !== refreshGenRef.current) return;
     if (profileResult.error) {
       setStatus(navigator.onLine ? 'error' : 'offline');
       setError(profileResult.error.message);
@@ -364,6 +401,7 @@ export function useSession(): ReadHook<SessionSnapshot> {
       client.from('consents').select('granted').eq('user_id', userId).eq('kind', 'reminders').limit(1).maybeSingle(),
       client.from('consents').select('granted').eq('user_id', userId).eq('kind', 'announcements').limit(1).maybeSingle(),
     ]);
+    if (gen !== refreshGenRef.current) return;
     const accountStatus = (profile?.status as AccountStatus | undefined) ?? 'pending';
     const todayIst = indiaDate(new Date());
     setLockedReason(deriveAccountLockedReason(accountStatus, profile?.access_until as string | null | undefined, todayIst));
@@ -401,21 +439,40 @@ export function useSession(): ReadHook<SessionSnapshot> {
     if (!client) return undefined;
     const { data: authListener } = client.auth.onAuthStateChange((event, session) => {
       const userId = session?.user.id ?? null;
-      const offline = typeof navigator !== 'undefined' && !navigator.onLine;
-      setData((current) => ({
-        ...current,
-        userId: userId ?? (offline ? current.userId : null),
-        supportCode: formatSupportCode(userId ?? (offline ? current.userId : null)),
-        isOffline: offline,
-        sessionWasPreviouslyEstablished: offline
-          ? current.sessionWasPreviouslyEstablished || Boolean(userId)
-          : Boolean(userId),
-      }));
-      setStatus((prev) => (offline || (prev === 'offline' && !userId) ? 'offline' : 'ready'));
-      setError(null);
-      if (userId && !offline && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION')) {
-        void drainUserCardQueue(userId, client, true);
-      }
+      handleSessionAuthEvent(event, userId, {
+        refresh: () => {
+          void refresh();
+        },
+        resetSignedOut: () => {
+          refreshGenRef.current += 1;
+          try {
+            if (typeof localStorage !== 'undefined') localStorage.removeItem('sadhana.session-established');
+          } catch {
+            // Ignore storage errors cleanly.
+          }
+          setData(initialSession);
+          setLockedReason(null);
+          setStatus('ready');
+          setError(null);
+        },
+        updateOfflineUser: (offlineUserId) => {
+          setData((current) => ({
+            ...current,
+            userId: offlineUserId ?? current.userId,
+            supportCode: formatSupportCode(offlineUserId ?? current.userId),
+            isOffline: true,
+            sessionWasPreviouslyEstablished: current.sessionWasPreviouslyEstablished || Boolean(offlineUserId),
+          }));
+          setStatus('offline');
+          setError(null);
+        },
+        drainQueue: (activeUserId) => {
+          if (accountStatusRef.current === 'active') {
+            void drainUserCardQueue(activeUserId, client, true);
+          }
+        },
+        isOnline: () => (typeof navigator === 'undefined' ? true : navigator.onLine),
+      });
     });
     return () => authListener.subscription.unsubscribe();
   }, [client, refresh]);

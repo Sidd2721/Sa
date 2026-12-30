@@ -7,9 +7,10 @@ const DEFAULT_EXPECTED_URLS = [
   'https://localhost',
 ];
 
+// Gateway verify_jwt=false so ES256 asymmetric user JWTs reach client.auth.getUser() cleanly.
 const EXPECTED_FUNCTION_JWT = {
-  'save-entry': true,
-  'delete-account': true,
+  'save-entry': false,
+  'delete-account': false,
   'send-push': false,
   'send-reminders': false,
 };

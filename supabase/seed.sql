@@ -3,14 +3,14 @@
 -- Synthetic local test users live exclusively in supabase/tests/local_seed.sql.
 
 insert into public.centers(id, name) values
-  ('10000000-0000-0000-0000-000000000001', 'TEST_ONLY Mumbai Center'),
-  ('10000000-0000-0000-0000-000000000002', 'TEST_ONLY Pune Center')
+  ('10000000-0000-0000-0000-000000000001', 'TEST Center 1'),
+  ('10000000-0000-0000-0000-000000000002', 'TEST Center 2')
 on conflict (id) do update set name = excluded.name;
 
 insert into public.batches(id, center_id, name, exclude_from_averages) values
-  ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'TEST_ONLY Batch A', false),
-  ('20000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001', 'TEST_ONLY Sahadev', true),
-  ('20000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000002', 'TEST_ONLY Batch B', false)
+  ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'TEST Batch A', false),
+  ('20000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001', 'TEST Sahadev', true),
+  ('20000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000002', 'TEST Batch B', false)
 on conflict (id) do update set
   center_id = excluded.center_id,
   name = excluded.name,

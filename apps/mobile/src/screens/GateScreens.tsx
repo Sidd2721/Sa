@@ -56,6 +56,7 @@ export function GateScreen({
   const [gateRemindersPref, setGateRemindersPref] = useState(true);
   const [gateAnnouncementsPref, setGateAnnouncementsPref] = useState(true);
   const [remindersError, setRemindersError] = useState<string | null>(null);
+  const [gateSubmitting, setGateSubmitting] = useState(false);
 
   const isOffline = session.status === 'offline' || !navigator.onLine;
   const reqVersion = session.data?.requiredLegalConsentVersion ?? 'v1';
@@ -94,18 +95,23 @@ export function GateScreen({
         setConsentError('Connect to the internet to record your consent.');
         return;
       }
-      const okPrivacy = await saveConsent.run({ kind: 'privacy', version: reqVersion, granted: true });
-      if (!okPrivacy) return;
-      const okTerms = await saveConsent.run({ kind: 'terms', version: reqVersion, granted: true });
-      if (!okTerms) return;
-      const okReminders = await saveConsent.run({ kind: 'reminders', version: reqVersion, granted: remindersChecked });
-      if (!okReminders) return;
-      const okAnnouncements = await saveConsent.run({
-        kind: 'announcements',
-        version: reqVersion,
-        granted: announcementsChecked,
-      });
-      if (okAnnouncements) session.retry();
+      setGateSubmitting(true);
+      try {
+        const okPrivacy = await saveConsent.run({ kind: 'privacy', version: reqVersion, granted: true });
+        if (!okPrivacy) return;
+        const okTerms = await saveConsent.run({ kind: 'terms', version: reqVersion, granted: true });
+        if (!okTerms) return;
+        const okReminders = await saveConsent.run({ kind: 'reminders', version: reqVersion, granted: remindersChecked });
+        if (!okReminders) return;
+        const okAnnouncements = await saveConsent.run({
+          kind: 'announcements',
+          version: reqVersion,
+          granted: announcementsChecked,
+        });
+        if (okAnnouncements) session.retry();
+      } finally {
+        setGateSubmitting(false);
+      }
     };
 
     return (
@@ -223,10 +229,10 @@ export function GateScreen({
             data-testid="consent-continue"
             type="button"
             className="btn btn--gold btn--full"
-            disabled={saveConsent.state === 'saving' || isOffline}
+            disabled={gateSubmitting || saveConsent.state === 'saving' || isOffline}
             onClick={() => { void submitConsent(); }}
           >
-            {saveConsent.state === 'saving' ? 'Saving…' : 'Continue'}
+            {gateSubmitting || saveConsent.state === 'saving' ? 'Saving…' : 'Continue'}
           </button>
 
           <div className="row-wrap">
@@ -303,14 +309,6 @@ export function GateScreen({
               testId="profile-save-state"
             />
           )}
-          {saveProfile.state === 'queued' && (
-            <StatePanel
-              kind="queued"
-              title="Saved locally, not yet sent"
-              message="Connect to the internet to finish saving your profile."
-              testId="profile-save-state"
-            />
-          )}
 
           <form className="stack-md" onSubmit={(event) => { void handleProfileSubmit(event); }} noValidate>
             <label className="field">
@@ -379,7 +377,7 @@ export function GateScreen({
               data-testid="profile-save"
               type="submit"
               className="btn btn--gold btn--full"
-              disabled={saveProfile.state === 'saving'}
+              disabled={saveProfile.state === 'saving' || isOffline}
             >
               {saveProfile.state === 'saving' ? 'Saving…' : 'Save profile'}
             </button>
@@ -504,20 +502,25 @@ export function GateScreen({
         setRemindersError('Connect to the internet to save your notification preferences.');
         return;
       }
-      const okRem = await saveConsent.run({ kind: 'reminders', version: reqVersion, granted: reminders });
-      if (!okRem) return;
-      const okAnn = await saveConsent.run({ kind: 'announcements', version: reqVersion, granted: announcements });
-      if (!okAnn) return;
-      await saveNotificationPrefs.run({
-        remindersEnabled: reminders,
-        announcementsEnabled: announcements,
-      });
-      session.retry();
+      setGateSubmitting(true);
+      try {
+        const okRem = await saveConsent.run({ kind: 'reminders', version: reqVersion, granted: reminders });
+        if (!okRem) return;
+        const okAnn = await saveConsent.run({ kind: 'announcements', version: reqVersion, granted: announcements });
+        if (!okAnn) return;
+        await saveNotificationPrefs.run({
+          remindersEnabled: reminders,
+          announcementsEnabled: announcements,
+        });
+        session.retry();
+      } finally {
+        setGateSubmitting(false);
+      }
     };
 
     const permissionState =
       typeof Notification !== 'undefined' ? Notification.permission : 'default';
-    const busy = saveConsent.state === 'saving' || saveNotificationPrefs.state === 'saving';
+    const busy = gateSubmitting || saveConsent.state === 'saving' || saveNotificationPrefs.state === 'saving';
 
     return (
       <AppShell
@@ -808,7 +811,19 @@ export function AnnouncementScreen({
               'This announcement was deleted or is no longer accessible to your account.'
             }
             testId="announcement-unavailable"
-          />
+            onRetry={singlePost.retry}
+          >
+            <div className="row-wrap">
+              <button
+                type="button"
+                className="btn btn--secondary"
+                data-testid="announcement-back-list"
+                onClick={() => navigateTo('/announcements')}
+              >
+                View all updates
+              </button>
+            </div>
+          </StatePanel>
         ) : (
           <article className="card" data-testid="announcement-detail">
             <div className="row-between">

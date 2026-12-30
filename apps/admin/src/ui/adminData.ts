@@ -339,7 +339,7 @@ export function formatStaffError(cause: unknown, fallback: string): string {
   if (/cross_center_denied|invite_scope_denied|center_scope_denied/i.test(raw)) {
     return 'Your role only allows managing devotees and announcements in your own center.';
   }
-  if (/admin_required/i.test(raw)) {
+  if (/admin_required|admin_aal2_required/i.test(raw)) {
     return 'This action is restricted to administrators.';
   }
   if (/cannot_suspend_self/i.test(raw)) {
@@ -353,6 +353,66 @@ export function formatStaffError(cause: unknown, fallback: string): string {
   }
   if (/personal_push_content_forbidden/i.test(raw)) {
     return 'Announcements cannot include scores, marks, percentages, names, emails, phones, or birth dates.';
+  }
+  if (/invalid_name/i.test(raw)) {
+    return 'Name must be between 2 and 80 characters.';
+  }
+  if (/center_not_found/i.test(raw)) {
+    return 'The selected center was not found.';
+  }
+  if (/batch_not_found/i.test(raw)) {
+    return 'The selected batch was not found.';
+  }
+  if (/target_not_found/i.test(raw)) {
+    return 'The selected devotee account was not found.';
+  }
+  if (/not_approvable/i.test(raw)) {
+    return 'Only pending accounts assigned to a center and batch can be approved.';
+  }
+  if (/birth_date_required/i.test(raw)) {
+    return 'The devotee must complete their birth date before approval.';
+  }
+  if (/duplicate_email/i.test(raw)) {
+    return 'Duplicate email address in CSV.';
+  }
+  if (/invalid_invite_role/i.test(raw)) {
+    return 'Select a valid role for this invite.';
+  }
+  if (/bulk_invite_limit_exceeded/i.test(raw)) {
+    return 'Too many rows in a single bulk invite batch.';
+  }
+  if (/no_assignment/i.test(raw)) {
+    return 'Assign a center and batch before activating this account.';
+  }
+  if (/invalid_date_range/i.test(raw)) {
+    return 'The end date cannot be earlier than the start date.';
+  }
+  if (/rescore_run_not_found/i.test(raw)) {
+    return 'Re-score run ID was not found.';
+  }
+  if (/rescore_already_rolled_back/i.test(raw)) {
+    return 'This re-score run was already rolled back.';
+  }
+  if (/invalid_min_android_version/i.test(raw)) {
+    return 'Enter a valid version like 1.0.0.';
+  }
+  if (/invalid_min_android_code/i.test(raw)) {
+    return 'Enter a positive integer Android version code.';
+  }
+  if (/invalid_apk_url/i.test(raw)) {
+    return 'APK download link must be a valid https:// URL.';
+  }
+  if (/invalid_maintenance_message/i.test(raw)) {
+    return 'Maintenance message must be 500 characters or fewer.';
+  }
+  if (/post_not_found/i.test(raw)) {
+    return 'That announcement could not be found.';
+  }
+  if (/rate_limit_exceeded/i.test(raw)) {
+    return 'Too many requests in a short time. Please wait a moment and try again.';
+  }
+  if (/AUTH_NOT_CONFIGURED/i.test(raw)) {
+    return 'Dashboard connection settings are missing for this environment.';
   }
   return raw || fallback;
 }
@@ -1023,6 +1083,56 @@ export async function adminCreateCenterOrBatchRpc(input: {
     batchId: typeof data.batch_id === 'string' ? data.batch_id : null,
     name: String(data.name ?? input.name.trim()),
   };
+}
+
+export type RpcClientLike = {
+  rpc: (fn: string, params?: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+};
+
+export function validateOrgRenameName(rawName: string): string {
+  const trimmed = rawName.trim();
+  if (trimmed.length < 2 || trimmed.length > 80) {
+    throw new Error('Name must be between 2 and 80 characters.');
+  }
+  return trimmed;
+}
+
+export async function adminRenameCenterWithClient(
+  client: RpcClientLike,
+  centerId: string,
+  name: string,
+): Promise<void> {
+  const safeName = validateOrgRenameName(name);
+  const res = await client.rpc('admin_rename_center', {
+    p_center_id: centerId,
+    p_name: safeName,
+  });
+  if (res.error) throw new Error(formatStaffError(res.error.message, 'Unable to rename center.'));
+}
+
+export async function adminRenameBatchWithClient(
+  client: RpcClientLike,
+  batchId: string,
+  name: string,
+): Promise<void> {
+  const safeName = validateOrgRenameName(name);
+  const res = await client.rpc('admin_rename_batch', {
+    p_batch_id: batchId,
+    p_name: safeName,
+  });
+  if (res.error) throw new Error(formatStaffError(res.error.message, 'Unable to rename batch.'));
+}
+
+export async function adminRenameCenterRpc(centerId: string, name: string): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('AUTH_NOT_CONFIGURED');
+  await adminRenameCenterWithClient(client as unknown as RpcClientLike, centerId, name);
+}
+
+export async function adminRenameBatchRpc(batchId: string, name: string): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('AUTH_NOT_CONFIGURED');
+  await adminRenameBatchWithClient(client as unknown as RpcClientLike, batchId, name);
 }
 
 export async function adminSetAppConfigRpc(input: Partial<AppRuntimeConfig>): Promise<AppRuntimeConfig> {

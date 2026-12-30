@@ -17,6 +17,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQueuedCards, useSaveDailyCard, useSession, useToday } from '../data/hooks';
 import { AppShell } from '../ui/AppShell';
 import { StatePanel } from '../ui/StatePanel';
+import { useLocationPath } from '../ui/navigation';
 import {
   cardOfflineQueue,
   emptyDailyCardForm,
@@ -53,13 +54,21 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
   const saveDailyCard = useSaveDailyCard();
   const queuedCardsHook = useQueuedCards();
 
+  const { search } = useLocationPath();
   const initialDate = useMemo(() => {
-    const param = new URLSearchParams(window.location.search).get('date');
+    const param = new URLSearchParams(search).get('date');
     if (param && /^\d{4}-\d{2}-\d{2}$/.test(param)) return param as DateString;
     return indiaDate(new Date()) as DateString;
-  }, []);
+  }, [search]);
 
   const [selectedDate, setSelectedDate] = useState<DateString>(initialDate);
+
+  useEffect(() => {
+    const param = new URLSearchParams(search).get('date');
+    if (param && /^\d{4}-\d{2}-\d{2}$/.test(param)) {
+      setSelectedDate(param as DateString);
+    }
+  }, [search]);
   const todayHook = useToday(selectedDate);
   const todayIst = useMemo(
     () => (todayHook.data?.date as DateString | undefined) ?? (indiaDate(new Date()) as DateString),

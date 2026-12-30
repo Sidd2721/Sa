@@ -200,17 +200,17 @@ async function main(request: Request, json: (body: unknown, status?: number) => 
       .eq('id', body.postId)
       .is('deleted_at', null)
       .single();
-    if (postResult.error || !postResult.data) return json({ error: 'post_not_found' }, 404);
+    if (postResult.error || !postResult.data) return json({ error: 'Announcement not found.' }, 404);
     if (staff?.role === 'in_charge') {
       const channel = await db.from('channels').select('center_id,batch_id').eq('id', postResult.data.channel_id).single();
       if (channel.error || !channel.data || channel.data.center_id !== staff.center_id || channel.data.batch_id !== null) {
-        return json({ error: 'center_scope_denied' }, 403);
+        return json({ error: 'You do not have permission for this center.' }, 403);
       }
     }
     return json({ data: await processPost(db, postResult.data as Post) });
   }
 
-  if (!isCron) return json({ error: 'cron_secret_required_for_due_processing' }, 403);
+  if (!isCron) return json({ error: 'Cron secret is required for scheduled push delivery.' }, 403);
 
   const incompleteRuns = await fetchAllPages<{ post_id: string }>((from, to) =>
     db
@@ -260,21 +260,37 @@ async function main(request: Request, json: (body: unknown, status?: number) => 
     try {
       results.push({ postId: post.id, ...(await processPost(db, post)) });
     } catch (error) {
-      results.push({ postId: post.id, status: 'failed', error: error instanceof Error ? error.message : 'push_failed' });
+      await reportFunctionError('send-push', error, { postId: post.id });
+      results.push({ postId: post.id, status: 'failed', error: mapSafePushError(error).message });
     }
   }
   return json({ data: { project: getFirebaseProjectId(), processed: results.length, results } });
 }
 
+function mapSafePushError(error: unknown): { status: number; message: string } {
+  const raw = error instanceof Error ? error.message : '';
+  if (raw.includes('staff_aal2_required') || raw.includes('staff_auth_required') || raw.includes('staff_required')) {
+    return { status: 403, message: 'Staff sign-in with two-factor authentication is required.' };
+  }
+  if (raw.includes('personal_push_content_forbidden')) {
+    return { status: 400, message: 'Push messages cannot include personal information or scores.' };
+  }
+  if (raw.includes('FIREBASE_SERVICE_ACCOUNT_JSON_missing')) {
+    return { status: 503, message: 'Push notification service is not configured yet.' };
+  }
+  return { status: 500, message: 'Unable to process announcement notifications right now.' };
+}
+
 Deno.serve(async (request) => {
   const cors = buildCorsHeaders(request, denoEnvObject(), ['x-cron-secret']);
   const json = (body: unknown, status = 200) => Response.json(body, { status, headers: cors.headers });
-  if (!cors.allowed) return json({ error: 'origin_not_allowed' }, 403);
+  if (!cors.allowed) return json({ error: 'Origin is not allowed.' }, 403);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors.headers });
   try {
     return await main(request, json);
   } catch (error) {
     await reportFunctionError('send-push', error);
-    return json({ error: error instanceof Error ? error.message : 'push_failed' }, 403);
+    const mapped = mapSafePushError(error);
+    return json({ error: mapped.message }, mapped.status);
   }
 });

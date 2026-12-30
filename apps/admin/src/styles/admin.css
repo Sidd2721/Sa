@@ -308,12 +308,14 @@ label.checkbox-field input[type='checkbox'] {
 
 .password-input-wrap {
   display: flex;
+  flex-wrap: wrap;
   align-items: stretch;
   gap: var(--space-2);
 }
 
 .password-input-wrap input {
-  flex: 1 1 auto;
+  flex: 1 1 11rem;
+  min-width: 0;
 }
 
 .password-toggle-btn {
@@ -373,7 +375,7 @@ label.checkbox-field input[type='checkbox'] {
 
 .topbar-week-input {
   width: auto;
-  min-width: 9.5rem;
+  min-width: min(100%, 9.5rem);
 }
 
 .brand-mark {
@@ -1044,7 +1046,7 @@ table.data-table tbody tr:last-child td {
 /* Stats definition list */
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
   gap: var(--space-3);
   margin: var(--space-3) 0 0;
 }

@@ -220,7 +220,7 @@ export function DevoteesScreen({
         const srv = res.results[idx];
         return {
           ...r,
-          error: srv?.valid === false ? (srv.error ?? 'Invalid row') : null,
+          error: srv?.valid === false ? formatStaffError(srv.error ?? 'Invalid row', 'Invalid row') : null,
         };
       });
       setBulkPreview(merged);
@@ -265,7 +265,7 @@ export function DevoteesScreen({
           resultByEmail.set(item.email.toLowerCase(), {
             applied: item.applied,
             activated: Boolean(item.activated),
-            error: item.error ?? null,
+            error: item.error ? formatStaffError(item.error, item.error) : null,
           });
         }
       }
@@ -639,6 +639,7 @@ export function DevoteeProfileScreen({
 
   const loadLiveDetail = useCallback(async () => {
     if (previewMode || !online || !userId) return;
+    setDetail(null);
     setDetailLoading(true);
     setDetailError(null);
     try {
@@ -1040,7 +1041,7 @@ export function DevoteeProfileScreen({
                           Guardian phone/contact
                           <input required minLength={5} value={guardianContact} onChange={(e) => setGuardianContact(e.target.value)} />
                         </label>
-                        <button type="submit" className="btn-primary">Save guardian confirmation</button>
+                        <button type="submit" className="btn-primary" data-testid="profile-guardian-submit" disabled={profileWrite.state === 'saving'}>Save guardian confirmation</button>
                         <button type="button" onClick={() => setShowGuardianForm(false)}>Cancel</button>
                       </form>
                     )}

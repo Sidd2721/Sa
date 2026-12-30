@@ -10,6 +10,7 @@ import {
   type AuthIntent,
   type SocialLoginBridge,
 } from './client.js';
+import { resolveSignInScreenState } from './signInMode.js';
 
 test('sha256Hex computes lowercase SHA-256 hex matching WebCrypto', async () => {
   const digest = await sha256Hex('nonce-for-this-attempt');
@@ -76,6 +77,12 @@ test('mapAuthError maps Google, Supabase, network, cancel, and uninvited message
   assert.match(mapAuthError(new Error('USER_CANCELLED: Google Sign-In cancelled by user')), /cancelled/i);
   assert.match(mapAuthError(new Error('TypeError: Failed to fetch')), /offline|network/i);
   assert.match(mapAuthError(new Error('uninvited')), /This email has not been invited yet/i);
+  const missingTokenMsg = mapAuthError(new Error('GOOGLE_ID_TOKEN_MISSING: Google did not return an identity token.'));
+  assert.doesNotMatch(missingTokenMsg, /GOOGLE_ID_TOKEN_MISSING/);
+  assert.match(missingTokenMsg, /Google/i);
+  const notConfiguredMsg = mapAuthError(new Error('AUTH_NOT_CONFIGURED: missing VITE_SUPABASE_URL'));
+  assert.doesNotMatch(notConfiguredMsg, /AUTH_NOT_CONFIGURED|VITE_/);
+  assert.match(notConfiguredMsg, /not available|configured/i);
 });
 
 test('verifyTokenHash calls supabase.auth.verifyOtp and rejects empty token hashes', async () => {
@@ -152,4 +159,36 @@ test('completeWebOAuthCallback handles ?error, existing session, and PKCE ?code 
   const exchanged = await completeWebOAuthCallback('?code=pkce-123', '', pkceClient);
   assert.equal(exchanged.status, 'ok');
   assert.equal(exchangedCode, 'pkce-123');
+});
+
+test('resolveSignInScreenState hides email auth/signup/reset in UAT unless VITE_EMAIL_AUTH_ENABLED=true', () => {
+  const uatDefault = resolveSignInScreenState({
+    emailAuthFlag: undefined,
+    signupEnabledFlag: undefined,
+    pauseSignup: false,
+    requestedMode: 'invited',
+  });
+  assert.equal(uatDefault.emailAuthEnabled, false);
+  assert.equal(uatDefault.signupDisabled, true);
+  assert.equal(uatDefault.effectiveMode, 'sign-in');
+
+  const emailEnabled = resolveSignInScreenState({
+    emailAuthFlag: 'true',
+    signupEnabledFlag: undefined,
+    pauseSignup: false,
+    requestedMode: 'invited',
+  });
+  assert.equal(emailEnabled.emailAuthEnabled, true);
+  assert.equal(emailEnabled.signupDisabled, false);
+  assert.equal(emailEnabled.effectiveMode, 'invited');
+
+  const emailEnabledButPaused = resolveSignInScreenState({
+    emailAuthFlag: 'true',
+    signupEnabledFlag: undefined,
+    pauseSignup: true,
+    requestedMode: 'invited',
+  });
+  assert.equal(emailEnabledButPaused.emailAuthEnabled, true);
+  assert.equal(emailEnabledButPaused.signupDisabled, true);
+  assert.equal(emailEnabledButPaused.effectiveMode, 'sign-in');
 });

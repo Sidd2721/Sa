@@ -71,7 +71,13 @@ export function mapAuthError(cause: unknown): string {
   const lower = text.toLowerCase();
 
   if (text.includes('GOOGLE_WEB_CLIENT_ID_NOT_CONFIGURED')) {
-    return 'Google Sign-In is not configured for this build (missing VITE_GOOGLE_WEB_CLIENT_ID).';
+    return 'Google Sign-In is not configured for this build.';
+  }
+  if (text.includes('GOOGLE_ID_TOKEN_MISSING')) {
+    return 'Google did not return a sign-in token. Please try again.';
+  }
+  if (text.includes('AUTH_NOT_CONFIGURED')) {
+    return 'Sign-in service is not configured for this build yet.';
   }
   if (lower.includes('28444') || lower.includes('28404') || lower.includes('developer console') || /(?:^|\s|:)10(?::|$)/.test(text)) {
     return 'Google Sign-In configuration mismatch (code 10/28444): check that the Android package name (org.sadhana.app) and signing SHA-1 match the Google Cloud Android OAuth client.';

@@ -1,20 +1,15 @@
-name: Verify and deploy web apps
+name: Verify and deploy web apps (Cloudflare deferred)
 
+# DEFERRED TO PRODUCTION: Vercel is the only web host for UAT.
 on:
-  pull_request:
   workflow_dispatch:
     inputs:
       target:
-        description: Test or live
+        description: Test only (UAT uses Vercel)
         required: true
         default: test
         type: choice
-        options: [test, live]
-      confirm_live:
-        description: Type the manual approval flag for a Live deployment
-        required: false
-        default: false
-        type: boolean
+        options: [test]
       preview:
         description: Publish isolated workers.dev preview workers instead of named workers
         required: false
@@ -58,20 +53,10 @@ jobs:
         run: |
           npm run verify
           npm run test:e2e
-      - name: Verify Cloudflare Worker artifacts
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -f workers/sadhana-web-worker.ts
-          test -f workers/wrangler.mobile.toml
-          test -f workers/wrangler.admin.toml
-          test -f apps/mobile/dist/index.html
-          test -f apps/admin/dist/index.html
-          grep -q "no-cache" workers/sadhana-web-worker.ts
-          grep -q "wss://\\*\\.supabase\\.co" workers/sadhana-web-worker.ts
 
+  # DEFERRED TO PRODUCTION: Vercel is the only web host for UAT.
   deploy:
-    if: github.event_name == 'workflow_dispatch' && (inputs.target == 'test' || inputs.confirm_live == true)
+    if: false
     needs: verify
     runs-on: ubuntu-latest
     env:
@@ -91,53 +76,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Validate deployment credentials without printing them
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] || { echo "::error::Missing CLOUDFLARE_API_TOKEN in the $TARGET_ENV environment"; exit 1; }
-          [[ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]] || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID in the $TARGET_ENV environment"; exit 1; }
-          [[ -n "${VITE_SUPABASE_URL:-}" ]] || { echo "::error::Missing VITE_SUPABASE_URL or SUPABASE_TEST_URL in the $TARGET_ENV environment"; exit 1; }
-          [[ -n "${VITE_SUPABASE_PUBLISHABLE_KEY:-}" ]] || { echo "::error::Missing VITE_SUPABASE_PUBLISHABLE_KEY or SUPABASE_TEST_PUBLISHABLE_KEY in the $TARGET_ENV environment"; exit 1; }
-          TEST_HOST="bejrmaqxujrtezgezqiw.supabase.co"
-          ACTUAL_HOST="$(node -e "console.log(new URL(process.env.VITE_SUPABASE_URL).hostname)")"
-          if [[ "$TARGET_ENV" == "test" && "$ACTUAL_HOST" != "$TEST_HOST" ]]; then
-            echo "::error::TEST deploy must point to $TEST_HOST (got $ACTUAL_HOST)"
-            exit 1
-          fi
-          if [[ "$TARGET_ENV" == "live" && "$ACTUAL_HOST" == "$TEST_HOST" ]]; then
-            echo "::error::LIVE deploy must not point to TEST host $TEST_HOST"
-            exit 1
-          fi
       - name: Build web apps
         run: npm run build
       - name: Install pinned Wrangler major
         run: npm install --global wrangler@4
       - name: Deploy devotee web app
         working-directory: apps/mobile
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "$IS_PREVIEW" == "true" ]]; then
-            WORKER_NAME="sadhana-mobile-preview-${GITHUB_RUN_ID}"
-            OUTPUT="$(wrangler deploy --config ../../workers/wrangler.mobile.toml --name "$WORKER_NAME" 2>&1 | tee /dev/stderr)"
-            PREVIEW_URL="$(printf '%s\n' "$OUTPUT" | grep -Eo 'https://[^[:space:]]+\.workers\.dev' | tail -n1 || true)"
-            [[ -n "$PREVIEW_URL" ]] || { echo "::error::Cloudflare did not return a reachable preview URL"; exit 1; }
-            echo "Mobile preview worker: $PREVIEW_URL" >> "$GITHUB_STEP_SUMMARY"
-          else
-            wrangler deploy --config ../../workers/wrangler.mobile.toml
-          fi
+        run: wrangler deploy --config ../../workers/wrangler.mobile.toml
       - name: Deploy dashboard web app
         working-directory: apps/admin
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "$IS_PREVIEW" == "true" ]]; then
-            WORKER_NAME="sadhana-admin-preview-${GITHUB_RUN_ID}"
-            OUTPUT="$(wrangler deploy --config ../../workers/wrangler.admin.toml --name "$WORKER_NAME" 2>&1 | tee /dev/stderr)"
-            PREVIEW_URL="$(printf '%s\n' "$OUTPUT" | grep -Eo 'https://[^[:space:]]+\.workers\.dev' | tail -n1 || true)"
-            [[ -n "$PREVIEW_URL" ]] || { echo "::error::Cloudflare did not return a reachable preview URL"; exit 1; }
-            echo "Admin preview worker: $PREVIEW_URL" >> "$GITHUB_STEP_SUMMARY"
-          else
-            wrangler deploy --config ../../workers/wrangler.admin.toml
-          fi
+        run: wrangler deploy --config ../../workers/wrangler.admin.toml

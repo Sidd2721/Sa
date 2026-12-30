@@ -28,38 +28,60 @@ function mapLockedReason(message: string): string | undefined {
   return undefined;
 }
 
+function mapSafeSaveError(message: string): string {
+  if (message.includes('date_locked')) {
+    return 'Only today and the previous 2 days (IST) are open for editing unless unlocked by your center in-charge.';
+  }
+  if (message.includes('account_not_active')) {
+    return 'Your account is not active or your access period has expired.';
+  }
+  if (message.includes('no_assignment')) {
+    return 'Your account is not assigned to a center and batch yet.';
+  }
+  if (message.includes('required_fields_missing')) {
+    return 'All required fields for your batch must be filled before marking complete.';
+  }
+  if (message.includes('score_rule_missing')) {
+    return 'Scoring rules are not configured for this date yet.';
+  }
+  if (message.includes('invalid_payload')) {
+    return 'Please check your card values and try again.';
+  }
+  return 'Unable to save your sadhana card right now. Please try again.';
+}
+
 Deno.serve(async (request) => {
   const cors = buildCorsHeaders(request, denoEnvObject());
   const json = (body: unknown, status = 200) => Response.json(body, { status, headers: cors.headers });
 
   if (!cors.allowed) {
-    return json({ error: 'origin_not_allowed' }, 403);
+    return json({ error: 'Origin is not allowed.' }, 403);
   }
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: cors.headers });
   }
-  if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+  if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
 
   const authorization = request.headers.get('Authorization');
-  if (!authorization?.startsWith('Bearer ')) return json({ error: 'not_authenticated' }, 401);
+  if (!authorization?.startsWith('Bearer ')) return json({ error: 'Please sign in first.' }, 401);
   const url = Deno.env.get('SUPABASE_URL');
   const key = Deno.env.get('SUPABASE_PUBLISHABLE_KEY') ?? Deno.env.get('SUPABASE_ANON_KEY');
-  if (!url || !key) return json({ error: 'server_not_configured' }, 500);
+  if (!url || !key) return json({ error: 'Card service is temporarily unavailable.' }, 500);
 
   const client = createClient(url, key, { global: { headers: { Authorization: authorization } } });
   const { data: user, error: userError } = await client.auth.getUser();
-  if (userError || !user.user) return json({ error: 'not_authenticated' }, 401);
+  if (userError || !user.user) return json({ error: 'Please sign in first.' }, 401);
 
   const rawBody = await request.text();
   if (new TextEncoder().encode(rawBody).length > MAX_REQUEST_BYTES) {
-    return json({ error: 'payload_too_large' }, 413);
+    return json({ error: 'Your card entry is too large to save.' }, 413);
   }
 
   let body: SaveRequest;
   try {
     body = JSON.parse(rawBody) as SaveRequest;
   } catch {
-    return json({ error: 'invalid_json' }, 400);
+    return json({ error: 'Invalid request body.' }, 400);
   }
 
   if (
@@ -72,11 +94,11 @@ Deno.serve(async (request) => {
     Object.keys(body.payload).length > 40 ||
     new TextEncoder().encode(JSON.stringify(body.payload)).length > MAX_PAYLOAD_BYTES
   ) {
-    return json({ error: 'invalid_payload' }, 400);
+    return json({ error: 'Please check your card fields and try again.' }, 400);
   }
 
   if (body.markComplete !== undefined && typeof body.markComplete !== 'boolean') {
-    return json({ error: 'invalid_mark_complete' }, 400);
+    return json({ error: 'Invalid completion flag.' }, 400);
   }
 
   if (
@@ -84,7 +106,7 @@ Deno.serve(async (request) => {
     body.clientVersion !== null &&
     (typeof body.clientVersion !== 'number' || !Number.isInteger(body.clientVersion) || body.clientVersion < 0)
   ) {
-    return json({ error: 'invalid_client_version' }, 400);
+    return json({ error: 'Invalid card version.' }, 400);
   }
 
   const { data, error } = await client.rpc('save_sadhana_entry', {
@@ -96,7 +118,7 @@ Deno.serve(async (request) => {
 
   if (error) {
     if (error.code === 'P0429' || error.message.includes('rate_limit_exceeded')) {
-      return json({ error: 'rate_limit_exceeded' }, 429);
+      return json({ error: 'Too many save requests. Please wait a moment and try again.' }, 429);
     }
     const lockedReason = mapLockedReason(error.message);
     if (error.code === '40001' || error.message.includes('stale_card')) {
@@ -106,7 +128,7 @@ Deno.serve(async (request) => {
     if (status >= 500 || !lockedReason) {
       await reportFunctionError('save-entry', error.message, { status, code: error.code });
     }
-    return json({ error: error.message, ...(lockedReason ? { lockedReason } : {}) }, status);
+    return json({ error: mapSafeSaveError(error.message), ...(lockedReason ? { lockedReason } : {}) }, status);
   }
 
   if (data && typeof data === 'object' && (data as { state?: string; status?: string }).state === 'conflict') {

@@ -12,7 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { configuredAuthClient, getSupabaseClient, googleIntent } from '../auth/client';
+import { completeWebOAuthCallback, configuredAuthClient, getSupabaseClient, googleIntent } from '../auth/client';
 import { APP_VERSION } from '../config';
 import {
   useDeleteAccount,
@@ -488,7 +488,8 @@ export function DeleteAccountScreen({ maintenanceMessage = null }: { maintenance
   const session = useSession();
   const deleteAccount = useDeleteAccount();
   const authClient = useMemo(() => configuredAuthClient(), []);
-  const [provider, setProvider] = useState<'email' | 'google'>('email');
+  const emailAuthEnabled = import.meta.env.VITE_EMAIL_AUTH_ENABLED === 'true';
+  const [provider, setProvider] = useState<'email' | 'google'>(() => (emailAuthEnabled ? 'email' : 'google'));
   const [confirmChecked, setConfirmChecked] = useState(false);
   const [confirmPhrase, setConfirmPhrase] = useState('');
   const [password, setPassword] = useState('');
@@ -501,6 +502,35 @@ export function DeleteAccountScreen({ maintenanceMessage = null }: { maintenance
   const android = Capacitor.getPlatform() === 'android';
   const hasReauth = provider === 'email' ? password.length >= 8 : reauthToken.length > 0;
   const canSubmit = confirmChecked && confirmPhrase.trim() === 'DELETE' && hasReauth && !isOffline;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('code') && !params.has('error') && !params.has('error_description')) return;
+    let active = true;
+    setProvider('google');
+    setReauthStatus('working');
+    void (async () => {
+      const outcome = await completeWebOAuthCallback(window.location.search, window.location.hash);
+      if (!active) return;
+      if (outcome.status === 'error') {
+        setReauthStatus('idle');
+        setValidationError(outcome.message ?? 'Google verification failed.');
+        return;
+      }
+      const client = getSupabaseClient();
+      const refreshed = client ? await client.auth.getSession() : null;
+      const freshToken = refreshed?.data.session?.access_token ?? '';
+      if (freshToken) {
+        setReauthToken(freshToken);
+        setReauthStatus('ready');
+      } else {
+        setReauthStatus('idle');
+      }
+      window.history.replaceState(null, '', '/delete-account');
+    })();
+    return () => { active = false; };
+  }, []);
 
   const handleGoogleReauth = async () => {
     setValidationError(null);

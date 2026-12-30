@@ -55,13 +55,13 @@ async function updateCounts(client: SupabaseClient, runId: number): Promise<{ se
 Deno.serve(async (request) => {
   const cors = buildCorsHeaders(request, denoEnvObject(), ['x-cron-secret']);
   const json = (body: unknown, status = 200) => Response.json(body, { status, headers: cors.headers });
-  if (!cors.allowed) return json({ error: 'origin_not_allowed' }, 403);
+  if (!cors.allowed) return json({ error: 'Origin is not allowed.' }, 403);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors.headers });
 
   try {
     const configured = Deno.env.get('CRON_SHARED_SECRET');
-    if (!configured || request.headers.get('x-cron-secret') !== configured) return json({ error: 'forbidden' }, 403);
-    if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+    if (!configured || request.headers.get('x-cron-secret') !== configured) return json({ error: 'Forbidden.' }, 403);
+    if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
 
     let body: { slot?: string; runDate?: string } = {};
     try {
@@ -76,17 +76,17 @@ Deno.serve(async (request) => {
       minute: '2-digit',
       hour12: false,
     }).format(new Date());
-    if (!REMINDER_SLOTS.has(slot)) return json({ error: 'invalid_slot' }, 400);
+    if (!REMINDER_SLOTS.has(slot)) return json({ error: 'Invalid reminder slot.' }, 400);
 
     const url = Deno.env.get('SUPABASE_URL');
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? Deno.env.get('SUPABASE_SECRET_KEY');
-    if (!url || !serviceKey) return json({ error: 'push_not_configured' }, 503);
+    if (!url || !serviceKey) return json({ error: 'Push reminder service is not configured.' }, 503);
 
     const client = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
     if (await isRemindersPaused(client)) {
       return json({ data: { status: 'paused', reason: 'pause_reminders', slot } });
     }
-    if (!Deno.env.get('FIREBASE_SERVICE_ACCOUNT_JSON')) return json({ error: 'push_not_configured' }, 503);
+    if (!Deno.env.get('FIREBASE_SERVICE_ACCOUNT_JSON')) return json({ error: 'Push reminder service is not configured.' }, 503);
 
     const runDate = body.runDate ?? indiaDate();
     const opened = await openRun(client, runDate, slot);
@@ -184,6 +184,6 @@ Deno.serve(async (request) => {
     return json({ data: { status: 'completed', ...counts } });
   } catch (error) {
     await reportFunctionError('send-reminders', error);
-    return json({ error: error instanceof Error ? error.message : 'reminder_failed' }, 500);
+    return json({ error: 'Unable to process daily reminders right now.' }, 500);
   }
 });

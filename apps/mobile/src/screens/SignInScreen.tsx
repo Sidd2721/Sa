@@ -2,7 +2,8 @@ import { Capacitor } from '@capacitor/core';
 import { validateEmail, validatePassword } from '@sadhana/shared';
 import { Eye, EyeOff, KeyRound, LogIn, Mail, ShieldAlert, UserPlus } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { configuredAuthClient, googleIntent } from '../auth/client';
+import { configuredAuthClient, googleIntent, mapAuthError } from '../auth/client';
+import { resolveSignInScreenState, type SignInMode } from '../auth/signInMode';
 import { clientConfig } from '../config';
 import { StateMessage } from '../components/StateMessage';
 import { TurnstileWidget } from '../components/TurnstileWidget';
@@ -16,7 +17,7 @@ function isAndroidDevice(): boolean {
   return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 }
 
-export type SignInMode = 'sign-in' | 'reset' | 'invited';
+export type { SignInMode };
 
 export function SignInScreen({
   initialMode,
@@ -45,8 +46,12 @@ export function SignInScreen({
   const authClient = useMemo(() => configuredAuthClient(), []);
   const [saving, setSaving] = useState(false);
 
-  const signupDisabled =
-    pauseSignup || import.meta.env.VITE_SIGNUP_ENABLED === 'false';
+  const { emailAuthEnabled, signupDisabled, effectiveMode } = resolveSignInScreenState({
+    emailAuthFlag: import.meta.env.VITE_EMAIL_AUTH_ENABLED as string | undefined,
+    signupEnabledFlag: import.meta.env.VITE_SIGNUP_ENABLED as string | undefined,
+    pauseSignup,
+    requestedMode: mode,
+  });
 
   useEffect(() => {
     if (initialMode) {
@@ -57,7 +62,6 @@ export function SignInScreen({
   const android = isAndroidDevice();
   const nativeGoogleConfigured = Boolean(clientConfig.googleWebClientId);
   const isOffline = session.status === 'offline' || (typeof navigator !== 'undefined' && !navigator.onLine);
-  const effectiveMode: SignInMode = signupDisabled && mode === 'invited' ? 'sign-in' : mode;
 
   const signIn = async () => {
     setError(null);
@@ -99,7 +103,7 @@ export function SignInScreen({
         await authClient.signInWithPassword(email.trim(), password, captchaToken);
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to complete sign-in.');
+      setError(mapAuthError(cause));
     } finally {
       setSaving(false);
     }
@@ -115,8 +119,9 @@ export function SignInScreen({
     setSaving(true);
     try {
       await authClient.signInWithGoogle(googleIntent(android));
+      if (android) setSaving(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to continue with Google.');
+      setError(mapAuthError(cause));
       setSaving(false);
     }
   };
@@ -146,10 +151,10 @@ export function SignInScreen({
       )}
 
       {session.status === 'error' && session.error && (
-        <StatePanel kind="error" title="Session notice" message={session.error} onRetry={session.retry} />
+        <StatePanel kind="error" title="Session notice" message={mapAuthError(session.error)} onRetry={session.retry} />
       )}
 
-      {signupDisabled && (mode === 'invited' || initialMode === 'invited') && (
+      {emailAuthEnabled && signupDisabled && (mode === 'invited' || initialMode === 'invited') && (
         <StatePanel
           kind="warning"
           title="New sign-ups paused"
@@ -183,7 +188,7 @@ export function SignInScreen({
           <button
             data-testid="google-sign-in"
             type="button"
-            className="btn btn--secondary btn--full"
+            className="btn btn--gold btn--full"
             onClick={() => { void continueWithGoogle(); }}
             disabled={saving || isOffline || (android && !nativeGoogleConfigured)}
           >
@@ -198,7 +203,9 @@ export function SignInScreen({
                 <span className="badge badge--warning">Unavailable</span>
               </div>
               <p className="caption">
-                Google sign-in is not yet available in this Android build. Please sign in with your email and password below.
+                {emailAuthEnabled
+                  ? 'Google sign-in is not yet available in this Android build. Please sign in with your email and password below.'
+                  : 'Google sign-in is not yet configured in this Android build. Please ask your center administrator for an updated build.'}
               </p>
             </div>
           ) : android ? (
@@ -210,170 +217,175 @@ export function SignInScreen({
           )}
         </div>
 
-        <hr className="divider" />
+        {/* DEFERRED TO PRODUCTION: Email/password sign-in, sign-up, and reset remain hidden in UAT until verified SMTP domain is supplied. */}
+        {emailAuthEnabled && (
+          <>
+            <hr className="divider" />
 
-        <form
-          className="stack-md"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void signIn();
-          }}
-          noValidate
-        >
-          <label className="field">
-            <span className="field__label">Email</span>
-            <input
-              data-testid="email"
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              autoComplete="email"
-              inputMode="email"
-              placeholder="name@example.com"
-              required
-            />
-          </label>
-
-          {effectiveMode !== 'reset' && (
-            <label className="field">
-              <span className="field__label">Password</span>
-              <div className="password-row">
+            <form
+              className="stack-md"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void signIn();
+              }}
+              noValidate
+            >
+              <label className="field">
+                <span className="field__label">Email</span>
                 <input
-                  data-testid="password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  autoComplete={effectiveMode === 'invited' ? 'new-password' : 'current-password'}
-                  minLength={8}
+                  data-testid="email"
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  autoComplete="email"
+                  inputMode="email"
+                  placeholder="name@example.com"
                   required
                 />
-                <button
-                  type="button"
-                  className="btn btn--secondary password-toggle"
-                  data-testid="toggle-password-visibility"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  aria-pressed={showPassword}
-                  onClick={() => setShowPassword((prev) => !prev)}
-                >
-                  {showPassword ? <EyeOff size={18} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.75} aria-hidden="true" />}
-                  <span>{showPassword ? 'Hide' : 'Show'}</span>
-                </button>
-              </div>
-              {effectiveMode === 'invited' && <span className="caption">At least 8 characters.</span>}
-            </label>
-          )}
+              </label>
 
-          {effectiveMode === 'invited' && (
-            <label className="field">
-              <span className="field__label">Confirm password</span>
-              <div className="password-row">
-                <input
-                  data-testid="password-confirmation"
-                  type={showConfirmation ? 'text' : 'password'}
-                  value={confirmation}
-                  onChange={(event) => setConfirmation(event.target.value)}
-                  autoComplete="new-password"
-                  minLength={8}
-                  required
+              {effectiveMode !== 'reset' && (
+                <label className="field">
+                  <span className="field__label">Password</span>
+                  <div className="password-row">
+                    <input
+                      data-testid="password"
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      autoComplete={effectiveMode === 'invited' ? 'new-password' : 'current-password'}
+                      minLength={8}
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="btn btn--secondary password-toggle"
+                      data-testid="toggle-password-visibility"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showPassword}
+                      onClick={() => setShowPassword((prev) => !prev)}
+                    >
+                      {showPassword ? <EyeOff size={18} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.75} aria-hidden="true" />}
+                      <span>{showPassword ? 'Hide' : 'Show'}</span>
+                    </button>
+                  </div>
+                  {effectiveMode === 'invited' && <span className="caption">At least 8 characters.</span>}
+                </label>
+              )}
+
+              {effectiveMode === 'invited' && (
+                <label className="field">
+                  <span className="field__label">Confirm password</span>
+                  <div className="password-row">
+                    <input
+                      data-testid="password-confirmation"
+                      type={showConfirmation ? 'text' : 'password'}
+                      value={confirmation}
+                      onChange={(event) => setConfirmation(event.target.value)}
+                      autoComplete="new-password"
+                      minLength={8}
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="btn btn--secondary password-toggle"
+                      data-testid="toggle-confirm-password-visibility"
+                      aria-label={showConfirmation ? 'Hide confirm password' : 'Show confirm password'}
+                      aria-pressed={showConfirmation}
+                      onClick={() => setShowConfirmation((prev) => !prev)}
+                    >
+                      {showConfirmation ? <EyeOff size={18} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.75} aria-hidden="true" />}
+                      <span>{showConfirmation ? 'Hide' : 'Show'}</span>
+                    </button>
+                  </div>
+                </label>
+              )}
+
+              {siteKey && (
+                <TurnstileWidget
+                  siteKey={siteKey}
+                  action={effectiveMode === 'reset' ? 'password-reset' : 'sign-in'}
+                  onToken={(token) => {
+                    setCaptchaToken(token);
+                    setError(null);
+                  }}
+                  onError={() => {
+                    setCaptchaToken(undefined);
+                    setError('Security check failed. Retry.');
+                  }}
                 />
-                <button
-                  type="button"
-                  className="btn btn--secondary password-toggle"
-                  data-testid="toggle-confirm-password-visibility"
-                  aria-label={showConfirmation ? 'Hide confirm password' : 'Show confirm password'}
-                  aria-pressed={showConfirmation}
-                  onClick={() => setShowConfirmation((prev) => !prev)}
-                >
-                  {showConfirmation ? <EyeOff size={18} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.75} aria-hidden="true" />}
-                  <span>{showConfirmation ? 'Hide' : 'Show'}</span>
-                </button>
-              </div>
-            </label>
-          )}
+              )}
 
-          {siteKey && (
-            <TurnstileWidget
-              siteKey={siteKey}
-              action={effectiveMode === 'reset' ? 'password-reset' : 'sign-in'}
-              onToken={(token) => {
-                setCaptchaToken(token);
-                setError(null);
-              }}
-              onError={() => {
-                setCaptchaToken(undefined);
-                setError('Security check failed. Retry.');
-              }}
-            />
-          )}
-
-          <button
-            data-testid="email-submit"
-            type="submit"
-            className="btn btn--gold btn--full"
-            disabled={saving || isOffline}
-          >
-            <Mail size={20} strokeWidth={1.75} aria-hidden="true" />
-            <span>
-              {saving
-                ? 'Please wait…'
-                : effectiveMode === 'reset'
-                  ? 'Send reset email'
-                  : effectiveMode === 'invited'
-                    ? 'Create invited account'
-                    : 'Sign in with email'}
-            </span>
-          </button>
-        </form>
-
-        <div className="row-wrap">
-          <button
-            data-testid="reset-password"
-            type="button"
-            className="btn btn--ghost"
-            onClick={() => {
-              setError(null);
-              setNotice(null);
-              setMode(effectiveMode === 'reset' ? 'sign-in' : 'reset');
-            }}
-          >
-            <KeyRound size={18} strokeWidth={1.75} aria-hidden="true" />
-            <span>{effectiveMode === 'reset' ? 'Back to sign in' : 'Forgot password?'}</span>
-          </button>
-
-          {!signupDisabled && (
-            hasInviteParam ? (
               <button
-                data-testid="invited-account"
+                data-testid="email-submit"
+                type="submit"
+                className="btn btn--gold btn--full"
+                disabled={saving || isOffline}
+              >
+                <Mail size={20} strokeWidth={1.75} aria-hidden="true" />
+                <span>
+                  {saving
+                    ? 'Please wait…'
+                    : effectiveMode === 'reset'
+                      ? 'Send reset email'
+                      : effectiveMode === 'invited'
+                        ? 'Create invited account'
+                        : 'Sign in with email'}
+                </span>
+              </button>
+            </form>
+
+            <div className="row-wrap">
+              <button
+                data-testid="reset-password"
                 type="button"
                 className="btn btn--ghost"
                 onClick={() => {
                   setError(null);
                   setNotice(null);
-                  setMode(effectiveMode === 'invited' ? 'sign-in' : 'invited');
+                  setMode(effectiveMode === 'reset' ? 'sign-in' : 'reset');
                 }}
               >
-                <UserPlus size={18} strokeWidth={1.75} aria-hidden="true" />
-                <span>{effectiveMode === 'invited' ? 'Back to sign in' : 'Accept invitation'}</span>
+                <KeyRound size={18} strokeWidth={1.75} aria-hidden="true" />
+                <span>{effectiveMode === 'reset' ? 'Back to sign in' : 'Forgot password?'}</span>
               </button>
-            ) : (
-              effectiveMode !== 'invited' && (
-                <button
-                  data-testid="invited-account"
-                  type="button"
-                  className="btn btn--ghost"
-                  onClick={() => {
-                    setError(null);
-                    setNotice(null);
-                    setMode('invited');
-                  }}
-                >
-                  <UserPlus size={18} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Have an invite?</span>
-                </button>
-              )
-            )
-          )}
-        </div>
+
+              {!signupDisabled && (
+                hasInviteParam ? (
+                  <button
+                    data-testid="invited-account"
+                    type="button"
+                    className="btn btn--ghost"
+                    onClick={() => {
+                      setError(null);
+                      setNotice(null);
+                      setMode(effectiveMode === 'invited' ? 'sign-in' : 'invited');
+                    }}
+                  >
+                    <UserPlus size={18} strokeWidth={1.75} aria-hidden="true" />
+                    <span>{effectiveMode === 'invited' ? 'Back to sign in' : 'Accept invitation'}</span>
+                  </button>
+                ) : (
+                  effectiveMode !== 'invited' && (
+                    <button
+                      data-testid="invited-account"
+                      type="button"
+                      className="btn btn--ghost"
+                      onClick={() => {
+                        setError(null);
+                        setNotice(null);
+                        setMode('invited');
+                      }}
+                    >
+                      <UserPlus size={18} strokeWidth={1.75} aria-hidden="true" />
+                      <span>Have an invite?</span>
+                    </button>
+                  )
+                )
+              )}
+            </div>
+          </>
+        )}
       </section>
 
       <section className="card card--compact card--subtle">
