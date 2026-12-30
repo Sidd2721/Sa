@@ -1289,11 +1289,12 @@ All commands ran in `C:\dev\Sadhana`:
 
 ## UNCOMMITTED AUTH CHANGE FROM ANOTHER AGENT — 2026-12-30 19:33 IST
 
-- The worktree currently contains uncommitted edits in seven app/test files:
+- The worktree currently contains uncommitted edits in nine app/config/test files:
   `apps/admin/src/screens/AdminSignIn.tsx`, `apps/admin/src/ui/adminData.test.ts`,
-  `apps/mobile/src/App.tsx`, `apps/mobile/src/auth/client.test.ts`,
+  `apps/mobile/android/app/build.gradle`, `apps/mobile/src/App.tsx`,
+  `apps/mobile/src/auth/client.test.ts`,
   `apps/mobile/src/auth/signInMode.ts`, `apps/mobile/src/screens/SignInScreen.tsx`,
-  and `apps/mobile/src/ui/mobileUi.test.ts`.
+  `apps/mobile/src/ui/mobileUi.test.ts`, and `apps/mobile/src/config.ts`.
 - These edits enable Google sign-in by default and expose the mobile
   `/auth/callback` route. That conflicts with the approved v1 scope above, which
   keeps Google sign-in and FCM registration hidden/disabled until their release
@@ -1301,6 +1302,6 @@ All commands ran in `C:\dev\Sadhana`:
 - The modified mobile suite (`33/33`) and admin suite (`25/25`) pass, but passing
   tests do not resolve the scope conflict because the tests were changed to expect
   Google enabled by default.
-- These seven edits were not created, staged, committed, reverted, or deployed by
+- These nine edits were not created, staged, committed, reverted, or deployed by
   this session. Resolve the v1-versus-Google decision with the owner/other agent
   before committing or redeploying.
