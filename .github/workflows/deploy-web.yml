@@ -1,11 +1,10 @@
-name: Verify and deploy web apps (Cloudflare deferred)
+name: Verify and deploy web apps (Cloudflare Workers)
 
-# DEFERRED TO PRODUCTION: Vercel is the only web host for UAT.
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: Test only (UAT uses Vercel)
+        description: Test environment
         required: true
         default: test
         type: choice
@@ -54,9 +53,8 @@ jobs:
           npm run verify
           npm run test:e2e
 
-  # DEFERRED TO PRODUCTION: Vercel is the only web host for UAT.
   deploy:
-    if: false
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'test'
     needs: verify
     runs-on: ubuntu-latest
     env:
@@ -76,13 +74,57 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Validate deployment credentials without printing them
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] || { echo "::error::Missing GitHub secret: CLOUDFLARE_API_TOKEN"; exit 1; }
+          [[ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]] || { echo "::error::Missing GitHub secret: CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+          [[ -n "${VITE_SUPABASE_URL:-}" ]] || { echo "::error::Missing GitHub secret: VITE_SUPABASE_URL or SUPABASE_TEST_URL"; exit 1; }
+          [[ -n "${VITE_SUPABASE_PUBLISHABLE_KEY:-}" ]] || { echo "::error::Missing GitHub secret: VITE_SUPABASE_PUBLISHABLE_KEY or SUPABASE_TEST_PUBLISHABLE_KEY"; exit 1; }
+          TEST_HOST="bejrmaqxujrtezgezqiw.supabase.co"
+          ACTUAL_HOST="$(node -e "console.log(new URL(process.env.VITE_SUPABASE_URL).hostname)")"
+          if [[ "$ACTUAL_HOST" != "$TEST_HOST" ]]; then
+            echo "::error::TEST deploy must point to $TEST_HOST (got $ACTUAL_HOST)"
+            exit 1
+          fi
       - name: Build web apps
         run: npm run build
       - name: Install pinned Wrangler major
         run: npm install --global wrangler@4
-      - name: Deploy devotee web app
+      - name: Deploy devotee web app and smoke check
         working-directory: apps/mobile
-        run: wrangler deploy --config ../../workers/wrangler.mobile.toml
-      - name: Deploy dashboard web app
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$IS_PREVIEW" == "true" ]]; then
+            WORKER_NAME="sadhana-mobile-preview-${GITHUB_RUN_ID}"
+            OUTPUT="$(wrangler deploy --config ../../workers/wrangler.mobile.toml --name "$WORKER_NAME" 2>&1 | tee /dev/stderr)"
+          else
+            OUTPUT="$(wrangler deploy --config ../../workers/wrangler.mobile.toml 2>&1 | tee /dev/stderr)"
+          fi
+          WORKER_URL="$(printf '%s\n' "$OUTPUT" | grep -Eo 'https://[^[:space:]]+\.workers\.dev' | tail -n1 || true)"
+          [[ -n "$WORKER_URL" ]] || { echo "::error::Cloudflare did not return a reachable mobile workers.dev URL"; exit 1; }
+          for path in "/" "/privacy" "/sw.js"; do
+            CODE="$(curl -s -o /dev/null -w "%{http_code}" "${WORKER_URL}${path}")"
+            [[ "$CODE" == "200" ]] || { echo "::error::Mobile worker ${WORKER_URL}${path} returned HTTP $CODE"; exit 1; }
+          done
+          echo "Mobile Cloudflare Worker: $WORKER_URL" >> "$GITHUB_STEP_SUMMARY"
+      - name: Deploy dashboard web app and smoke check
         working-directory: apps/admin
-        run: wrangler deploy --config ../../workers/wrangler.admin.toml
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$IS_PREVIEW" == "true" ]]; then
+            WORKER_NAME="sadhana-admin-preview-${GITHUB_RUN_ID}"
+            OUTPUT="$(wrangler deploy --config ../../workers/wrangler.admin.toml --name "$WORKER_NAME" 2>&1 | tee /dev/stderr)"
+          else
+            OUTPUT="$(wrangler deploy --config ../../workers/wrangler.admin.toml 2>&1 | tee /dev/stderr)"
+          fi
+          WORKER_URL="$(printf '%s\n' "$OUTPUT" | grep -Eo 'https://[^[:space:]]+\.workers\.dev' | tail -n1 || true)"
+          [[ -n "$WORKER_URL" ]] || { echo "::error::Cloudflare did not return a reachable admin workers.dev URL"; exit 1; }
+          for path in "/" "/overview"; do
+            CODE="$(curl -s -o /dev/null -w "%{http_code}" "${WORKER_URL}${path}")"
+            [[ "$CODE" == "200" ]] || { echo "::error::Admin worker ${WORKER_URL}${path} returned HTTP $CODE"; exit 1; }
+          done
+          echo "Admin Cloudflare Worker: $WORKER_URL" >> "$GITHUB_STEP_SUMMARY"
