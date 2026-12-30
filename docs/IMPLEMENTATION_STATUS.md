@@ -52,15 +52,17 @@ Environment: Test-only; Live and R2 untouched
   stop or modify the unrelated Supabase stacks already running on the default ports.
 - Final local catalog — 14 migrations applied, 26 public tables, 0 public tables
   without RLS, and 9 TEST_ONLY profile fixtures.
-- Hosted Test deployment — NOT RUN; Test DNS/schema access remains blocked.
+- Hosted Test deployment — NOT RUN; Auth is reachable, but hosted schema/functions return
+  404 and protected deployment credentials are absent.
 
 ### Still blocked
 
 - Official scoring chart, golden cards and syllabus inputs.
 - Supabase Test migration deployment and live RLS/permission tests.
-- Native Android Google OAuth client/adapter.
+- Native Android Google OAuth client registration and provider callback verification.
 - SMTP, Firebase/FCM, hosted cron/Vault, Cloudflare deployment and R2.
-- Real device/emulator UI verification.
+- Real Google account/device/iPhone UI verification. Emulator install and cold launch now
+  pass, but provider identity exchange remains NOT RUN.
 - Full admin live data hooks and all 30 final acceptance rows.
 
 ### Local Docker evidence
@@ -73,6 +75,22 @@ Environment: Test-only; Live and R2 untouched
 - `npm run test:e2e` — PASS, 2/2.
 - `npm run secret-scan` — PASS after excluding only Supabase CLI’s generated
   `supabase/.temp` runtime credentials; source and built assets remain scanned.
+
+### Google and hosted Test execution
+
+- Android Google sign-in is no longer a source placeholder: it uses
+  `@capgo/capacitor-social-login` Credential Manager, passes a per-attempt nonce to
+  Supabase `signInWithIdToken`, and stores the Supabase Auth session through the Android
+  Keystore-backed `SadhanaSecureStoragePlugin`.
+- Regression coverage: `apps/mobile/src/auth/client.test.ts`, 10/10 mobile tests pass.
+- Hosted Test Auth is reachable and reports Google enabled, but hosted REST `centers`,
+  migration metadata, and `save-entry` all return 404. This is a deployment blocker,
+  not a client-code success claim.
+- Final APK currently at
+  `C:\Users\avadu\OneDrive\Desktop\Sadhana\apps\mobile\android\app\build\outputs\apk\debug\app-debug.apk`,
+  SHA-256 `18314E5AF07FED2163971231C52895DA1B52B9BB944F2A4AF910D44EB986B723`.
+- Emulator install/cold launch passed; real Google account, Chrome redirect callback,
+  and iPhone PWA checks remain NOT RUN.
 
 ## Final audit / fix / retest — 2026-12-30 02:23 IST
 
@@ -94,7 +112,7 @@ Environment: Test-only; Live and R2 untouched
 ### Remaining blockers
 
 Official score chart, golden cards, syllabus, hosted Test deployment/reset, native Google
-OAuth, Firebase service-account configuration, physical FCM delivery, SMTP, release signing,
+OAuth client registration/provider callback verification, Firebase service-account configuration, physical FCM delivery, SMTP, release signing,
 and the full 30-row release acceptance remain owner or environment gated. Scoring remains
 BLOCKED/TEST_ONLY. Notifications remain NOT COMPLETE until physical-device receipt is
 confirmed.

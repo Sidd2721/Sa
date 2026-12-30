@@ -642,6 +642,103 @@ left running and unchanged.
 - Final local catalog: 14 migrations applied, 26 public tables, 0 public tables without
   RLS, and 9 TEST_ONLY profile fixtures.
 
+## GOOGLE / HOSTED TEST EXECUTION — 2026-12-30
+
+### DONE
+
+- Reproduced the original Android failure: `apps/mobile/src/auth/client.ts` threw
+  `NATIVE_GOOGLE_NOT_CONFIGURED` and no native Google adapter was installed.
+- Implemented Android native Google flow through the existing
+  `@capgo/capacitor-social-login` Credential Manager plugin. The app initializes the
+  plugin with the Test Web OAuth client ID, opens the native picker, receives an ID
+  token, and sends that token to Supabase with the same raw nonce. Nonce verification
+  is not disabled.
+- Added `VITE_GOOGLE_WEB_CLIENT_ID` as a client-safe Test build variable and restricted
+  the Capacitor SocialLogin provider bundle to Google.
+- Added Android Keystore-backed encrypted storage for Supabase Auth persistence through
+  `SadhanaSecureStoragePlugin`. Android `allowBackup=false` remains enabled.
+- Added regression tests for raw nonce forwarding, Supabase ID-token exchange, and the
+  fail-closed missing-client-ID path.
+
+### FAILURES REPRODUCED AND FIXED
+
+1. **Before:** Android build failed with `GoogleIdTokenParsingException is never thrown`
+   from the first bridge implementation. **Fix:** consolidated on the existing plugin;
+   the duplicate bridge and unnecessary Credential Manager dependencies were removed.
+   **After:** `npm run android:apk` PASS.
+2. **Before:** the new auth regression test crashed because `import.meta.env` was
+   undefined under Node. **Fix:** `apps/mobile/src/config.ts` now safely treats a
+   missing Vite environment as empty configuration. **After:** mobile tests PASS 10/10.
+3. **Before:** hosted Test verification reproduced `centers` HTTP 404 and
+   `functions/v1/save-entry` HTTP 404. **Root cause:** migrations and Edge Functions
+   have not been deployed to the hosted Test project. **Status:** BLOCKED; deployment
+   requires the authorized CI secrets and must not be replaced by a hosted reset.
+
+### GOOGLE / ANDROID EVIDENCE
+
+- Package: `org.sadhana.app`.
+- Actual debug APK certificate: SHA-1
+  `573a3a3fa9e114490e90ba28ab6f70b6b0d695a2`; SHA-256
+  `ae5ad0e21d379a7226d92374bfb05fa94b526521075966124f1c8c459c8c3fb9`.
+- APK: `C:\Users\avadu\OneDrive\Desktop\Sadhana\apps\mobile\android\app\build\outputs\apk\debug\app-debug.apk`.
+- APK SHA-256: `18314E5AF07FED2163971231C52895DA1B52B9BB944F2A4AF910D44EB986B723`.
+- Android target SDK: 36.
+- Emulator install and cold launch: PASS on `Sadhana_Test_Device`; no fatal crash
+  recorded. This proves packaging/startup, not Google account authentication.
+- Native Google account picker: NOT RUN. No `VITE_GOOGLE_WEB_CLIENT_ID` is present in
+  the Test app configuration, and the Android OAuth client/fingerprint registration
+  cannot be verified from the repository.
+- Browser Google redirect: NOT RUN with a real account. The source path uses
+  Supabase `signInWithOAuth` and carries a per-attempt nonce; the regression suite
+  covers the native nonce exchange, not an external provider callback.
+- Installed iPhone PWA: NOT RUN; no iPhone/browser session was used.
+
+### HOSTED TEST EVIDENCE
+
+- Mobile and admin `.env.local` both resolve to project reference
+  `bejrmaqxujrtezgezqiw`; `SameUrl=True` and `BothExpected=True` were verified without
+  printing keys.
+- Hosted Test Auth health: PASS, HTTP 200.
+- Hosted Test Google provider flag: enabled (`true`).
+- Hosted Test REST `centers`: FAIL/BLOCKED, HTTP 404.
+- Hosted Test `save-entry` function: FAIL/BLOCKED, HTTP 404.
+- Hosted Test migration table endpoint: FAIL/BLOCKED, HTTP 404.
+- Supabase provider redirect allow-list and Google client IDs are not exposed by the
+  public settings response; they require Dashboard/Management access.
+- No synthetic card, dashboard unlock, announcement delivery, acknowledgement, or
+  cross-center hosted permission test was run because the hosted schema/functions are
+  absent.
+- CI deployment link: NOT RUN. No authorized Test deployment secrets are available in
+  this session.
+
+### FULL RETEST
+
+- `npm run verify` — PASS: 30 application/shared tests, 19 database contracts, 26-table
+  RLS/grant check and both web builds.
+- `npm run test:e2e` — PASS, 2/2.
+- `npm run secret-scan` — PASS.
+- `npm run android:apk` — PASS.
+- `npm --workspace apps/mobile test` — PASS, 10/10.
+- `npm --workspace apps/mobile run typecheck` — PASS.
+
+### PRODUCTION VERDICT: NO-GO
+
+The code path and local APK are ready for owner-configured Test authentication, but
+production is not releasable. The remaining owner actions are:
+
+1. Set `VITE_GOOGLE_WEB_CLIENT_ID` to the Test Web OAuth client ID, register package
+   `org.sadhana.app` and the Test/release signing fingerprints in the same Google Cloud
+   project, and confirm Supabase Google provider redirect allow-list entries.
+2. Configure Test deployment secrets in the protected CI environment
+   (`SUPABASE_ACCESS_TOKEN`, `SUPABASE_TEST_DB_PASSWORD`, `CRON_SHARED_SECRET`) and run
+   the Test-only deployment workflow. Do not paste secrets in chat.
+3. Run real Google cancellation/retry/logout/account-switch and same-profile/history
+   checks on Android, web Chrome and iPhone Safari; then run the hosted card, admin,
+   notification and offline/shared-phone matrix.
+4. Supply official score chart, golden cards and Camp/Vani syllabus before unblocking
+   scoring; provide Firebase/FCM, SMTP, release keystore, legal and Play Console inputs
+   before production approval.
+
 ## FINAL AUDIT / FIX / RETEST UPDATE — 2026-12-30 02:23 IST
 
 The writable audit-and-fix stage was completed against the existing local Sadhana Docker
