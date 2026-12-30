@@ -1310,3 +1310,30 @@ All commands ran in `C:\dev\Sadhana`:
   suites (`5 + 25 + 33 + 18`), database static check (`28` public tables), DB
   contracts (`33/33`) and both builds. This is evidence of build integrity, not
   evidence that the v1 auth-scope decision is correct.
+
+
+---
+
+## CURRENT AUTHORITATIVE STATE AFTER `6f14ca6` — 2026-12-30 19:44 IST
+
+- The branch is clean and matches `origin/release/final` at commit `6f14ca6`:
+  `feat(auth,apk): enable Google OAuth on mobile/admin web & release APK v1.0.2
+  (code 3)`. This is now the current repository state; earlier handoff paragraphs
+  describing Google as hidden are historical and must not be used as current UAT
+  evidence.
+- The signed artifact is now `release-pack/sadhana-v1.0.2-code3.apk`, SHA-256
+  `3D3F90428020BADBE7AFC45AB20505DBEBB7FA846C9418D061C07498EAA4038B`.
+  Direct verification passed: APK Signature Scheme v2, one signer, package
+  `org.sadhana.app`, `versionCode=3`, `versionName=1.0.2`, `minSdk=26`, and
+  `targetSdkVersion=36`.
+- Current public Vercel bundle scan (recursive JS assets) found Google UI and the
+  mobile OAuth callback in both `https://sadhana-mobile.vercel.app` and
+  `https://sadhana-admin-delta.vercel.app`; both roots returned HTTP `200`. This
+  proves the Google-enabled code is deployed, not that a real Google account round
+  trip has succeeded.
+- Test `save-entry` remained healthy after the deployment: allowed preflight
+  returned `204` and unauthenticated POST returned `401`.
+- Remaining proof gaps are unchanged: TOTP enrollment for the prepared admin,
+  second-admin creation, real devotee/admin card loop, Android/iPhone physical
+  acceptance, and scheduled push/reminders. Production remains NO-GO pending
+  official score inputs and explicit Live approval.
