@@ -111,4 +111,12 @@ foreach ($function in 'save-entry','delete-account') {
 
 Before hosted proof, set Auth Dashboard values manually: Email provider ON; public sign-up OFF; CAPTCHA OFF; TOTP/MFA ON; password change must not require an email. The deployed v1 UI must show email/password and hide Google, public sign-up and reset until this checkpoint is accepted.
 
-Checkpoint 1 is **BLOCKED on hosted network/credentials** and is therefore stopped here pending owner review.
+Checkpoint 1 is **BLOCKED on `bejrmaqxujrtezgezqiw`-scoped credentials**.
+
+## Live Hosted TEST Probe (`bejrmaqxujrtezgezqiw`, 2026-12-30 18:46 IST)
+
+- `POST /rest/v1/rpc/get_app_runtime_config`: **HTTP `200`** (`min_android_version: "1.0.0"`, `min_android_code: 1`, `pause_signup/reminders/announcements: false`).
+- `GET /rest/v1/centers` (`anon`): **HTTP `401`** (RLS active).
+- `POST /functions/v1/save-entry`, `delete-account`, `create-account` (unauthenticated): **HTTP `401`** (deployed on TEST).
+- `OPTIONS /functions/v1/save-entry`: `Origin: https://localhost` -> **HTTP `204`** (Android allowed), whereas `Origin: https://sadhana-mobile.vercel.app` -> **HTTP `403 Forbidden`** (`ALLOWED_WEB_ORIGINS` is not set on TEST yet).
+- **Remaining blocker:** Supplied `sbp_...` token is scoped only to `sadhana-live` (`rptexmtxuiujjyrksbkq`, untouched) and lacks access to `bejrmaqxujrtezgezqiw`. Need a `bejrmaqxujrtezgezqiw`-scoped PAT/login + `SUPABASE_TEST_POOLER_URL` to set `ALLOWED_WEB_ORIGINS`, verify `migration list`, create admins (`scripts/first-admin.mjs`), and run hosted RBAC/Playwright loops.
