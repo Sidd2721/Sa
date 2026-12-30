@@ -57,6 +57,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.target == 'test'
     needs: verify
     runs-on: ubuntu-latest
+    environment: ${{ inputs.target }}
     env:
       TARGET_ENV: ${{ inputs.target }}
       IS_PREVIEW: ${{ inputs.preview == true && 'true' || 'false' }}
