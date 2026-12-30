@@ -12,7 +12,7 @@
 
 ## 2. Sign In & First-Time Onboarding
 
-Accounts in Version 1 are created by your center in-charge or admin (no public sign-up or Google login in v1). Each start checks these steps in order:
+Accounts in Version 1 are created by your center in-charge or admin; public self-sign-up remains disabled. You may use the deployed Google sign-in flow when your invited email is eligible, or use the one-time temporary password supplied by staff. Each start checks these steps in order:
 
 1. **Sign in (`/sign-in`):** Enter the **Email** and one-time **Temporary Password** shared by your center in-charge/admin.
 2. **Set your own password (`Change password`):** On your first login (or after a temporary password reset), you must set a new private password (`>= 8` characters) before accessing the app.

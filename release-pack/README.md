@@ -9,8 +9,8 @@
 
 | Artifact | Value | Status |
 |---|---|---|
-| Devotee Web App (Vercel) | `https://sadhana-mobile.vercel.app` | Deployed v1 (`dpl_GsxrQqNTrG1vwaKn8AxuzQ34AuLF`); HTTP `200` + Email+Password visible (Google/sign-up/reset/Turnstile hidden); CSP/HSTS/`DENY`/`no-cache` verified |
-| Admin Dashboard (Vercel) | `https://sadhana-admin-delta.vercel.app` | Deployed v1 (`dpl_FiFgR8M3SFyzCRCQUj5UoSGMDWoQ`); HTTP `200` + Password+TOTP visible (Google hidden); `X-Robots-Tag: noindex, nofollow`/CSP/`DENY` verified |
+| Devotee Web App (Vercel) | `https://sadhana-mobile.vercel.app` | Current public bundle returns HTTP `200` and contains Google OAuth callback/UI plus Email+Password; CSP/HSTS/`DENY`/`no-cache` verified |
+| Admin Dashboard (Vercel) | `https://sadhana-admin-delta.vercel.app` | Current public bundle returns HTTP `200` and contains Google OAuth plus Password+TOTP; `X-Robots-Tag: noindex, nofollow`/CSP/`DENY` verified |
 | Android Package ID | `org.sadhana.app` | Verified free on Google Play (HTTP 404); permanent once published |
 | Version | `versionName "1.0.2"`, `versionCode 3` | Set in `apps/mobile/src/config.ts` and `apps/mobile/android/app/build.gradle` |
 | Android SDK Targets | `minSdk 26`, `targetSdk 36` | Configured in `apps/mobile/android/variables.gradle` |
@@ -40,7 +40,7 @@
 
 Every local build, lint, typecheck, unit, static DB, DB-contract, security-attack, e2e header/gate, git-history secret scan, and **hosted TEST (`bejrmaqxujrtezgezqiw`) backend/permission verification (18/18)** passes, but Client UAT sign-off still requires:
 1. **Admin TOTP Enrollment:** Sign in to `https://sadhana-admin-delta.vercel.app` as `avadutsakpal27@gmail.com` (`0bf5efbe-41a9-472e-800d-094e48ad87de`, admin record ready) and complete TOTP authenticator enrollment in the UI (and add a client admin via `scripts/first-admin.mjs` if needed).
-2. **Phase 9 & TOP-UP J (Physical Devices):** Execute the physical phone acceptance tests (`release-pack/PHONE_UAT_CHECKLIST.md` / [`CLIENT_SIGNOFF_SHEET.md`](CLIENT_SIGNOFF_SHEET.md)) on `release-pack/sadhana-v1.0.1-code2.apk` and iPhone Safari PWA.
+2. **Phase 9 & TOP-UP J (Physical Devices):** Execute the physical phone acceptance tests (`release-pack/PHONE_UAT_CHECKLIST.md` / [`CLIENT_SIGNOFF_SHEET.md`](CLIENT_SIGNOFF_SHEET.md)) on `release-pack/sadhana-v1.0.2-code3.apk` and iPhone Safari PWA.
 
 ### PRODUCTION: **NOT READY**
 

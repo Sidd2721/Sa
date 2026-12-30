@@ -54,7 +54,7 @@ Sadhana/
 - **Admin Dashboard:** Password + TOTP (`aal2`) sign-in (no public admin sign-up), create devotee account (pre-confirmed with one-time random temporary password), reset temporary password, suspend/reactivate, who filled today, searchable devotee directory & card history, inactive list, center averages, create & rename centers/batches, and text/`https://` announcement publishing.
 
 ### Deferred to Production (`DEFERRED TO PRODUCTION`)
-- Google Sign-In, public sign-up, email verification/reset (Resend SMTP), Turnstile CAPTCHA, FCM server push & cron dispatch, Syllabus, photo/document upload (R2), scoring-rule editor, scheduled posts, acknowledgements, Audit Log screen, CSV bulk invite UI, Play `.aab`, R8/ProGuard shrinking, Cloudflare Workers deploy, k6 load testing, and live backup/restore drills.
+- Public sign-up, email verification/reset (Resend SMTP), Turnstile CAPTCHA, FCM server push & cron dispatch, Syllabus, photo/document upload (R2), scoring-rule editor, scheduled posts, acknowledgements, Audit Log screen, CSV bulk invite UI, Play `.aab`, R8/ProGuard shrinking, k6 load testing, and live backup/restore drills. Cloudflare Workers deployment remains guarded and requires explicit Test workflow execution.
 
 ---
 

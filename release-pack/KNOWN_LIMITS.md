@@ -2,8 +2,8 @@
 
 Written in plain language for the client team and testers:
 
-1. **Email + Temporary Password Login Only (No Google Sign-In / Self Sign-Up in v1):**
-   Staff create devotee accounts from the Admin Dashboard and receive a **one-time temporary password**. Devotees sign in with email + temporary password and are required to change their password immediately on first login. Google Sign-In, public sign-up, and email self-reset (`token_hash` / Resend SMTP) are **deferred to a later release**.
+1. **Google OAuth or Email + Temporary Password Login (No public self-sign-up in v1):**
+   Staff create devotee accounts from the Admin Dashboard and receive a **one-time temporary password**. Devotees may sign in with the deployed Google OAuth flow or with email + temporary password; temporary-password users must change their password immediately on first login. Public sign-up and email self-reset (`token_hash` / Resend SMTP) remain **deferred**. Real Google round-trip and native Android Google checks are still owner verification tasks.
 2. **Provisional Scores Only:**
    All screens show **"Provisional scores: official chart pending"** until the official center/batch score chart and 5–10 golden cards per batch are supplied in `docs/inputs/`. Production builds refuse to compile while `TEST_ONLY` scoring rules remain active.
 3. **Local Android Reminders Only (No FCM Server Push / No Web Push in v1):**

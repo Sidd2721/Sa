@@ -5,7 +5,7 @@
 
 ## 1. Staff Sign-In & TOTP (`aal2`)
 
-1. Open `https://sadhana-admin-delta.vercel.app` and sign in with your staff **Email** and **Password**. *(Version 1 uses Email + Password + TOTP only.)*
+1. Open `https://sadhana-admin-delta.vercel.app` and sign in with Google or your staff **Email** and **Password**. Staff access still requires **TOTP (`aal2`)** after sign-in.
 2. **TOTP (`aal2`) Required:**
    - **First-time enrollment:** Scan the on-screen QR code (or copy the manual secret) into your authenticator app and enter the 6-digit code.
    - **Returning sign-in:** Enter your 6-digit authenticator code. Sessions lock automatically after 30 minutes of inactivity.
