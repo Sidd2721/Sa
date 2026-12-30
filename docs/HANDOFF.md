@@ -33,6 +33,10 @@
   `sb_secret_*` values through the `apikey` header only; they no longer send a
   publishable/secret key as a fake Bearer token. Added a contract test for this
   boundary and for repeatable score-rule seeding.
+- `node scripts/verify-test-project.mjs` now uses an optional server-only Test
+  secret for the protected schema probe and passed with `Auth 200, REST 200`;
+  without that key it reports `BLOCKED` instead of falsely reporting a REST
+  deployment failure.
 
 ### COMMANDS RUN
 
@@ -47,6 +51,8 @@
   contracts `38/38`, and both Vite builds.
 - Hosted `save-entry` unauthenticated POST — PASS, HTTP 401.
 - `node scripts/qa-hosted-permissions.mjs` — PASS, 18/18.
+- `node scripts/verify-test-project.mjs` with Test server key — PASS (`Auth 200`,
+  `REST 200`).
 - Hosted temporary-account loop — PASS, all seven loop assertions and cleanup.
 - `npm run test:e2e` — PASS, 6/6; `node --test tests/security/*.test.mjs` — PASS,
   11/11; `npm run secret-scan` — PASS; `npm audit --audit-level=high` — PASS,
