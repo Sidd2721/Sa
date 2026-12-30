@@ -33,6 +33,8 @@ test('Cloudflare Worker configs identify mobile and admin applications', async (
   const admin = await text('workers/wrangler.admin.toml');
   assert.match(mobile, /workers_dev = true/);
   assert.match(mobile, /APP_KIND = "mobile"/);
+  assert.match(mobile, /run_worker_first = true/);
   assert.match(admin, /workers_dev = true/);
   assert.match(admin, /APP_KIND = "admin"/);
+  assert.match(admin, /run_worker_first = true/);
 });
