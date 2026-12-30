@@ -856,3 +856,53 @@ Headless Chromium Playwright verification (against built/dev Vite servers after 
 1. Consolidate `apps/admin/src/ui/adminData.ts` helpers into `apps/admin/src/data/hooks.ts` / `dashboardHooks.ts`, and refine `useSaveDailyCard` 409 detection + `enrollStaffTotp()`.
 2. Optionally add Rollup `manualChunks` splitting in `apps/*/vite.config.ts` to clear the non-failing Vite `>500 kB` raw chunk warning.
 3. Re-run `docs/MANUAL_TESTS_B2.md` and `docs/MANUAL_TESTS_FCM.md` on physical Android and iOS Safari devices once hosted Test credentials and Firebase/Google configs are supplied.
+
+---
+
+## MAIN BRANCH MERGE / RELEASE VERIFICATION — 2026-12-30 12:57 IST
+
+### DONE
+
+- Reconciled all fetched Dependabot branches and the latest `release/final` tip into local `main`; preserved the validated Cloudflare deployment workflow and resolved the release branch's incompatible Android/plugin and generated-file conflicts.
+- Retained release hardening, admin live-data work, PKCE/native Google flow, Android Keystore storage, offline queue drain, push worker changes, Vercel verification artifacts, and migration `202612300005_release_hardening.sql`.
+- Fixed the Vite 8 regression exposed by the merge: admin `manualChunks` now uses the typed function form. This was reproduced by `npm run verify`, fixed, and re-run successfully.
+- Pushed holder-authored commits to `Sidd2721/Sa` `main`. Final head: `837ce1600f9c2a4b679083f6a4f17fca107f88c7` (`fix: use Vite 8 compatible admin chunking`). GitHub API resolves the author and committer to `Sidd2721`.
+- Built the Test debug APK: `C:\Users\avadu\OneDrive\Desktop\Sadhana\apps\mobile\android\app\build\outputs\apk\debug\app-debug.apk`.
+- APK SHA-256: `18F1C0F1EC1A3CAF529BC4377F4B06AFE7FDF854553021DA90D2ED182D17E20B`.
+
+### COMMANDS RUN
+
+- `npm run verify` — PASS: lint, typecheck, 5 root tests, 9 admin tests, 19 mobile tests, 15 shared tests, 28-table RLS/grant static check, 24 database contract/security tests, and admin/mobile production builds.
+- `npm run test:e2e` — PASS, 3 tests.
+- `node --test tests/security/attack-suite.test.mjs` — PASS, 5 tests.
+- `npm run secret-scan` — PASS.
+- `npm run android:doctor` — PASS: Android SDK, Java, ADB, package `org.sadhana.app`, target SDK 36.
+- `npm run android:build:test` — PASS.
+- `npm run android:apk` — PASS after Gradle cache access was allowed; `:app:assembleDebug` succeeded.
+- `git ls-remote origin refs/heads/main` — PASS: remote SHA equals local `837ce1600f9c2a4b679083f6a4f17fca107f88c7`.
+- GitHub API verification — PASS: `main` SHA, holder identity, untruncated tree, and required project/audit paths confirmed. Recent history shows holder-authored merge commits plus correctly attributed `dependabot[bot]` source commits.
+
+### NOT DONE
+
+- No physical Android phone was connected. `adb` could not start its daemon, so foreground/background/closed-app FCM receipt, deep-link tap, and real-device notification evidence remain unverified.
+- Hosted Supabase Test integration workflow, live admin/consumer synthetic-account test, and Cloudflare deployment were not executed in this session.
+- No signed release APK/AAB or Google Play publication was performed.
+
+### BLOCKED
+
+- Official score chart, golden cards, and syllabus remain `TEST_ONLY`/BLOCKED; production scoring cannot be marked complete.
+- Hosted Test access/deployment, Google OAuth Android client configuration, Firebase service account, CRON secret, and owner-provided production legal/contact values are still required.
+- Physical-device FCM delivery confirmation is required before marking notifications complete.
+- Gradle/Vite emitted non-fatal toolchain warnings (future Vite `__dirname` config-loader warning, Gradle deprecation warning, and the social-login manifest provider warning).
+
+### CONTRACT CHANGES
+
+- Merged release hardening migration and its contract/security tests into `main`.
+- Admin and mobile Vite configs now use Vite 8-compatible function-based chunking; web builds produce split vendor chunks.
+- `docs/FINAL_PROMPT.md` and `docs/FINAL_STATUS.md` are retained as release-branch provenance; the latter is explicitly marked historical.
+
+### NEXT
+
+1. Rotate the GitHub token that was pasted into chat, then configure repository secrets through GitHub's secret store only.
+2. Supply the approved hosted Test credentials/configuration, run migration dry-run, apply only reviewed Test migrations, deploy Edge Functions, and execute the synthetic cross-center integration workflow.
+3. Install the APK on a real Android phone and record notification delivery in foreground, background, and closed-app states; only then update the notification verdict.
