@@ -55,9 +55,13 @@ Observed command results after UAT cuts, STEP 1/2 hardening, `202612300006_admin
   - `npm run test:db`: 29/29 PASS
   - `npm run build`: PASS (`@sadhana/admin` max JS chunk `232.82 kB`, `@sadhana/mobile` max JS chunk `232.83 kB`; zero `>500 kB` chunk warnings)
 - `npm run test:e2e`: 6/6 PASS (`auth-gates.test.mjs`, `cloudflare-worker.test.mjs`, `web-security.test.mjs`)
-- `node --test tests/security/*.test.mjs`: 8/8 PASS
+- `node --test tests/security/*.test.mjs`: 9/9 PASS (incl. `Security Attack 9` for `scripts/qa-hosted-permissions.mjs`)
 - `npm run secret-scan`: `secret scan passed`
 - `npm audit --audit-level=high`: `found 0 vulnerabilities`
+- `docs/QA_REGISTER.md`: `98` rows (`71` PASS, `0` FAIL, `13` NOT TESTED, `14` DEFERRED TO PRODUCTION, `0` invalid statuses)
+- `scripts/qa-hosted-verify.mjs` (public mode): `13` checks completed cleanly, screenshots in `test-reports/qa/`
+- `release-pack/PHONE_UAT_CHECKLIST.md`: created owner physical-device UAT checklist (Android 1–22 + iOS 1–3)
+- `adb devices`: 0 attached devices; `Sadhana_Test_Device` AVD uses `google_apis` android-35 with `PlayStore.enabled=no`
 
 - GitHub Actions (`release/final` @ `615e551f99b1effff15ca268c114a8e9e48f28a8`): `CI` (`52739730406`) & `Security and dependency checks` (`52739730361`) both `success`.
 - Live Vercel redeploys from `C:\dev\Sadhana` (confirmed pointing to TEST `bejrmaqxujrtezgezqiw.supabase.co`, `VITE_GOOGLE_WEB_CLIENT_ID` present in mobile prod env):

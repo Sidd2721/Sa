@@ -207,3 +207,20 @@ test('Security Attack 8: 202612300006 admin_rename_center & admin_rename_batch l
     assert.match(renameSql, new RegExp(`revoke all on function[\\s\\S]*?public\\.${fn}[\\s\\S]*?from public, anon`, 'i'));
   }
 });
+
+test('Security Attack 9: qa-hosted-permissions.mjs enforces TEST-only target, random passwords, and finally user cleanup', async () => {
+  const { assertHostedTestTarget } = await import('../../scripts/qa-hosted-permissions.mjs');
+  assert.equal(assertHostedTestTarget('https://bejrmaqxujrtezgezqiw.supabase.co'), 'https://bejrmaqxujrtezgezqiw.supabase.co');
+  assert.throws(() => assertHostedTestTarget('https://rptexmtxuiujjyrksbkq.supabase.co'));
+  assert.throws(() => assertHostedTestTarget('http://bejrmaqxujrtezgezqiw.supabase.co'));
+
+  const src = await readFile(new URL('../../scripts/qa-hosted-permissions.mjs', import.meta.url), 'utf8');
+  assert.match(src, /randomBytes/);
+  assert.match(src, /finally\s*\{[\s\S]*DELETE/);
+  assert.match(src, /OPTIONS/);
+  assert.match(src, /status === 401/);
+  assert.match(src, /admin_rename_center/);
+  assert.match(src, /admin_set_app_config/);
+  assert.match(src, /get_staff_devotees/);
+  assert.match(src, /staff_approve/);
+});
