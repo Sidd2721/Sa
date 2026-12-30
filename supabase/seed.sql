@@ -68,7 +68,7 @@ insert into public.legal_documents(kind, version, body, published_at) values
   (
     'terms',
     'v1',
-    'Sadhana UAT Terms of Use (Test Environment): Access is granted by invitation from your center and may be paused or revoked by center administrators. Daily entries follow India Standard Time (Asia/Kolkata). Provisional scores shown during testing are placeholders until official charts are supplied. Official client terms and effective date will be published before production release.',
+    'Sadhana UAT Terms of Use (Test Environment): Test access is open to authenticated users and may be paused or revoked before production release. Daily entries follow India Standard Time (Asia/Kolkata). Provisional scores shown during testing are placeholders until official charts are supplied. Official client terms and effective date will be published before production release.',
     now()
   )
 on conflict (kind) do update set
@@ -83,5 +83,6 @@ insert into public.app_config(key, value) values
   ('maintenance_message', '""'::jsonb),
   ('pause_reminders', 'false'::jsonb),
   ('pause_announcements', 'false'::jsonb),
-  ('pause_signup', 'false'::jsonb)
-on conflict (key) do nothing;
+  ('pause_signup', 'false'::jsonb),
+  ('open_test_access', 'true'::jsonb)
+on conflict (key) do update set value = excluded.value, updated_at = now();

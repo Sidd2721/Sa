@@ -394,6 +394,11 @@ export function useSession(): ReadHook<SessionSnapshot> {
     } catch {
       // Ignore storage errors cleanly.
     }
+    // Linking is idempotent and server-controlled. In TEST it auto-assigns an
+    // uninvited user to the seeded devotee center; in normal environments it
+    // only applies a real invitation. Run it before loading the profile so a
+    // newly authenticated tester does not get stranded on the pending screen.
+    await client.rpc('link_verified_account', { p_user_id: userId });
     void client.rpc('record_app_open');
 
     const profileResult = await client
