@@ -1016,3 +1016,51 @@ the current workspace.
   `https://sadhana-mobile.vercel.app/auth/callback` and
   `https://sadhana-admin-delta.vercel.app/auth/callback`. Add any Cloudflare preview
   callback URL only after the workflow returns its real workers.dev hostname.
+
+## DEPLOYMENT VERIFICATION — 2026-12-30
+
+### DONE
+
+- GitHub `origin/main` matches pushed SHA `19ee18419ebfbe5e623bbfbca6c933e546d4fc78`.
+- GitHub CI and Security/dependency checks passed for that SHA.
+- Vercel mobile production deployment is Ready and aliased to
+  `https://sadhana-mobile.vercel.app`. The served bundle contains the public Google
+  Web client ID and Turnstile site key; no OAuth or Turnstile secret is in the bundle.
+- Vercel admin production is Ready at `https://sadhana-admin-delta.vercel.app`; public
+  smoke checks returned HTTP 200 for `/` and `/overview`, with CSP, HSTS, DENY frame
+  protection, and `noindex, nofollow`. The served bundle contains the admin Google
+  sign-in button.
+- The Cloudflare workflow's verify job passed on SHA `19ee184`. The deploy job reached
+  Cloudflare but failed at `workers/scripts/*/assets-upload-session` with `No access
+  to the specified resource`.
+- The screenshot showing Google APIs traffic/errors as “No data” is informational and
+  is not a sign-in failure. Supabase Google OAuth does not require enabling unrelated
+  APIs; OAuth consent, a Web OAuth client, the Supabase callback, and test users are
+  the relevant setup.
+
+### BLOCKED OWNER ACTIONS
+
+- Replace the GitHub Test `CLOUDFLARE_API_TOKEN` with an account-scoped token that has
+  `Workers Scripts: Write`/`Workers Scripts: Edit` or `Workers Admin`. The current
+  token authenticates but lacks permission to upload Worker static assets. Then rerun
+  workflow run `52714031371` or dispatch `Verify and deploy web apps` with `target=test`
+  and `preview=true`.
+- A Google login started from `http://localhost:5173` returns to localhost by design.
+  Keep the local Vite server running for local testing, or start from the Vercel URL
+  to return to Vercel. The Vercel bundle uses `window.location.origin`; it does not
+  hard-code localhost for browser redirects.
+- Rotate the Google OAuth client secret, Cloudflare API token, and Turnstile secret
+  because they were pasted into chat. Do not put any of these secrets in Vercel,
+  GitHub client variables, the APK, or the repository.
+
+### FINISHER HANDOFF
+
+1. Rotate the exposed provider secrets and replace only the new Cloudflare deployment
+   token in GitHub Test secrets.
+2. Rerun the Cloudflare Test workflow and verify both returned Worker URLs, `/`, a
+   deep route, `/sw.js`, and security headers.
+3. In Google Auth Platform, finish the Get started flow, add the real tester email,
+   and register the Supabase callback URI. Verify a real Google account on the Vercel
+   mobile and admin URLs; admin still requires TOTP and active staff role.
+4. Keep R2 unchanged until the owner separately approves R2 setup and supplies rotated
+   R2 credentials.
