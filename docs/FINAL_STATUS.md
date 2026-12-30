@@ -59,6 +59,14 @@ Observed command results after UAT cuts, STEP 1/2 hardening, `202612300006_admin
 - `npm run secret-scan`: `secret scan passed`
 - `npm audit --audit-level=high`: `found 0 vulnerabilities`
 
+- GitHub Actions (`release/final` @ `615e551f99b1effff15ca268c114a8e9e48f28a8`): `CI` (`52739730406`) & `Security and dependency checks` (`52739730361`) both `success`.
+- Live Vercel redeploys from `C:\dev\Sadhana` (confirmed pointing to TEST `bejrmaqxujrtezgezqiw.supabase.co`, `VITE_GOOGLE_WEB_CLIENT_ID` present in mobile prod env):
+  - `sadhana-mobile`: `https://sadhana-mobile.vercel.app` (`dpl_Brpy3TRzBjsXtBJSavKSKAbjP6nF`, `READY`) — HTTP `200` on `/`, `/sign-in`, `/privacy`, `/terms`, `/delete-account-request`, `/auth/callback`, `/sw.js` (`no-cache, no-store, must-revalidate`), CSP/HSTS/`DENY` verified.
+  - `sadhana-admin`: `https://sadhana-admin-delta.vercel.app` (`dpl_3RFKkEuJmHq2PQrUpPNF1amh2JQy`, `READY`) — HTTP `200` on `/` with `X-Robots-Tag: noindex, nofollow`, CSP/HSTS/`DENY`.
+  - Headless Playwright (`13` checks at `360x800` light/dark/200% font & `1280x800`, screenshots in `test-reports/qa/`): 0 console errors, 0 page errors, 0 5xx responses, 0 horizontal overflow (`scrollWidth === clientWidth`); confirmed `Continue with Google` visible & email sign-up/reset hidden on mobile UAT.
+- Hosted TEST probe (`https://bejrmaqxujrtezgezqiw.supabase.co/functions/v1/save-entry` `OPTIONS` & unauth `POST`): HTTP `404` (`Requested function was not found` — functions not yet deployed).
+- Android check: `adb devices` = 0 attached devices; AVD `Sadhana_Test_Device` present.
+
 Missing owner secrets / artifacts blocking hosted TEST & signed release APK:
 - GitHub Actions `deploy-test.yml`: `SUPABASE_TEST_POOLER_URL`, `CRON_SHARED_SECRET`
 - Android FCM / Release APK: `apps/mobile/android/app/google-services.json`, `FIREBASE_SERVICE_ACCOUNT_JSON` (and `VITE_GOOGLE_WEB_CLIENT_ID` in local `apps/mobile/.env.local` if building locally)

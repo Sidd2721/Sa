@@ -1144,3 +1144,7 @@ All commands ran in `C:\dev\Sadhana`:
 - `SUPABASE_TEST_POOLER_URL` and `CRON_SHARED_SECRET` missing in GitHub Secrets (`gh secret list -R Sidd2721/Sa`).
 - `apps/mobile/android/app/google-services.json` and `FIREBASE_SERVICE_ACCOUNT_JSON` missing (plus `VITE_GOOGLE_WEB_CLIENT_ID` missing from local `apps/mobile/.env.local`).
 - Official `docs/inputs/` score chart, golden cards, and syllabus deferred for Production.
+- Live Vercel redeploys (`C:\dev\Sadhana`): `sadhana-mobile` -> `https://sadhana-mobile.vercel.app` (`dpl_Brpy3TRzBjsXtBJSavKSKAbjP6nF`, `READY`), `sadhana-admin` -> `https://sadhana-admin-delta.vercel.app` (`dpl_3RFKkEuJmHq2PQrUpPNF1amh2JQy`, `READY`). Confirmed `VITE_SUPABASE_URL` targets `bejrmaqxujrtezgezqiw.supabase.co` and `VITE_GOOGLE_WEB_CLIENT_ID` is populated in mobile Vercel env.
+- Live HTTP + Playwright (`13` checks across `360x800` light/dark/200% & `1280x800`, screenshots saved to `test-reports/qa/`): HTTP `200`, strict CSP/HSTS/`DENY` (`X-Robots-Tag: noindex, nofollow` on admin, `no-cache` on `/sw.js`), 0 console/page errors, 0 horizontal overflow, and mobile `/sign-in` renders Google-first CTA with email sign-up/reset hidden.
+- Hosted TEST `save-entry` `OPTIONS`/`POST` probe returned HTTP `404` (`Requested function was not found`); `adb devices` showed 0 physical devices (`Sadhana_Test_Device` AVD available).
+- GitHub Actions on `615e551`: `CI` (`https://github.com/Sidd2721/Sa/actions/runs/52739730406`) & `Security` (`https://github.com/Sidd2721/Sa/actions/runs/52739730361`) both `success`.
