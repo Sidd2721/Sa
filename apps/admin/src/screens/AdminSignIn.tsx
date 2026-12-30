@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Copy, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
   beginStaffSignIn,
+  beginStaffGoogleSignIn,
   completeStaffTotpEnrollment,
   signOutStaff,
   startStaffTotpEnrollment,
@@ -15,6 +16,9 @@ type SignInStep = 'password' | 'challenge' | 'enroll';
 
 function friendlyAuthError(message: string): string {
   if (/invalid login credentials/i.test(message)) return 'Incorrect email or password.';
+  if (/GOOGLE_WEB_CLIENT_ID_NOT_CONFIGURED/i.test(message)) return 'Google sign-in is not configured for this dashboard deployment.';
+  if (/redirect_uri_mismatch/i.test(message)) return 'Google redirect is not configured for this dashboard URL.';
+  if (/provider.*not enabled|unsupported provider/i.test(message)) return 'Google sign-in is not enabled in the Supabase Test Auth provider.';
   if (/staff_required/i.test(message)) return 'This account does not have active staff access.';
   if (/staff_aal2_required/i.test(message)) return 'Two-factor authenticator verification is required.';
   if (/invalid.*code|otp|totp/i.test(message)) return 'That 6-digit authenticator code was not accepted. Check your device clock and try again.';
@@ -93,6 +97,17 @@ export function AdminSignIn({
         setError(friendlyAuthError(message));
       }
     } finally {
+      setSaving(false);
+    }
+  };
+
+  const submitGoogle = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await beginStaffGoogleSignIn();
+    } catch (cause) {
+      setError(friendlyAuthError(cause instanceof Error ? cause.message : 'Unable to start Google sign-in.'));
       setSaving(false);
     }
   };
@@ -199,6 +214,18 @@ export function AdminSignIn({
             <button className="btn-primary" data-testid="staff-submit" type="submit" disabled={saving}>
               {saving ? 'Checking credentials…' : 'Continue to authenticator'}
             </button>
+            <button
+              className="btn-secondary"
+              data-testid="staff-google-submit"
+              type="button"
+              disabled={saving}
+              onClick={() => { void submitGoogle(); }}
+            >
+              {saving ? 'Opening Google…' : 'Continue with Google'}
+            </button>
+            <p className="muted" data-testid="staff-google-totp-notice">
+              Google sign-in still requires staff TOTP and an active dashboard role after the redirect.
+            </p>
           </form>
         )}
 

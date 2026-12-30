@@ -1,6 +1,10 @@
 name = "sadhana-mobile-web"
 main = "sadhana-web-worker.ts"
 compatibility_date = "2026-12-29"
+workers_dev = true
+
+[vars]
+APP_KIND = "mobile"
 
 [assets]
 directory = "../apps/mobile/dist"

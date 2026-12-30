@@ -24,6 +24,31 @@ export type RestoredStaffSession =
   | Readonly<{ kind: 'forbidden'; email: string | null; reason: string }>
   | Readonly<{ kind: 'authenticated'; email: string | null; context: StaffContext }>;
 
+export function createGoogleNonce(): string {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export async function beginStaffGoogleSignIn(): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error(missingConfigurationError() ?? 'AUTH_NOT_CONFIGURED');
+  const redirectTo = typeof window === 'undefined'
+    ? 'https://localhost/auth/callback'
+    : `${window.location.origin}/auth/callback`;
+  const { error } = await client.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo,
+      queryParams: {
+        nonce: createGoogleNonce(),
+        prompt: 'select_account',
+      },
+    },
+  });
+  if (error) throw new Error(error.message);
+}
+
 export function getSupabaseClient(): SupabaseClient | null {
   if (supabase !== undefined) return supabase;
   supabase = isClientConfigured()

@@ -915,3 +915,78 @@ the current workspace.
    Test environment variables.
 3. Trigger a GitHub/Vercel deployment from the committed Sadhana SHA, then verify the
    deployment metadata contains that SHA.
+
+## HOSTED ADMIN LOGIN CHECK — 2026-12-30
+
+- The exact hosted Vercel login `radha_govinda@test.invalid` with the TEST_ONLY password
+  returned Supabase Auth `invalid_credentials` (HTTP 400).
+- The Vercel admin project contains only `VITE_SUPABASE_URL`,
+  `VITE_SUPABASE_PUBLISHABLE_KEY` and `VITE_SADHANA_ENV`; no service/admin credential is
+  configured.
+- This confirms the TEST_ONLY local seed account is not a hosted Auth account. Changing
+  the client login form cannot fix it, and a preview/demo bypass is forbidden.
+- Required hosted fix: deploy the Test migrations/functions, create a confirmed Test
+  Auth user through the protected first-admin flow, assign the admin role, enroll that
+  user’s TOTP factor, then test the credentials on the Vercel admin URL.
+
+## CLOUDFLARE CUSTOMER-EXPERIENCE FIX — 2026-12-30
+
+### DONE
+
+- Fixed the Cloudflare Worker cache policy so `/`, `/index.html`, and `/sw.js` are
+  never cached, hashed `/assets/*` remain immutable, and error responses are not
+  cached. This prevents customers from being stuck on an old broken SPA shell.
+- Expanded the Worker CSP to match the web authentication contract: Supabase HTTPS and
+  WSS, Google OAuth, Google-hosted images/fonts, and Turnstile are allowed without
+  weakening frame, base, or form restrictions.
+- Added an explicit `APP_KIND` Worker variable. The admin Worker now sends
+  `X-Robots-Tag: noindex, nofollow`, matching the Vercel admin deployment.
+- Restricted SPA fallback to GET/HEAD requests so API-like non-GET requests are not
+  accidentally rewritten to `index.html`.
+- Reworked `.github/workflows/deploy-web.yml`: pull requests verify source/build
+  contracts only; manual Test/Live deploys require Cloudflare credentials and the
+  correct Supabase host; preview deploys use a real isolated Worker deployment and
+  fail if Cloudflare does not return a reachable workers.dev URL. The previous
+  `versions upload` step, which did not publish a reachable preview, is gone.
+- Added `tests/e2e/cloudflare-worker.test.mjs` regression coverage.
+
+### COMMANDS RUN
+
+- `npm run build` — PASS for mobile and admin web bundles.
+- `npm test` — PASS: root/shared/admin/mobile suites, 52 tests total in this run.
+- `npm run typecheck` — PASS for all workspaces.
+- `npm run test:e2e` — PASS: 6 tests, including 3 Cloudflare regression tests.
+- `npm exec tsc -- --noEmit workers/sadhana-web-worker.ts --lib ES2022,DOM --target ES2022 --module ESNext --skipLibCheck` — PASS.
+- `npx wrangler deploy --dry-run --config workers/wrangler.mobile.toml` — BLOCKED
+  locally because this environment could not resolve `registry.npmjs.org`; no
+  Cloudflare deployment or R2 mutation was attempted.
+
+### NOT DONE
+
+- A real Cloudflare Test Worker deployment and public smoke test have not been run in
+  this session. The repository workflow is ready for the owner’s authorized GitHub
+  environment, but deployment cannot be claimed from local source tests.
+
+### BLOCKED
+
+- The Cloudflare workflow needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
+  in the protected GitHub `test` environment. It also needs the client-safe Test
+  Supabase URL/publishable key. These values must not be committed or printed.
+- R2 remains unchanged and deferred as requested.
+
+### CONTRACT CHANGES
+
+- `workers/sadhana-web-worker.ts` now owns Cloudflare cache headers and the shared
+  web CSP; `workers/wrangler.*.toml` supplies `APP_KIND` and enables workers.dev for
+  explicitly requested previews.
+- Pull requests no longer publish Cloudflare workers or claim preview URLs. Only a
+  manual workflow dispatch deploys Test/Live; Live still requires the explicit
+  `confirm_live` input and protected environment approval.
+
+### NEXT
+
+1. Commit these changes on the standalone Sadhana Git repository and push only after
+   the correct GitHub remote/authorization is confirmed.
+2. Run `Verify and deploy web apps` with `target=test` and `preview=true`.
+3. Open both returned preview URLs and check `/`, a deep route, `/sw.js`, Google
+   redirect start, and Supabase realtime connection before any Live approval.
