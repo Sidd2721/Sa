@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
-export const APP_VERSION = '1.0.2';
-export const APP_ANDROID_CODE = 3;
+export const APP_VERSION = '1.0.3';
+export const APP_ANDROID_CODE = 4;
 
 export type RuntimeEnvironment = 'test' | 'live';
 

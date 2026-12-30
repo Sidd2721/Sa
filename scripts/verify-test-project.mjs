@@ -11,7 +11,10 @@ if (projectRef && !baseUrl.includes(projectRef)) {
   process.exit(1);
 }
 
-const headers = { apikey: publishableKey, Authorization: `Bearer ${publishableKey}` };
+// New publishable/secret keys are API keys, not JWTs. Sending a publishable key
+// as Authorization: Bearer causes the gateway to return 401 on REST requests.
+// Authenticated probes add the user's session JWT separately.
+const headers = { apikey: publishableKey };
 const settings = await fetch(`${baseUrl}/auth/v1/settings`, { headers });
 if (!settings.ok) {
   console.error(`FAIL: Supabase Auth settings returned HTTP ${settings.status}.`);

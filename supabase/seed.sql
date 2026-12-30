@@ -28,11 +28,35 @@ on conflict (id) do update set
   batch_id = excluded.batch_id,
   name = excluded.name;
 
-insert into public.score_rules(batch_id, effective_from, rules) values
-  ('20000000-0000-0000-0000-000000000001', '2026-01-01', '{"required_fields":["sleep","wake"],"test_only":true}'::jsonb),
-  ('20000000-0000-0000-0000-000000000002', '2026-01-01', '{"required_fields":["sleep","wake"],"test_only":true}'::jsonb),
-  ('20000000-0000-0000-0000-000000000003', '2026-01-01', '{"required_fields":["sleep","wake"],"test_only":true}'::jsonb)
-on conflict (batch_id, effective_from) do update set rules = excluded.rules;
+-- score_rules has a date-range exclusion constraint rather than a unique
+-- (batch_id, effective_from) constraint. Update the existing TEST_ONLY row
+-- first so re-running the seed does not create an overlapping range.
+do $$
+declare
+  v_rule record;
+begin
+  for v_rule in
+    select *
+    from (values
+      ('20000000-0000-0000-0000-000000000001'::uuid, '2026-01-01'::date, '{"required_fields":["sleep","wake"],"test_only":true}'::jsonb),
+      ('20000000-0000-0000-0000-000000000002'::uuid, '2026-01-01'::date, '{"required_fields":["sleep","wake"],"test_only":true}'::jsonb),
+      ('20000000-0000-0000-0000-000000000003'::uuid, '2026-01-01'::date, '{"required_fields":["sleep","wake"],"test_only":true}'::jsonb)
+    ) as seeded(batch_id, effective_from, rules)
+  loop
+    update public.score_rules
+    set rules = v_rule.rules,
+        effective_to = null
+    where batch_id = v_rule.batch_id
+      and effective_from = v_rule.effective_from
+      and coalesce((rules->>'test_only')::boolean, false);
+
+    if not found then
+      insert into public.score_rules(batch_id, effective_from, rules)
+      values (v_rule.batch_id, v_rule.effective_from, v_rule.rules);
+    end if;
+  end loop;
+end;
+$$;
 
 insert into public.legal_documents(kind, version, body, published_at) values
   (

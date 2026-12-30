@@ -305,6 +305,21 @@ export type SessionAuthEventDeps = Readonly<{
   isOnline: () => boolean;
 }>;
 
+const sessionRefreshListeners = new Set<() => void>();
+
+export function subscribeSessionRefresh(listener: () => void): () => void {
+  sessionRefreshListeners.add(listener);
+  return () => {
+    sessionRefreshListeners.delete(listener);
+  };
+}
+
+export function broadcastSessionRefresh(): void {
+  for (const listener of [...sessionRefreshListeners]) {
+    listener();
+  }
+}
+
 export function handleSessionAuthEvent(
   event: string,
   userId: string | null,
@@ -482,8 +497,16 @@ export function useSession(): ReadHook<SessionSnapshot> {
         isOnline: () => (typeof navigator === 'undefined' ? true : navigator.onLine),
       });
     });
-    return () => authListener.subscription.unsubscribe();
+    return () => {
+      authListener.subscription.unsubscribe();
+    };
   }, [client, refresh]);
+
+  const triggerRefresh = useCallback(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => subscribeSessionRefresh(triggerRefresh), [triggerRefresh]);
 
   useEffect(() => {
     if (!client || !data.userId || data.status !== 'active') return undefined;
@@ -509,7 +532,7 @@ export function useSession(): ReadHook<SessionSnapshot> {
     };
   }, [client, data.userId, data.status]);
 
-  return { data, status, error, lockedReason, retry: () => { void refresh(); } };
+  return { data, status, error, lockedReason, retry: () => { broadcastSessionRefresh(); } };
 }
 
 export type AppRuntimeConfig = Readonly<{

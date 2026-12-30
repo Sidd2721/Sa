@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { handleSessionAuthEvent } from './hooks.js';
+import { broadcastSessionRefresh, handleSessionAuthEvent, subscribeSessionRefresh } from './hooks.js';
 
 test('handleSessionAuthEvent refreshes full profile/consents on SIGNED_IN and USER_UPDATED without looping on INITIAL_SESSION', () => {
   const calls: string[] = [];
@@ -48,4 +48,21 @@ test('handleSessionAuthEvent preserves offline session state when offline', () =
   calls.length = 0;
   handleSessionAuthEvent('TOKEN_REFRESHED', null, deps);
   assert.deepEqual(calls, ['offlineUser:none']);
+});
+
+test('broadcastSessionRefresh notifies all mounted useSession listeners (e.g. App + GateScreen)', () => {
+  let appRefreshes = 0;
+  let gateRefreshes = 0;
+  const unsubApp = subscribeSessionRefresh(() => { appRefreshes += 1; });
+  const unsubGate = subscribeSessionRefresh(() => { gateRefreshes += 1; });
+
+  broadcastSessionRefresh();
+  assert.equal(appRefreshes, 1);
+  assert.equal(gateRefreshes, 1);
+
+  unsubGate();
+  broadcastSessionRefresh();
+  assert.equal(appRefreshes, 2);
+  assert.equal(gateRefreshes, 1);
+  unsubApp();
 });
