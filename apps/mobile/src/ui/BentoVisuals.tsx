@@ -19,7 +19,7 @@ export function QuarterBar({
     <div
       className="quarter-bar"
       role="img"
-      aria-label={quartersFilled === null ? `${label}: no target available` : `${label}: ${filled} of 4 quarters`}
+      aria-label={quartersFilled === null ? `${label}: provisional, official chart pending` : `${label}: ${filled} of 4 quarters`}
     >
       {[0, 1, 2, 3].map((idx) => (
         <span
@@ -50,14 +50,14 @@ export function ScoreRing({
         height="76"
         viewBox="0 0 76 76"
         role="img"
-        aria-label={percentage === null ? `${label} score: not available` : `${label} score: ${clamped}%`}
+        aria-label={percentage === null ? `${label} score: provisional, official chart pending` : `${label} score: ${clamped}%`}
       >
         <circle
           cx="38"
           cy="38"
           r={radius}
           fill="none"
-          stroke="rgba(31, 58, 61, 0.14)"
+          stroke="var(--border-subtle)"
           strokeWidth="8"
         />
         {percentage !== null && (
@@ -66,7 +66,7 @@ export function ScoreRing({
             cy="38"
             r={radius}
             fill="none"
-            stroke="#E2CB8A"
+            stroke="var(--gold-ring)"
             strokeWidth="8"
             strokeLinecap="round"
             strokeDasharray={circumference}
@@ -80,7 +80,7 @@ export function ScoreRing({
           textAnchor="middle"
           fontSize="16"
           fontWeight="600"
-          fill="#1F3A3D"
+          fill="var(--ink)"
           style={{ fontFamily: 'var(--font-serif)', fontVariantNumeric: 'tabular-nums lining-nums' }}
         >
           {percentage === null ? '—' : `${Math.round(clamped)}%`}
@@ -89,7 +89,7 @@ export function ScoreRing({
       <div className="stack-sm" style={{ gap: '2px' }}>
         <strong style={{ fontFamily: 'var(--font-serif)', fontSize: '1.125rem' }}>{label}</strong>
         <span className="caption">
-          {percentage === null ? 'Official chart blocked' : 'Weekly dimension'}
+          {percentage === null ? 'Provisional score' : 'Weekly dimension'}
         </span>
       </div>
     </div>

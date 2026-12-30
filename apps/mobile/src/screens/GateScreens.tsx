@@ -8,24 +8,39 @@ import { Bell, CheckCircle2, Clock, ExternalLink, FileText, Lock, RefreshCw, Shi
 import { useMemo, useState } from 'react';
 import { configuredAuthClient } from '../auth/client';
 import { StateMessage } from '../components/StateMessage';
-import { useSaveConsent, useSaveProfile, useSession, useSubmitGuardian } from '../data/hooks';
+import {
+  useAcknowledgePost,
+  useAnnouncement,
+  useAnnouncements,
+  useSaveConsent,
+  useSaveNotificationPrefs,
+  useSaveProfile,
+  useSession,
+  useSubmitGuardian,
+} from '../data/hooks';
 import { AppShell } from '../ui/AppShell';
 import { StatePanel } from '../ui/StatePanel';
-import { readCachedAnnouncements } from '../ui/cardModel';
 import { navigateTo } from '../ui/navigation';
-export { SettingsScreen, DeleteAccountScreen } from './SettingsAndDeletionScreens';
-export { TodayScreen } from './TodayScreen';
+import { isSafeHttpsUrl, SafeTextWithLinks } from '../ui/safeLinks';
 
-export function GateScreen({ gate }: { gate: Exclude<Gate, 'sign-in' | 'today'> }) {
+export function GateScreen({
+  gate,
+  maintenanceMessage = null,
+}: {
+  gate: Exclude<Gate, 'sign-in' | 'today'>;
+  maintenanceMessage?: string | null;
+}) {
   const session = useSession();
   const saveProfile = useSaveProfile();
   const saveConsent = useSaveConsent();
+  const saveNotificationPrefs = useSaveNotificationPrefs();
   const submitGuardian = useSubmitGuardian();
   const authClient = useMemo(() => configuredAuthClient(), []);
 
   const [privacyChecked, setPrivacyChecked] = useState(false);
   const [termsChecked, setTermsChecked] = useState(false);
   const [remindersChecked, setRemindersChecked] = useState(false);
+  const [announcementsChecked, setAnnouncementsChecked] = useState(true);
   const [consentError, setConsentError] = useState<string | null>(null);
 
   const [fullName, setFullName] = useState('');
@@ -38,6 +53,8 @@ export function GateScreen({ gate }: { gate: Exclude<Gate, 'sign-in' | 'today'> 
   const [guardianContact, setGuardianContact] = useState('');
   const [guardianError, setGuardianError] = useState<string | null>(null);
 
+  const [gateRemindersPref, setGateRemindersPref] = useState(true);
+  const [gateAnnouncementsPref, setGateAnnouncementsPref] = useState(true);
   const [remindersError, setRemindersError] = useState<string | null>(null);
 
   const isOffline = session.status === 'offline' || !navigator.onLine;
@@ -49,7 +66,7 @@ export function GateScreen({ gate }: { gate: Exclude<Gate, 'sign-in' | 'today'> 
     guardian: ['Guardian confirmation', 'An in-charge must confirm guardian consent before approval.'],
     pending: ['Waiting for approval', 'Your account is pending approval by your center.'],
     blocked: ['Account unavailable', 'This account is suspended, expired, or blocked. Contact your center.'],
-    reminders: ['Reminder choice', 'Choose whether Sadhana may send daily reminders.'],
+    reminders: ['Notification choices', 'Choose whether Sadhana may send daily reminders and center announcements.'],
   };
   const [title, message] = copy[gate];
 
@@ -57,7 +74,7 @@ export function GateScreen({ gate }: { gate: Exclude<Gate, 'sign-in' | 'today'> 
     try {
       await authClient.signOut('local');
       localStorage.removeItem('sadhana.session-established');
-      navigateTo('/');
+      navigateTo('/sign-in', true);
     } catch {
       // Ignore sign-out errors on fallback escape button.
     }
@@ -82,11 +99,24 @@ export function GateScreen({ gate }: { gate: Exclude<Gate, 'sign-in' | 'today'> 
       const okTerms = await saveConsent.run({ kind: 'terms', version: reqVersion, granted: true });
       if (!okTerms) return;
       const okReminders = await saveConsent.run({ kind: 'reminders', version: reqVersion, granted: remindersChecked });
-      if (okReminders) session.retry();
+      if (!okReminders) return;
+      const okAnnouncements = await saveConsent.run({
+        kind: 'announcements',
+        version: reqVersion,
+        granted: announcementsChecked,
+      });
+      if (okAnnouncements) session.retry();
     };
 
     return (
-      <AppShell title={title} subtitle={`Version ${reqVersion}`} singleColumn isOffline={isOffline} mainTestId="screen-consent">
+      <AppShell
+        title={title}
+        subtitle={`Version ${reqVersion}`}
+        singleColumn
+        isOffline={isOffline}
+        maintenanceMessage={maintenanceMessage}
+        mainTestId="screen-consent"
+      >
         {isOffline && (
           <StatePanel kind="offline" title="Offline" message="Recording legal consent requires an internet connection." />
         )}
@@ -171,8 +201,21 @@ export function GateScreen({ gate }: { gate: Exclude<Gate, 'sign-in' | 'today'> 
               onChange={(event) => setRemindersChecked(event.target.checked)}
             />
             <span className="check-row__text">
-              <strong>Allow reminders (optional)</strong>
-              <span className="muted">You can turn evening reminders on or off anytime in Settings.</span>
+              <strong>Allow evening reminders (optional)</strong>
+              <span className="muted">Reminders at 7:00 PM, 9:00 PM, and 10:30 PM IST when today’s card is incomplete.</span>
+            </span>
+          </label>
+
+          <label className="check-row">
+            <input
+              data-testid="announcements-consent"
+              type="checkbox"
+              checked={announcementsChecked}
+              onChange={(event) => setAnnouncementsChecked(event.target.checked)}
+            />
+            <span className="check-row__text">
+              <strong>Allow center announcements (optional)</strong>
+              <span className="muted">Receive notifications when your center or batch posts updates.</span>
             </span>
           </label>
 
@@ -186,9 +229,14 @@ export function GateScreen({ gate }: { gate: Exclude<Gate, 'sign-in' | 'today'> 
             {saveConsent.state === 'saving' ? 'Saving…' : 'Continue'}
           </button>
 
-          <button type="button" className="btn btn--ghost" onClick={() => { void handleSignOutEscape(); }}>
-            Sign out
-          </button>
+          <div className="row-wrap">
+            <button type="button" className="btn btn--ghost" onClick={() => { void handleSignOutEscape(); }}>
+              Sign out
+            </button>
+            <button type="button" className="btn btn--ghost" data-testid="gate-delete-account" onClick={() => navigateTo('/delete-account')}>
+              Delete account
+            </button>
+          </div>
         </section>
       </AppShell>
     );
@@ -225,7 +273,14 @@ export function GateScreen({ gate }: { gate: Exclude<Gate, 'sign-in' | 'today'> 
     };
 
     return (
-      <AppShell title={title} subtitle="Account setup" singleColumn isOffline={isOffline} mainTestId="screen-profile">
+      <AppShell
+        title={title}
+        subtitle="Account setup"
+        singleColumn
+        isOffline={isOffline}
+        maintenanceMessage={maintenanceMessage}
+        mainTestId="screen-profile"
+      >
         {isOffline && (
           <StatePanel
             kind="offline"
@@ -330,9 +385,14 @@ export function GateScreen({ gate }: { gate: Exclude<Gate, 'sign-in' | 'today'> 
             </button>
           </form>
 
-          <button type="button" className="btn btn--ghost" onClick={() => { void handleSignOutEscape(); }}>
-            Sign out
-          </button>
+          <div className="row-wrap">
+            <button type="button" className="btn btn--ghost" onClick={() => { void handleSignOutEscape(); }}>
+              Sign out
+            </button>
+            <button type="button" className="btn btn--ghost" data-testid="gate-delete-account" onClick={() => navigateTo('/delete-account')}>
+              Delete account
+            </button>
+          </div>
         </section>
       </AppShell>
     );
@@ -354,7 +414,14 @@ export function GateScreen({ gate }: { gate: Exclude<Gate, 'sign-in' | 'today'> 
     };
 
     return (
-      <AppShell title={title} subtitle="Under-18 approval step" singleColumn isOffline={isOffline} mainTestId="screen-guardian">
+      <AppShell
+        title={title}
+        subtitle="Under-18 approval step"
+        singleColumn
+        isOffline={isOffline}
+        maintenanceMessage={maintenanceMessage}
+        mainTestId="screen-guardian"
+      >
         {isOffline && (
           <StatePanel kind="offline" title="Offline" message="Connect to the internet to submit or check guardian confirmation status." />
         )}
@@ -417,74 +484,131 @@ export function GateScreen({ gate }: { gate: Exclude<Gate, 'sign-in' | 'today'> 
             <span>Refresh approval status</span>
           </button>
 
-          <button type="button" className="btn btn--ghost" onClick={() => { void handleSignOutEscape(); }}>
-            Sign out
-          </button>
+          <div className="row-wrap">
+            <button type="button" className="btn btn--ghost" onClick={() => { void handleSignOutEscape(); }}>
+              Sign out
+            </button>
+            <button type="button" className="btn btn--ghost" data-testid="gate-delete-account" onClick={() => navigateTo('/delete-account')}>
+              Delete account
+            </button>
+          </div>
         </section>
       </AppShell>
     );
   }
 
   if (gate === 'reminders') {
-    const continueReminders = async (allow: boolean) => {
+    const saveChoices = async (reminders: boolean, announcements: boolean) => {
       setRemindersError(null);
       if (isOffline) {
-        setRemindersError('Connect to the internet to save your reminder preference.');
+        setRemindersError('Connect to the internet to save your notification preferences.');
         return;
       }
-      const ok = await saveConsent.run({ kind: 'reminders', version: reqVersion, granted: allow });
-      if (ok) session.retry();
+      const okRem = await saveConsent.run({ kind: 'reminders', version: reqVersion, granted: reminders });
+      if (!okRem) return;
+      const okAnn = await saveConsent.run({ kind: 'announcements', version: reqVersion, granted: announcements });
+      if (!okAnn) return;
+      await saveNotificationPrefs.run({
+        remindersEnabled: reminders,
+        announcementsEnabled: announcements,
+      });
+      session.retry();
     };
 
     const permissionState =
       typeof Notification !== 'undefined' ? Notification.permission : 'default';
+    const busy = saveConsent.state === 'saving' || saveNotificationPrefs.state === 'saving';
 
     return (
-      <AppShell title={title} subtitle="Evening check-ins" singleColumn isOffline={isOffline} mainTestId="screen-reminders">
+      <AppShell
+        title={title}
+        subtitle="Reminders & announcements"
+        singleColumn
+        isOffline={isOffline}
+        maintenanceMessage={maintenanceMessage}
+        mainTestId="screen-reminders"
+      >
         <section className="card" data-testid="reminders-choice">
           <div className="row-wrap">
             <Bell size={22} strokeWidth={1.75} aria-hidden="true" style={{ color: 'var(--teal)' }} />
             <h1>{title}</h1>
           </div>
           <StateMessage state="ready" message={message} />
-          <p className="muted">
-            When reminders are enabled, Sadhana sends gentle notifications at <strong>7:00 PM</strong>, <strong>9:00 PM</strong>, and <strong>10:30 PM IST</strong> only if today’s card is not yet marked complete.
-          </p>
           <p className="caption">
-            Notifications never include your name, batch, or score. You can change this preference anytime in Settings.
+            Notifications never include your name, batch, or score. You can change either preference anytime in Settings.
           </p>
+
+          <label className="check-row">
+            <input
+              type="checkbox"
+              data-testid="reminders-pref-checkbox"
+              checked={gateRemindersPref}
+              onChange={(event) => setGateRemindersPref(event.target.checked)}
+            />
+            <span className="check-row__text">
+              <strong>Daily card reminders</strong>
+              <span className="muted">
+                Sent at 7:00 PM, 9:00 PM, and 10:30 PM IST only if today’s card is not yet marked complete.
+              </span>
+            </span>
+          </label>
+
+          <label className="check-row">
+            <input
+              type="checkbox"
+              data-testid="announcements-pref-checkbox"
+              checked={gateAnnouncementsPref}
+              onChange={(event) => setGateAnnouncementsPref(event.target.checked)}
+            />
+            <span className="check-row__text">
+              <strong>Center &amp; batch announcements</strong>
+              <span className="muted">
+                Receive push updates when your center in-charge or admin posts an announcement.
+              </span>
+            </span>
+          </label>
 
           {permissionState === 'denied' && (
             <StatePanel
               kind="warning"
               title="Notifications blocked in browser or phone settings"
-              message="If you want reminders later, allow notifications for Sadhana in your browser or Android app settings."
+              message="Sadhana works without notifications. If you want alerts later, allow notifications for Sadhana in your browser or Android app settings."
               testId="reminders-permission-denied"
             />
           )}
 
           {remindersError && <StateMessage state="error" message={remindersError} />}
           {saveConsent.error && <StateMessage state="error" message={saveConsent.error} />}
+          {saveNotificationPrefs.error && <StateMessage state="error" message={saveNotificationPrefs.error} />}
 
           <button
             data-testid="reminders-continue"
             type="button"
             className="btn btn--gold btn--full"
-            disabled={saveConsent.state === 'saving' || isOffline}
-            onClick={() => { void continueReminders(true); }}
+            disabled={busy || isOffline}
+            onClick={() => { void saveChoices(gateRemindersPref, gateAnnouncementsPref); }}
           >
-            {saveConsent.state === 'saving' ? 'Saving…' : 'Allow reminders'}
+            {busy ? 'Saving…' : 'Save & continue'}
           </button>
 
           <button
             data-testid="reminders-not-now"
             type="button"
             className="btn btn--secondary btn--full"
-            disabled={saveConsent.state === 'saving' || isOffline}
-            onClick={() => { void continueReminders(false); }}
+            disabled={busy || isOffline}
+            onClick={() => { void saveChoices(false, false); }}
           >
-            Not now
+            Skip notifications for now
           </button>
+
+          <div className="row-wrap">
+            <button type="button" className="btn btn--ghost" onClick={() => { void handleSignOutEscape(); }}>
+              Sign out
+            </button>
+            <button type="button" className="btn btn--ghost" data-testid="gate-delete-account" onClick={() => navigateTo('/delete-account')}>
+              Delete account
+            </button>
+          </div>
         </section>
       </AppShell>
     );
@@ -500,7 +624,14 @@ export function GateScreen({ gate }: { gate: Exclude<Gate, 'sign-in' | 'today'> 
           : message;
 
     return (
-      <AppShell title={title} subtitle="Account status" singleColumn isOffline={isOffline} mainTestId="screen-blocked">
+      <AppShell
+        title={title}
+        subtitle="Account status"
+        singleColumn
+        isOffline={isOffline}
+        maintenanceMessage={maintenanceMessage}
+        mainTestId="screen-blocked"
+      >
         <section className="card">
           <div className="row-between">
             <div className="row-wrap">
@@ -518,17 +649,34 @@ export function GateScreen({ gate }: { gate: Exclude<Gate, 'sign-in' | 'today'> 
           >
             Continue
           </button>
-          <button type="button" className="btn btn--ghost" onClick={() => { void handleSignOutEscape(); }}>
-            Sign out
-          </button>
+          <div className="row-wrap">
+            <button type="button" className="btn btn--ghost" onClick={() => { void handleSignOutEscape(); }}>
+              Sign out
+            </button>
+            <button type="button" className="btn btn--ghost" data-testid="gate-delete-account" onClick={() => navigateTo('/delete-account')}>
+              Delete account
+            </button>
+          </div>
         </section>
       </AppShell>
     );
   }
 
   // gate === 'pending'
+  const isUninvited = !session.data?.centerId;
+  const pendingMessage = isUninvited
+    ? 'Your account is pending because this email has not been invited yet.'
+    : message;
+
   return (
-    <AppShell title={title} subtitle="Center approval" singleColumn isOffline={isOffline} mainTestId="screen-pending">
+    <AppShell
+      title={title}
+      subtitle="Center approval"
+      singleColumn
+      isOffline={isOffline}
+      maintenanceMessage={maintenanceMessage}
+      mainTestId="screen-pending"
+    >
       <section className="card">
         <div className="row-between">
           <div className="row-wrap">
@@ -537,9 +685,13 @@ export function GateScreen({ gate }: { gate: Exclude<Gate, 'sign-in' | 'today'> 
           </div>
           <span className="badge badge--kumkum">Pending</span>
         </div>
-        <StateMessage state="ready" message={message} />
+        <div data-testid={isUninvited ? 'pending-uninvited-reason' : 'pending-approval-reason'}>
+          <StateMessage state="ready" message={pendingMessage} />
+        </div>
         <p className="muted">
-          Once your center in-charge approves your profile and assigns your batch, tap below to enter Today’s card.
+          {isUninvited
+            ? 'Ask your center in-charge or administrator to invite this email address, then tap Continue.'
+            : 'Once your center in-charge approves your profile and assigns your batch, tap below to enter Today’s card.'}
         </p>
         <button
           data-testid="pending-continue"
@@ -549,23 +701,54 @@ export function GateScreen({ gate }: { gate: Exclude<Gate, 'sign-in' | 'today'> 
         >
           Continue
         </button>
-        <button type="button" className="btn btn--ghost" onClick={() => { void handleSignOutEscape(); }}>
-          Sign out
-        </button>
+        <div className="row-wrap">
+          <button type="button" className="btn btn--ghost" onClick={() => { void handleSignOutEscape(); }}>
+            Sign out
+          </button>
+          <button type="button" className="btn btn--ghost" data-testid="gate-delete-account" onClick={() => navigateTo('/delete-account')}>
+            Delete account
+          </button>
+        </div>
       </section>
     </AppShell>
   );
 }
 
-export function AnnouncementScreen({ postId }: { postId: string | null }) {
+export function AnnouncementScreen({
+  postId,
+  pauseAnnouncements = false,
+  maintenanceMessage = null,
+}: {
+  postId: string | null;
+  pauseAnnouncements?: boolean;
+  maintenanceMessage?: string | null;
+}) {
   const session = useSession();
-  const cachedPosts = useMemo(() => readCachedAnnouncements(), []);
-  const selectedPost = postId ? cachedPosts.find((p) => p.id === postId) ?? null : null;
-  const isOffline = session.status === 'offline' || !navigator.onLine;
-  const [ackNote, setAckNote] = useState<string | null>(null);
-  const [filter, setFilter] = useState<'all' | 'active'>('all');
+  const singlePost = useAnnouncement(postId);
+  const allPosts = useAnnouncements();
+  const ackMutation = useAcknowledgePost();
+  const [filter, setFilter] = useState<'all' | 'active'>('active');
+  const [ackedLocalIds, setAckedLocalIds] = useState<ReadonlySet<string>>(() => new Set());
 
-  const visiblePosts = filter === 'active' ? cachedPosts.filter((p) => !p.deleted) : cachedPosts;
+  const isOffline =
+    session.status === 'offline' ||
+    (postId ? singlePost.status === 'offline' : allPosts.status === 'offline') ||
+    !navigator.onLine;
+
+  const selectedPost = singlePost.data;
+  const listPosts = allPosts.data ?? [];
+  const visiblePosts = filter === 'active' ? listPosts.filter((p) => !p.deleted) : listPosts;
+
+  const handleAck = async (id: string) => {
+    const ok = await ackMutation.run({ postId: id });
+    if (ok) {
+      setAckedLocalIds((prev) => new Set([...prev, id]));
+      if (postId) singlePost.retry();
+      else allPosts.retry();
+    }
+  };
+
+  const singlePostSafeLink = isSafeHttpsUrl(selectedPost?.linkUrl);
 
   return (
     <AppShell
@@ -576,10 +759,16 @@ export function AnnouncementScreen({ postId }: { postId: string | null }) {
       showNav
       activeTab="updates"
       isOffline={isOffline}
+      maintenanceMessage={maintenanceMessage}
       mainTestId="screen-announcement"
     >
-      {session.status === 'loading' && (
-        <StatePanel kind="loading" title="Loading updates" message="Checking for center announcements…" />
+      {pauseAnnouncements && (
+        <StatePanel
+          kind="warning"
+          title="Announcement alerts paused"
+          message="Push notifications for new announcements are temporarily paused by your administrator. Cached and published posts remain readable here."
+          testId="announcements-paused-banner"
+        />
       )}
 
       {isOffline && (
@@ -591,34 +780,66 @@ export function AnnouncementScreen({ postId }: { postId: string | null }) {
       )}
 
       {postId ? (
-        selectedPost ? (
-          <article className="card">
-            <h1>{selectedPost.deleted ? 'Announcement removed' : selectedPost.title}</h1>
+        singlePost.status === 'loading' ? (
+          <StatePanel kind="loading" title="Loading announcement" message="Fetching announcement details…" />
+        ) : singlePost.status === 'error' ? (
+          <StatePanel
+            kind="error"
+            title="Could not load announcement"
+            message={singlePost.error ?? 'Unable to load this announcement right now.'}
+            onRetry={singlePost.retry}
+          />
+        ) : !selectedPost || selectedPost.deleted ? (
+          <StatePanel
+            kind="empty"
+            title="Announcement unavailable"
+            message={
+              singlePost.lockedReason ??
+              'This announcement was deleted or is no longer accessible to your account.'
+            }
+            testId="announcement-unavailable"
+          />
+        ) : (
+          <article className="card" data-testid="announcement-detail">
+            <div className="row-between">
+              <h1>{selectedPost.title}</h1>
+              {(selectedPost.acked || ackedLocalIds.has(selectedPost.id)) && (
+                <span className="badge badge--saved" data-testid="post-acknowledged-badge">
+                  <CheckCircle2 size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Acknowledged</span>
+                </span>
+              )}
+            </div>
             <p className="caption tabular-nums">Published {selectedPost.publishAt.slice(0, 10)}</p>
-            <p>{selectedPost.deleted ? 'This announcement was deleted by staff.' : selectedPost.body}</p>
-            {ackNote && <StateMessage state="error" message={ackNote} />}
-            {!selectedPost.deleted && (
+            <p style={{ whiteSpace: 'pre-wrap' }}>
+              <SafeTextWithLinks text={selectedPost.body} />
+            </p>
+            {singlePostSafeLink && (
+              <a
+                href={singlePostSafeLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn--secondary"
+                data-testid="announcement-external-link"
+              >
+                <ExternalLink size={18} strokeWidth={1.75} aria-hidden="true" />
+                <span>Open attached link</span>
+              </a>
+            )}
+            {ackMutation.error && <StateMessage state="error" message={ackMutation.error} />}
+            {!(selectedPost.acked || ackedLocalIds.has(selectedPost.id)) && (
               <button
                 type="button"
                 className="btn btn--gold"
                 data-testid="acknowledge-post"
-                onClick={() =>
-                  setAckNote(
-                    'Announcement acknowledgement hook (useAcknowledgePost) is pending in apps/mobile/src/data/hooks.ts.',
-                  )
-                }
+                disabled={ackMutation.state === 'saving' || isOffline}
+                onClick={() => { void handleAck(selectedPost.id); }}
               >
                 <CheckCircle2 size={20} strokeWidth={1.75} aria-hidden="true" />
-                <span>Acknowledge</span>
+                <span>{ackMutation.state === 'saving' ? 'Saving…' : 'Acknowledge'}</span>
               </button>
             )}
           </article>
-        ) : (
-          <StatePanel
-            kind="empty"
-            title="Announcement not loaded"
-            message="Live announcement sync hook (useAnnouncement) is pending in apps/mobile/src/data/hooks.ts, and this announcement is not in the local cache."
-          />
         )
       ) : (
         <section className="stack-md">
@@ -628,36 +849,101 @@ export function AnnouncementScreen({ postId }: { postId: string | null }) {
               <button
                 type="button"
                 className="chip"
-                aria-pressed={filter === 'all'}
-                onClick={() => setFilter('all')}
+                aria-pressed={filter === 'active'}
+                onClick={() => setFilter('active')}
               >
-                All cached
+                Active
               </button>
               <button
                 type="button"
                 className="chip"
-                aria-pressed={filter === 'active'}
-                onClick={() => setFilter('active')}
+                aria-pressed={filter === 'all'}
+                onClick={() => setFilter('all')}
               >
-                Active only
+                All
               </button>
             </div>
           </div>
 
-          {visiblePosts.length === 0 ? (
+          {allPosts.status === 'loading' && (
+            <StatePanel kind="loading" title="Loading updates" message="Checking for center announcements…" />
+          )}
+
+          {allPosts.status === 'error' && allPosts.error && (
+            <StatePanel
+              kind="error"
+              title="Could not sync updates"
+              message={allPosts.error}
+              onRetry={allPosts.retry}
+            />
+          )}
+
+          {allPosts.status !== 'loading' && visiblePosts.length === 0 ? (
             <StatePanel
               kind="empty"
-              title="No announcements cached yet"
-              message="No announcement was selected, and the live updates sync hook (useAnnouncements) is pending in apps/mobile/src/data/hooks.ts."
+              title="No announcements yet"
+              message="Announcements from your center in-charge or administrator will appear here."
+              onRetry={allPosts.retry}
             />
           ) : (
-            visiblePosts.map((post) => (
-              <article key={post.id} className="card">
-                <h2>{post.deleted ? 'Announcement removed' : post.title}</h2>
-                <p className="caption tabular-nums">{post.publishAt.slice(0, 10)}</p>
-                <p>{post.deleted ? 'This announcement was removed by staff.' : post.body}</p>
-              </article>
-            ))
+            visiblePosts.map((post) => {
+              const postLink = isSafeHttpsUrl(post.linkUrl);
+              const isAcked = Boolean(post.acked || ackedLocalIds.has(post.id));
+              return (
+                <article key={post.id} className="card" data-testid={`announcement-card-${post.id}`}>
+                  <div className="row-between">
+                    <h2>{post.deleted ? 'Announcement removed' : post.title}</h2>
+                    {!post.deleted && isAcked && (
+                      <span className="badge badge--saved">
+                        <CheckCircle2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                        <span>Acknowledged</span>
+                      </span>
+                    )}
+                  </div>
+                  <p className="caption tabular-nums">{post.publishAt.slice(0, 10)}</p>
+                  <p style={{ whiteSpace: 'pre-wrap' }}>
+                    {post.deleted ? (
+                      'This announcement was removed by staff.'
+                    ) : (
+                      <SafeTextWithLinks text={post.body} />
+                    )}
+                  </p>
+                  {!post.deleted && postLink && (
+                    <a
+                      href={postLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="link-inline"
+                    >
+                      <ExternalLink size={16} strokeWidth={1.75} aria-hidden="true" />
+                      <span>Open link</span>
+                    </a>
+                  )}
+                  {!post.deleted && (
+                    <div className="row-wrap">
+                      <button
+                        type="button"
+                        className="btn btn--secondary"
+                        onClick={() => navigateTo(`/announcements?postId=${encodeURIComponent(post.id)}`)}
+                      >
+                        Open
+                      </button>
+                      {!isAcked && (
+                        <button
+                          type="button"
+                          className="btn btn--gold"
+                          disabled={ackMutation.state === 'saving' || isOffline}
+                          onClick={() => { void handleAck(post.id); }}
+                        >
+                          <CheckCircle2 size={18} strokeWidth={1.75} aria-hidden="true" />
+                          <span>Acknowledge</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            })
           )}
         </section>
       )}
@@ -665,7 +951,13 @@ export function AnnouncementScreen({ postId }: { postId: string | null }) {
   );
 }
 
-export function PrivacyPage({ terms = false }: { terms?: boolean }) {
+export function PrivacyPage({
+  terms = false,
+  maintenanceMessage = null,
+}: {
+  terms?: boolean;
+  maintenanceMessage?: string | null;
+}) {
   return (
     <AppShell
       title={terms ? 'Terms of Use' : 'Privacy Policy'}
@@ -673,6 +965,7 @@ export function PrivacyPage({ terms = false }: { terms?: boolean }) {
       showBack
       backTo="/"
       singleColumn
+      maintenanceMessage={maintenanceMessage}
       mainTestId={terms ? 'page-terms' : 'page-privacy'}
     >
       {terms ? (
@@ -699,18 +992,15 @@ export function PrivacyPage({ terms = false }: { terms?: boolean }) {
               Center and batch announcements are one-way staff updates. Accounts may be suspended or expired by authorized staff if required.
             </p>
           </section>
-          <div className="banner banner--warning" role="status">
-            <strong>Pending final publication</strong>
-            <p className="caption">
-              Organization legal entity name, grievance contact email, and lawyer-reviewed final Terms text are pending owner publication before production launch.
-            </p>
-          </div>
+          <p className="caption">
+            Terms version v1 · Contact your center in-charge or administrator for program and account questions.
+          </p>
         </article>
       ) : (
         <article className="card stack-md">
           <h1>Privacy Policy</h1>
           <p className="muted">
-            This summary describes how the current Sadhana app handles your information.
+            This policy explains how Sadhana handles your account and daily practice information.
           </p>
           <section className="stack-sm">
             <h2>1. Information stored</h2>
@@ -721,21 +1011,18 @@ export function PrivacyPage({ terms = false }: { terms?: boolean }) {
           <section className="stack-sm">
             <h2>2. Notifications &amp; offline storage</h2>
             <p>
-              If you enable reminders on Android, a hashed device notification token is registered to deliver generic reminders with no personal names or scores. Unsent offline card drafts are stored locally on your device until synced. Error monitoring receives no personal data.
+              If you enable notifications on Android, a hashed device token is registered to deliver reminders and center announcements with no personal names or scores. Unsent offline card drafts are stored locally on your device until synced. Error reporting receives no personal data.
             </p>
           </section>
           <section className="stack-sm">
             <h2>3. Your choices &amp; deletion</h2>
             <p>
-              You can review login history, manage reminder consent, sign out on this device or all devices, and request permanent account deletion after re-authentication, which removes your profile, cards, and consent records.
+              You can review login history, manage reminder and announcement preferences separately, sign out on this device or all devices, and request permanent account deletion after re-authentication, which removes your profile, cards, and consent records.
             </p>
           </section>
-          <div className="banner banner--warning" role="status">
-            <strong>Pending final publication</strong>
-            <p className="caption">
-              Organization legal entity name, grievance contact email, and lawyer-reviewed final Privacy Policy text are pending owner publication before production launch.
-            </p>
-          </div>
+          <p className="caption">
+            Privacy policy version v1 · Contact your center in-charge or administrator for privacy or account-deletion assistance.
+          </p>
         </article>
       )}
     </AppShell>
@@ -767,7 +1054,7 @@ export function EmbeddedBrowserScreen() {
         <a
           className="btn btn--gold btn--full"
           data-testid="open-in-chrome"
-          href="https://app.sadhana.example/auth/callback"
+          href={typeof window !== 'undefined' ? window.location.href : '/'}
         >
           <ExternalLink size={20} strokeWidth={1.75} aria-hidden="true" />
           <span>Open in Chrome</span>

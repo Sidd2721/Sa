@@ -14,7 +14,7 @@ import {
   Sunrise,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { useSaveDailyCard, useSession, useToday } from '../data/hooks';
+import { useQueuedCards, useSaveDailyCard, useSession, useToday } from '../data/hooks';
 import { AppShell } from '../ui/AppShell';
 import { StatePanel } from '../ui/StatePanel';
 import {
@@ -22,7 +22,6 @@ import {
   emptyDailyCardForm,
   formatEntrySummary,
   fromServerEntryPayload,
-  readQueuedCardsForUser,
   toServerEntryPayload,
   type DailyCardForm,
   type MorningProgramChoice,
@@ -49,9 +48,10 @@ function formatDateLabel(dateStr: DateString, todayStr: DateString): string {
   return '2 days ago';
 }
 
-export function TodayScreen() {
+export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?: string | null }) {
   const session = useSession();
   const saveDailyCard = useSaveDailyCard();
+  const queuedCardsHook = useQueuedCards();
 
   const initialDate = useMemo(() => {
     const param = new URLSearchParams(window.location.search).get('date');
@@ -68,7 +68,6 @@ export function TodayScreen() {
   const [form, setForm] = useState<DailyCardForm>(emptyDailyCardForm);
   const [writeState, setWriteState] = useState<CardWriteState>('idle');
   const [writeError, setWriteError] = useState<string | null>(null);
-  const [queuedCount, setQueuedCount] = useState(0);
   const [conflictServerEntry, setConflictServerEntry] = useState<Record<string, unknown> | null>(null);
   const [clientVersion, setClientVersion] = useState(0);
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
@@ -99,26 +98,48 @@ export function TodayScreen() {
     [todayIst],
   );
 
+  const queuedItems = queuedCardsHook.data ?? [];
+  const queuedCount = queuedItems.length;
+  const queuedOutsideWindow = useMemo(
+    () =>
+      queuedItems
+        .filter(
+          (item) =>
+            Boolean(item.lockedReason) ||
+            item.payload.cardDate < addDays(todayIst, -2) ||
+            item.payload.cardDate > todayIst,
+        )
+        .map((item) => ({
+          cardDate: item.payload.cardDate,
+          summary: formatEntrySummary(item.payload.entry),
+          reason:
+            item.lockedReason ??
+            'Outside the 3-day editing window (IST). Ask your center in-charge to unlock this date.',
+        })),
+    [queuedItems, todayIst],
+  );
+
   useEffect(() => {
-    let active = true;
-    void (async () => {
-      const items = await readQueuedCardsForUser(userId);
-      if (!active) return;
-      setQueuedCount(items.length);
-      const match = items.find((item) => item.payload.cardDate === selectedDate);
-      if (match) {
-        setForm(fromServerEntryPayload(match.payload.entry, match.payload.markComplete));
-        setClientVersion(match.payload.clientVersion);
-        setWriteState('queued');
+    const match = queuedItems.find((item) => item.payload.cardDate === selectedDate);
+    if (match) {
+      setForm(fromServerEntryPayload(match.payload.entry, match.payload.markComplete));
+      setClientVersion(match.conflict?.serverVersion ?? match.payload.clientVersion);
+      if (match.conflict) {
+        setConflictServerEntry(match.conflict.serverEntry ?? null);
+        setWriteState('conflict');
+        setWriteError(match.lastError ?? 'Another save updated this card on the server while your phone had edits.');
       } else {
-        setForm(emptyDailyCardForm);
-        setWriteState('idle');
+        setConflictServerEntry(null);
+        setWriteState('queued');
+        setWriteError(match.lockedReason ?? null);
       }
+    } else {
+      setForm(emptyDailyCardForm);
+      setWriteState('idle');
       setWriteError(null);
       setConflictServerEntry(null);
-    })();
-    return () => { active = false; };
-  }, [selectedDate, userId]);
+    }
+  }, [queuedItems, selectedDate]);
 
   const handleSave = async () => {
     if (!editable) return;
@@ -150,8 +171,7 @@ export function TodayScreen() {
         },
         queueId,
       );
-      const items = await queue.forUser(userId);
-      setQueuedCount(items.length);
+      queuedCardsHook.retry();
       setWriteState('queued');
       return;
     }
@@ -167,8 +187,7 @@ export function TodayScreen() {
       if (typeof result.version === 'number') setClientVersion(result.version);
       if (userId) {
         await queue.removeAfterConfirmed(userId, queueId);
-        const items = await queue.forUser(userId);
-        setQueuedCount(items.length);
+        queuedCardsHook.retry();
       }
       setWriteState('saved');
       return;
@@ -186,8 +205,7 @@ export function TodayScreen() {
         },
         queueId,
       );
-      const items = await queue.forUser(userId);
-      setQueuedCount(items.length);
+      queuedCardsHook.retry();
     }
 
     if (result?.conflict || saveDailyCard.state === 'conflict') {
@@ -242,6 +260,7 @@ export function TodayScreen() {
       showNav
       activeTab="card"
       isOffline={isOffline}
+      maintenanceMessage={maintenanceMessage}
       mainTestId="screen-card"
     >
       {/* Date Selector */}
@@ -269,13 +288,29 @@ export function TodayScreen() {
       {/* Scoring Status Banner (compact above form so Sticky Save Bar clears floating nav) */}
       <div className="banner banner--warning" data-testid="scoring-blocked-banner" role="status">
         <div className="row-between">
-          <strong>Scoring: BLOCKED / TEST_ONLY</strong>
-          <span className="badge badge--blocked">Official chart missing</span>
+          <strong>Provisional scores: official chart pending</strong>
+          <span className="badge badge--gold">Provisional</span>
         </div>
         <p className="caption">
-          Dimension totals show — until official batch charts are supplied.
+          Dimension totals show — until the official batch chart is published.
         </p>
       </div>
+
+      {queuedOutsideWindow.length > 0 && (
+        <section className="banner banner--warning" data-testid="queued-locked-cards" role="status">
+          <strong>Queued cards waiting for date unlock</strong>
+          <p className="caption">
+            These drafts stay safely on your phone and are never deleted. Ask your center in-charge to unlock the date so they can sync:
+          </p>
+          <ul className="stack-sm" style={{ margin: 0, paddingLeft: '1.15rem' }}>
+            {queuedOutsideWindow.map((item) => (
+              <li key={item.cardDate} className="caption">
+                <strong className="tabular-nums">{item.cardDate}</strong> ({item.summary}) — {item.reason}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {isOffline && (
         <StatePanel
@@ -309,6 +344,7 @@ export function TodayScreen() {
           title="Saved on this phone, not yet sent"
           message={`Stored safely on this phone (${queuedCount || 1} queued). It remains here until sent and confirmed.`}
           testId="today-state-queued"
+          {...(!isOffline ? { onRetry: () => { void queuedCardsHook.drainNow(); }, retryLabel: 'Sync now' } : {})}
         />
       )}
 
@@ -830,8 +866,9 @@ export function TodayScreen() {
       <section className="card card--compact" aria-label="Score dimensions">
         <div className="row-between">
           <h3>Score dimensions</h3>
-          <span className="badge badge--blocked">BLOCKED / TEST_ONLY</span>
+          <span className="badge badge--gold">Provisional</span>
         </div>
+        <p className="caption">Provisional scores: official chart pending.</p>
         <div className="score-grid">
           {(['Soul', 'Body', 'Seva', 'Reading', 'Hearing'] as const).map((dim) => (
             <div key={dim} className="score-tile">

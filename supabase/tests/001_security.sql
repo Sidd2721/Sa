@@ -1,6 +1,6 @@
 begin;
-select plan(22);
-select ok((select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity) >= 25, 'all public tables have RLS');
+select plan(36);
+select ok((select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity) >= 27, 'all public tables have RLS');
 select ok(has_schema_privilege('anon', 'public', 'USAGE'), 'anon has explicit schema usage');
 select ok(has_schema_privilege('authenticated', 'public', 'USAGE'), 'authenticated has explicit schema usage');
 select ok(has_function_privilege('authenticated', 'public.save_sadhana_entry(date,jsonb,boolean,bigint)', 'EXECUTE'), 'authenticated can call save function');
@@ -8,6 +8,8 @@ select ok(has_function_privilege('anon', 'public.save_sadhana_entry(date,jsonb,b
 select ok(has_table_privilege('authenticated', 'public.cards', 'INSERT') = false, 'authenticated cannot insert cards directly');
 select ok(has_table_privilege('authenticated', 'public.profiles', 'UPDATE') = false, 'authenticated cannot update profiles directly');
 select ok(has_table_privilege('authenticated', 'public.audit_log', 'DELETE') = false, 'audit log cannot be deleted by clients');
+select ok(has_table_privilege('authenticated', 'public.app_config', 'INSERT') = false, 'authenticated cannot insert app_config directly');
+select ok(has_table_privilege('authenticated', 'public.rescore_runs', 'INSERT') = false, 'authenticated cannot insert rescore_runs directly');
 select ok(has_function_privilege('authenticated', 'public.get_center_scores(date)', 'EXECUTE'), 'authenticated can call get_center_scores');
 select ok(has_function_privilege('anon', 'public.get_center_scores(date)', 'EXECUTE') = false, 'anon cannot call get_center_scores');
 select ok(has_function_privilege('authenticated', 'public.get_card_lock_status(date)', 'EXECUTE'), 'authenticated can call get_card_lock_status');
@@ -22,5 +24,17 @@ select ok(has_function_privilege('authenticated', 'public.admin_delete_syllabus_
 select ok(has_function_privilege('anon', 'public.admin_delete_syllabus_item(uuid)', 'EXECUTE') = false, 'anon cannot call admin_delete_syllabus_item');
 select ok(has_function_privilege('authenticated', 'public.mark_syllabus_progress(uuid,uuid,boolean)', 'EXECUTE'), 'authenticated can call mark_syllabus_progress');
 select ok(has_function_privilege('anon', 'public.mark_syllabus_progress(uuid,uuid,boolean)', 'EXECUTE') = false, 'anon cannot call mark_syllabus_progress');
+select ok(has_function_privilege('anon', 'public.get_app_runtime_config()', 'EXECUTE'), 'anon can call get_app_runtime_config');
+select ok(has_function_privilege('authenticated', 'public.get_app_runtime_config()', 'EXECUTE'), 'authenticated can call get_app_runtime_config');
+select ok(has_function_privilege('anon', 'public.admin_set_app_config(text,integer,text,text,boolean,boolean,boolean)', 'EXECUTE') = false, 'anon cannot call admin_set_app_config');
+select ok(has_function_privilege('anon', 'public.update_my_notification_prefs(boolean,boolean)', 'EXECUTE') = false, 'anon cannot call update_my_notification_prefs');
+select ok(has_function_privilege('anon', 'public.get_post_by_id(uuid)', 'EXECUTE') = false, 'anon cannot call get_post_by_id');
+select ok(has_function_privilege('anon', 'public.record_login_event(text)', 'EXECUTE') = false, 'anon cannot call record_login_event');
+select ok(has_function_privilege('anon', 'public.get_my_login_history(integer)', 'EXECUTE') = false, 'anon cannot call get_my_login_history');
+select ok(has_function_privilege('anon', 'public.get_staff_devotees(text,text,uuid,uuid,integer,integer)', 'EXECUTE') = false, 'anon cannot call get_staff_devotees');
+select ok(has_function_privilege('anon', 'public.preview_rescore(uuid,date,date)', 'EXECUTE') = false, 'anon cannot call preview_rescore');
+select ok(has_function_privilege('anon', 'public.apply_rescore(uuid,date,date)', 'EXECUTE') = false, 'anon cannot call apply_rescore');
+select ok(has_function_privilege('anon', 'public.rollback_rescore(uuid)', 'EXECUTE') = false, 'anon cannot call rollback_rescore');
+select ok(has_function_privilege('anon', 'public.complete_staff_totp_enrollment()', 'EXECUTE') = false, 'anon cannot call complete_staff_totp_enrollment');
 select * from finish();
 rollback;

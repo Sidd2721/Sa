@@ -1,5 +1,5 @@
 /* Sadhana Mobile Layout & Bento Styles — Peacock Dawn v4
- * Light theme only, container-queried bento tiles, 360px & 200% font safe, reduced-motion aware.
+ * Light & dark theme, container-queried bento tiles, 360px & 200% font safe, reduced-motion aware.
  */
 
 *,
@@ -208,7 +208,7 @@ p {
 
 .card--hero {
   grid-column: 1 / -1;
-  background: linear-gradient(155deg, rgba(255, 253, 246, 0.92) 0%, rgba(251, 244, 223, 0.88) 100%);
+  background: linear-gradient(155deg, var(--hero-start) 0%, var(--hero-end) 100%);
   border-radius: var(--radius-hero);
   border: 1px solid var(--glass-hairline-gold);
   border-top: 4px solid var(--kumkum);
@@ -578,6 +578,14 @@ button:disabled {
   color: var(--teal);
   font-weight: 600;
   text-underline-offset: 3px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.link-https {
+  display: inline;
+  min-height: auto;
+  word-break: break-word;
 }
 
 /* Forms & Inputs */
@@ -617,6 +625,8 @@ select {
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
+  scroll-margin-top: 72px;
+  scroll-margin-bottom: 160px;
 }
 
 textarea {
@@ -1035,7 +1045,7 @@ select:disabled {
 
 /* Loading Skeletons */
 .skeleton {
-  background: linear-gradient(90deg, var(--bg-surface-subtle) 25%, #F0E6CE 50%, var(--bg-surface-subtle) 75%);
+  background: linear-gradient(90deg, var(--bg-surface-subtle) 25%, var(--shimmer-mid) 50%, var(--bg-surface-subtle) 75%);
   background-size: 200% 100%;
   border-radius: var(--radius-control);
   animation: dawn-shimmer 1.4s ease-in-out infinite;

@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { buildCorsHeaders, denoEnvObject } from '../_shared/cors.ts';
 
 type DeleteRequest = {
   provider: 'email' | 'google';
@@ -8,27 +9,6 @@ type DeleteRequest = {
 };
 
 const MAX_REAUTH_AGE_SECONDS = 900;
-
-function corsHeaders(request: Request): Record<string, string> {
-  const origin = request.headers.get('Origin') ?? '';
-  const configured = (Deno.env.get('ALLOWED_ORIGINS') ?? '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const isAllowed =
-    Boolean(origin) &&
-    (configured.includes(origin) ||
-      origin === 'capacitor://localhost' ||
-      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin) ||
-      (configured.length === 0 && /^https:\/\/[a-z0-9.-]+\.workers\.dev$/i.test(origin)));
-  const headers: Record<string, string> = {
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-    'Vary': 'Origin',
-  };
-  if (isAllowed) headers['Access-Control-Allow-Origin'] = origin;
-  return headers;
-}
 
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
   const parts = token.split('.');
@@ -50,11 +30,14 @@ function isRecentTimestamp(unixSeconds: unknown): boolean {
 }
 
 Deno.serve(async (request) => {
-  const cors = corsHeaders(request);
-  const json = (body: unknown, status = 200) => Response.json(body, { status, headers: cors });
+  const cors = buildCorsHeaders(request, denoEnvObject());
+  const json = (body: unknown, status = 200) => Response.json(body, { status, headers: cors.headers });
 
+  if (!cors.allowed) {
+    return json({ error: 'origin_not_allowed' }, 403);
+  }
   if (request.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: cors });
+    return new Response(null, { status: 204, headers: cors.headers });
   }
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
 

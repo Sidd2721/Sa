@@ -1,13 +1,21 @@
 import { addDays, indiaDate, weekStart, type DateString } from '@sadhana/shared';
 import { ArrowLeft, ArrowRight, Award, Users } from 'lucide-react';
 import { useState } from 'react';
-import { useCenterScores, useSession } from '../data/hooks';
+import { useCenterScores, useSession, useToday } from '../data/hooks';
 import { AppShell } from '../ui/AppShell';
 import { StatePanel } from '../ui/StatePanel';
 
-export function CenterScoresScreen() {
+function cleanCenterNotice(reason: string | null | undefined): string {
+  if (!reason || /TEST_ONLY|BLOCKED/i.test(reason)) {
+    return 'Provisional scores: official chart pending. Center averages display — until the official chart is published and center statistics are refreshed.';
+  }
+  return reason;
+}
+
+export function CenterScoresScreen({ maintenanceMessage = null }: { maintenanceMessage?: string | null }) {
   const session = useSession();
-  const todayIst = indiaDate(new Date()) as DateString;
+  const todayHook = useToday();
+  const todayIst = (todayHook.data?.date as DateString | undefined) ?? (indiaDate(new Date()) as DateString);
   const currentWeekStart = weekStart(todayIst);
   const [selectedWeekStart, setSelectedWeekStart] = useState<DateString>(currentWeekStart);
   const centerScores = useCenterScores(selectedWeekStart);
@@ -28,6 +36,7 @@ export function CenterScoresScreen() {
       showNav
       activeTab="today"
       isOffline={isOffline}
+      maintenanceMessage={maintenanceMessage}
       mainTestId="screen-center-scores"
     >
       {(session.status === 'loading' || centerScores.status === 'loading') && (
@@ -57,12 +66,11 @@ export function CenterScoresScreen() {
       {showBlockedScoring && (
         <div className="banner banner--warning" data-testid="center-scores-blocked" role="status">
           <div className="row-between">
-            <strong>Center scoring: BLOCKED / TEST_ONLY</strong>
-            <span className="badge badge--blocked">Official chart missing</span>
+            <strong>Provisional scores: official chart pending</strong>
+            <span className="badge badge--gold">Provisional</span>
           </div>
           <p className="caption">
-            {centerScores.lockedReason ??
-              'Center averages show — until official batch score charts are supplied and center statistics are refreshed.'}
+            {cleanCenterNotice(centerScores.lockedReason)}
           </p>
         </div>
       )}
@@ -121,7 +129,7 @@ export function CenterScoresScreen() {
           <StatePanel
             kind="empty"
             title="No center statistics for this week"
-            message={centerScores.lockedReason ?? 'Center statistics for this week have not been computed yet.'}
+            message={cleanCenterNotice(centerScores.lockedReason)}
           />
         )}
 

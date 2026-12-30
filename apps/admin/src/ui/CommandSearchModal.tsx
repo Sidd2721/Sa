@@ -20,7 +20,7 @@ const SECTION_COMMANDS: readonly { id: AdminSection; label: string }[] = [
   { id: 'audit', label: 'Audit log' },
   { id: 'updates', label: 'Updates' },
   { id: 'compose', label: 'Compose announcement' },
-  { id: 'syllabus', label: 'Syllabus' },
+  { id: 'settings', label: 'Settings & support' },
 ];
 
 export function CommandSearchModal({
@@ -66,14 +66,20 @@ export function CommandSearchModal({
         section: item.id,
       }));
 
-    // Strictly scoped to already-loaded staff-scoped devotees in workspace.dataset
     const devoteeHits: CommandHit[] = workspace.dataset.devotees
-      .filter((d) => !q || d.displayName.toLowerCase().includes(q) || d.email.toLowerCase().includes(q) || d.centerName.toLowerCase().includes(q))
+      .filter(
+        (d) =>
+          !q
+          || d.displayName.toLowerCase().includes(q)
+          || d.email.toLowerCase().includes(q)
+          || d.centerName.toLowerCase().includes(q)
+          || (d.supportCode ? d.supportCode.toLowerCase().includes(q) : false),
+      )
       .slice(0, 8)
       .map((d) => ({
         id: `dev-${d.userId}`,
         label: `${d.displayName} (${d.email})`,
-        category: d.centerName || 'Devotee',
+        category: `${d.centerName || 'Devotee'}${d.supportCode ? ` · Code ${d.supportCode}` : ''}`,
         section: 'devotee-profile',
         devoteeId: d.userId,
       }));
@@ -124,7 +130,7 @@ export function CommandSearchModal({
         </div>
 
         <label className="field">
-          Search your center scope (devotees, sections, updates)
+          Search devotees, support codes, sections, or updates
           <input
             ref={inputRef}
             type="search"
@@ -137,7 +143,7 @@ export function CommandSearchModal({
                 choose(hits[0]);
               }
             }}
-            placeholder="Type a devotee name, email, or screen…"
+            placeholder="Name, email, support code, or section…"
           />
         </label>
 

@@ -25,6 +25,7 @@ async function getAccessToken(account: ServiceAccount): Promise<string> {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
+    signal: AbortSignal.timeout(8000),
   });
   if (!response.ok) throw new Error(`firebase_oauth_${response.status}`);
   const payload = await response.json() as { access_token?: string; expires_in?: number };
@@ -41,7 +42,10 @@ export function getFirebaseProjectId(): string {
   return account.project_id;
 }
 
-export async function sendFcmMessage(token: string, message: Readonly<{ title: string; body: string; route: string; postId?: string }>): Promise<FcmResult> {
+export async function sendFcmMessage(
+  token: string,
+  message: Readonly<{ title: string; body: string; route: string; postId?: string }>,
+): Promise<FcmResult> {
   const raw = Deno.env.get('FIREBASE_SERVICE_ACCOUNT_JSON');
   if (!raw) throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON_missing');
   const account = JSON.parse(raw) as ServiceAccount;
@@ -55,21 +59,31 @@ export async function sendFcmMessage(token: string, message: Readonly<{ title: s
       android: { priority: 'high', notification: { channel_id: 'sadhana-announcements' } },
     },
   });
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
     const response = await fetch(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`, {
       method: 'POST',
       headers: { authorization: `Bearer ${await getAccessToken(account)}`, 'content-type': 'application/json' },
       body: requestBody,
+      signal: AbortSignal.timeout(8000),
     });
     if (response.ok) return { ok: true, invalidToken: false };
     const payload = await response.json().catch(() => ({})) as { error?: { status?: string } };
     const errorCode = payload.error?.status ?? `FCM_${response.status}`;
     const retryable = response.status === 429 || response.status >= 500;
-    if (retryable && attempt < 2) {
-      await new Promise((resolve) => setTimeout(resolve, 250 * (2 ** attempt)));
+    if (retryable && attempt < 3) {
+      const retryAfter = Number(response.headers.get('retry-after'));
+      const baseDelay = Number.isFinite(retryAfter) && retryAfter > 0
+        ? Math.min(retryAfter * 1000, 5000)
+        : 250 * (2 ** attempt);
+      const jitter = Math.floor(Math.random() * 150);
+      await new Promise((resolve) => setTimeout(resolve, baseDelay + jitter));
       continue;
     }
-    return { ok: false, invalidToken: response.status === 404 || response.status === 410 || errorCode === 'UNREGISTERED', errorCode };
+    return {
+      ok: false,
+      invalidToken: response.status === 404 || response.status === 410 || errorCode === 'UNREGISTERED',
+      errorCode,
+    };
   }
   return { ok: false, invalidToken: false, errorCode: 'fcm_retry_exhausted' };
 }

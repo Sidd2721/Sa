@@ -8,28 +8,93 @@ import { AdminSignIn } from './screens/AdminSignIn';
 import { DashboardScreen } from './screens/DashboardScreen';
 import { ThemeToggle } from './ui/ThemeToggle';
 import { isTestOnlyPreviewAllowed } from './ui/adminData';
-import { getCurrentStaffContext, signOutStaff } from './auth/client';
+import { getCurrentStaffContext, restoreStaffSession, signOutStaff } from './auth/client';
 
 type AuthState = {
+  checking: boolean;
   signedIn: boolean;
   aal: 'aal1' | 'aal2';
   role: 'devotee' | 'in_charge' | 'admin';
+  centerId: string | null;
   active: boolean;
   accessUntil: string | null;
+  forbiddenReason: string | null;
 };
 
 export function App() {
   const previewAllowed = useMemo(() => isTestOnlyPreviewAllowed(), []);
   const [auth, setAuth] = useState<AuthState>(() => ({
+    checking: !previewAllowed,
     signedIn: previewAllowed,
     aal: previewAllowed ? 'aal2' : 'aal1',
     role: previewAllowed ? 'admin' : 'devotee',
+    centerId: null,
     active: true,
     accessUntil: null,
+    forbiddenReason: null,
   }));
-  const [staffEmail, setStaffEmail] = useState<string | null>(() => (previewAllowed ? 'admin1@test.invalid' : null));
+  const [staffEmail, setStaffEmail] = useState<string | null>(() => (previewAllowed ? 'Staff preview' : null));
   const lastActivityRef = useRef<number>(Date.now());
   const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (previewAllowed) return undefined;
+    let mounted = true;
+    void restoreStaffSession().then((restored) => {
+      if (!mounted) return;
+      if (restored.kind === 'signed_out') {
+        setStaffEmail(null);
+        setAuth({
+          checking: false,
+          signedIn: false,
+          aal: 'aal1',
+          role: 'devotee',
+          centerId: null,
+          active: true,
+          accessUntil: null,
+          forbiddenReason: null,
+        });
+      } else if (restored.kind === 'totp_required') {
+        setStaffEmail(restored.email);
+        setAuth({
+          checking: false,
+          signedIn: true,
+          aal: 'aal1',
+          role: 'in_charge',
+          centerId: null,
+          active: true,
+          accessUntil: null,
+          forbiddenReason: null,
+        });
+      } else if (restored.kind === 'forbidden') {
+        setStaffEmail(restored.email);
+        setAuth({
+          checking: false,
+          signedIn: true,
+          aal: 'aal2',
+          role: 'devotee',
+          centerId: null,
+          active: false,
+          accessUntil: null,
+          forbiddenReason: restored.reason,
+        });
+      } else {
+        lastActivityRef.current = Date.now();
+        setStaffEmail(restored.email);
+        setAuth({
+          checking: false,
+          signedIn: true,
+          aal: 'aal2',
+          role: restored.context.role,
+          centerId: restored.context.center_id,
+          active: true,
+          accessUntil: null,
+          forbiddenReason: null,
+        });
+      }
+    });
+    return () => { mounted = false; };
+  }, [previewAllowed]);
 
   useEffect(() => {
     if (!auth.signedIn) return undefined;
@@ -47,6 +112,17 @@ export function App() {
       window.removeEventListener('focus', touch);
     };
   }, [auth.signedIn]);
+
+  if (auth.checking) {
+    return (
+      <main className="auth-shell" data-testid="screen-auth-loading">
+        <div className="auth-card stack">
+          <h1>Sadhana Staff Dashboard</h1>
+          <p className="muted">Checking your staff session…</p>
+        </div>
+      </main>
+    );
+  }
 
   const idleMinutes = auth.signedIn ? Math.floor((now - lastActivityRef.current) / 60_000) : 0;
   const session: DashboardSession = {
@@ -74,11 +150,14 @@ export function App() {
     void signOutStaff();
     setStaffEmail(null);
     setAuth({
+      checking: false,
       signedIn: false,
       aal: 'aal1',
       role: 'devotee',
+      centerId: null,
       active: true,
       accessUntil: null,
+      forbiddenReason: null,
     });
   };
 
@@ -87,28 +166,39 @@ export function App() {
     if (email) setStaffEmail(email);
     void getCurrentStaffContext().then((context) => {
       setAuth({
+        checking: false,
         signedIn: true,
         aal: 'aal2',
         role: context.role,
+        centerId: context.center_id,
         active: true,
         accessUntil: null,
+        forbiddenReason: null,
       });
-    }).catch(() => {
-      setAuth({ signedIn: false, aal: 'aal1', role: 'devotee', active: true, accessUntil: null });
+    }).catch((cause) => {
+      setAuth({
+        checking: false,
+        signedIn: true,
+        aal: 'aal2',
+        role: 'devotee',
+        centerId: null,
+        active: false,
+        accessUntil: null,
+        forbiddenReason: cause instanceof Error ? cause.message : 'Staff role is required.',
+      });
     });
   };
 
   return (
     <div data-testid="dashboard-state">
       {gate === 'sign-in' && (
-        <AdminSignIn
-          onAuthenticated={completeStaffSignIn}
-        />
+        <AdminSignIn onAuthenticated={completeStaffSignIn} />
       )}
 
       {gate === 'totp' && (
         <AdminSignIn
           initialStep="totp-enrollment"
+          initialEmail={staffEmail ?? ''}
           onAuthenticated={completeStaffSignIn}
         />
       )}
@@ -120,7 +210,7 @@ export function App() {
               <h1>Session timed out</h1>
               <ThemeToggle />
             </div>
-            <p>For staff security, dashboard sessions expire after 30 minutes of inactivity. Sign in again with TOTP (aal2).</p>
+            <p>For staff security, dashboard sessions expire after 30 minutes of inactivity. Please sign in again with your authenticator code.</p>
             <button type="button" className="btn-primary" data-testid="idle-sign-in-again" onClick={signOut}>
               Sign in again
             </button>
@@ -135,7 +225,10 @@ export function App() {
               <h1>Access unavailable</h1>
               <ThemeToggle />
             </div>
-            <p>Staff access requires an active admin or in-charge role within your access_until window and verified TOTP (aal2).</p>
+            <p>
+              Staff dashboard access requires an active admin or center in-charge account within your allowed access dates and verified two-factor authentication.
+            </p>
+            {auth.forbiddenReason && <p className="muted">{auth.forbiddenReason}</p>}
             <button type="button" data-testid="forbidden-sign-out" onClick={signOut}>
               Return to sign in
             </button>
@@ -146,6 +239,7 @@ export function App() {
       {gate === 'dashboard' && (
         <DashboardScreen
           staffRole={auth.role === 'in_charge' ? 'in_charge' : 'admin'}
+          staffCenterId={auth.centerId}
           staffEmail={staffEmail}
           onSignOut={signOut}
         />

@@ -1,6 +1,84 @@
 export type AccountStatus = 'pending' | 'active' | 'suspended' | 'expired' | 'blocked';
-export type ConsentKind = 'privacy' | 'terms' | 'phone_sharing' | 'reminders' | 'guardian';
+export type ConsentKind = 'privacy' | 'terms' | 'phone_sharing' | 'reminders' | 'announcements' | 'guardian';
 export type Gate = 'sign-in' | 'consent' | 'profile' | 'guardian' | 'pending' | 'blocked' | 'reminders' | 'today';
+
+export const PUBLIC_MOBILE_ROUTES = [
+  '/sign-in',
+  '/sign-up',
+  '/auth/callback',
+  '/auth/confirm',
+  '/forgot-password',
+  '/reset-password',
+  '/privacy',
+  '/terms',
+  '/delete-account-request',
+] as const;
+
+export const SIGNED_IN_ESCAPE_ROUTES = [
+  '/delete-account',
+  '/settings/delete-account',
+  '/sign-out',
+] as const;
+
+function normalizePathname(pathname: string): string {
+  const trimmed = pathname.split('?')[0]?.trim() ?? '/';
+  if (trimmed.length > 1 && trimmed.endsWith('/')) return trimmed.slice(0, -1);
+  return trimmed || '/';
+}
+
+export function isPublicMobileRoute(pathname: string): boolean {
+  const normalized = normalizePathname(pathname);
+  return (PUBLIC_MOBILE_ROUTES as readonly string[]).includes(normalized);
+}
+
+export function isSignedInEscapeRoute(pathname: string): boolean {
+  const normalized = normalizePathname(pathname);
+  return (SIGNED_IN_ESCAPE_ROUTES as readonly string[]).includes(normalized);
+}
+
+export function compareAppVersions(a: string, b: string): number {
+  const parse = (value: string) =>
+    value
+      .trim()
+      .split('-')[0]!
+      .split('.')
+      .map((part) => {
+        const parsed = Number.parseInt(part, 10);
+        return Number.isFinite(parsed) ? parsed : 0;
+      });
+  const left = parse(a);
+  const right = parse(b);
+  const len = Math.max(left.length, right.length);
+  for (let i = 0; i < len; i += 1) {
+    const lv = left[i] ?? 0;
+    const rv = right[i] ?? 0;
+    if (lv < rv) return -1;
+    if (lv > rv) return 1;
+  }
+  return 0;
+}
+
+export function isVersionUpdateRequired(input: {
+  currentCode: number;
+  currentVersion: string;
+  minCode?: number | null;
+  minVersion?: string | null;
+}): boolean {
+  if (typeof input.minCode === 'number' && Number.isFinite(input.minCode) && input.minCode > input.currentCode) {
+    return true;
+  }
+  if (typeof input.minVersion === 'string' && input.minVersion.trim().length > 0) {
+    return compareAppVersions(input.currentVersion, input.minVersion) < 0;
+  }
+  return false;
+}
+
+export function formatSupportCode(userId: string | null | undefined): string | null {
+  if (!userId) return null;
+  const compact = userId.replace(/-/g, '').trim();
+  if (!compact) return null;
+  return compact.slice(0, 8).toUpperCase();
+}
 
 export type SessionSnapshot = {
   userId: string | null;
@@ -13,6 +91,12 @@ export type SessionSnapshot = {
   age: number | null;
   guardianConfirmed: boolean;
   remindersExplained: boolean;
+  remindersEnabled?: boolean;
+  announcementsEnabled?: boolean;
+  announcementsExplained?: boolean;
+  centerId?: string | null;
+  batchId?: string | null;
+  supportCode?: string | null;
 };
 
 /** Single ordered guard used by both apps on every start. Offline never becomes sign-out. */

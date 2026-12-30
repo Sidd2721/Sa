@@ -1,31 +1,86 @@
-import { useState } from 'react';
-import { beginStaffSignIn, verifyStaffTotp, type TotpChallenge } from '../auth/client';
+import { useCallback, useEffect, useState } from 'react';
+import { Copy, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
+import {
+  beginStaffSignIn,
+  completeStaffTotpEnrollment,
+  signOutStaff,
+  startStaffTotpEnrollment,
+  verifyStaffTotp,
+  type TotpChallenge,
+  type TotpEnrollmentData,
+} from '../auth/client';
 import { ThemeToggle } from '../ui/ThemeToggle';
+
+type SignInStep = 'password' | 'challenge' | 'enroll';
+
+function friendlyAuthError(message: string): string {
+  if (/invalid login credentials/i.test(message)) return 'Incorrect email or password.';
+  if (/staff_required/i.test(message)) return 'This account does not have active staff access.';
+  if (/staff_aal2_required/i.test(message)) return 'Two-factor authenticator verification is required.';
+  if (/invalid.*code|otp|totp/i.test(message)) return 'That 6-digit authenticator code was not accepted. Check your device clock and try again.';
+  if (/AUTH_NOT_CONFIGURED/i.test(message)) return 'Dashboard connection settings are missing for this environment.';
+  return message;
+}
 
 export function AdminSignIn({
   onAuthenticated,
   initialStep = 'password',
+  initialEmail = '',
 }: {
   onAuthenticated?: (email?: string) => void;
   initialStep?: 'password' | 'totp-enrollment';
+  initialEmail?: string;
 } = {}) {
-  const [email, setEmail] = useState('');
+  const [step, setStep] = useState<SignInStep>(initialStep === 'totp-enrollment' ? 'enroll' : 'password');
+  const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [challenge, setChallenge] = useState<TotpChallenge | null>(null);
-  const [enrollmentRequired, setEnrollmentRequired] = useState(initialStep === 'totp-enrollment');
+  const [enrollment, setEnrollment] = useState<TotpEnrollmentData | null>(null);
+  const [copiedSecret, setCopiedSecret] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
 
+  const beginEnrollmentFlow = useCallback(async () => {
+    setSaving(true);
+    setError(null);
+    setCopiedSecret(false);
+    setCode('');
+    try {
+      const started = await startStaffTotpEnrollment();
+      if (started.kind === 'challenge') {
+        setEnrollment(null);
+        setChallenge({ factorId: started.factorId, challengeId: started.challengeId });
+        setStep('challenge');
+      } else {
+        setChallenge(null);
+        setEnrollment(started);
+        setStep('enroll');
+      }
+    } catch (cause) {
+      setStep('enroll');
+      setError(friendlyAuthError(cause instanceof Error ? cause.message : 'Unable to start authenticator setup.'));
+    } finally {
+      setSaving(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (initialStep === 'totp-enrollment') {
+      void beginEnrollmentFlow();
+    }
+  }, [initialStep, beginEnrollmentFlow]);
+
   const submitPassword = async () => {
     setSaving(true);
     setError(null);
-    setEnrollmentRequired(false);
+    setEnrollment(null);
     try {
       const nextChallenge = await beginStaffSignIn(email, password);
       if (nextChallenge) {
         setChallenge(nextChallenge);
+        setStep('challenge');
       } else {
         setAuthenticated(true);
         onAuthenticated?.(email.trim().toLowerCase() || undefined);
@@ -33,10 +88,9 @@ export function AdminSignIn({
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Unable to sign in.';
       if (message.includes('TOTP_ENROLLMENT_REQUIRED')) {
-        setEnrollmentRequired(true);
-        setError('TOTP enrolment (aal2) is required before accessing the staff dashboard.');
+        await beginEnrollmentFlow();
       } else {
-        setError(message);
+        setError(friendlyAuthError(message));
       }
     } finally {
       setSaving(false);
@@ -52,10 +106,45 @@ export function AdminSignIn({
       setAuthenticated(true);
       onAuthenticated?.(email.trim().toLowerCase() || undefined);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to verify TOTP.');
+      setError(friendlyAuthError(cause instanceof Error ? cause.message : 'Unable to verify authenticator code.'));
     } finally {
       setSaving(false);
     }
+  };
+
+  const submitEnrollmentCode = async () => {
+    if (!enrollment) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await completeStaffTotpEnrollment(enrollment.factorId, code);
+      setAuthenticated(true);
+      onAuthenticated?.(email.trim().toLowerCase() || undefined);
+    } catch (cause) {
+      setError(friendlyAuthError(cause instanceof Error ? cause.message : 'Unable to activate authenticator.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCopySecret = async () => {
+    if (!enrollment?.secret || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(enrollment.secret);
+      setCopiedSecret(true);
+    } catch {
+      setCopiedSecret(false);
+    }
+  };
+
+  const resetToPassword = () => {
+    void signOutStaff();
+    setChallenge(null);
+    setEnrollment(null);
+    setCode('');
+    setPassword('');
+    setError(null);
+    setStep('password');
   };
 
   return (
@@ -64,27 +153,18 @@ export function AdminSignIn({
         <div className="auth-header">
           <div>
             <h1>Staff sign in</h1>
-            <p className="muted">No public sign-up. Staff must use an invited account and TOTP (aal2).</p>
+            <p className="muted">Invited staff accounts only. Two-factor authenticator verification is required.</p>
           </div>
           <ThemeToggle />
         </div>
 
         {error && (
           <div className="banner banner-danger" data-testid="state-error" role="alert">
-            <p>{error}</p>
+            <p style={{ margin: 0 }}>{error}</p>
           </div>
         )}
 
-        {enrollmentRequired && (
-          <aside className="banner banner-warn" data-testid="totp-enrollment-notice" role="status">
-            <strong>TOTP enrolment required</strong>
-            <p>
-              Your staff account has no verified authenticator factor yet. Enrol TOTP via your staff onboarding flow or ask a second admin for authenticator recovery before signing in.
-            </p>
-          </aside>
-        )}
-
-        {!challenge && !authenticated && (
+        {step === 'password' && !authenticated && (
           <form
             className="auth-form"
             onSubmit={(event) => {
@@ -117,12 +197,12 @@ export function AdminSignIn({
               />
             </label>
             <button className="btn-primary" data-testid="staff-submit" type="submit" disabled={saving}>
-              {saving ? 'Checking credentials…' : 'Continue to TOTP'}
+              {saving ? 'Checking credentials…' : 'Continue to authenticator'}
             </button>
           </form>
         )}
 
-        {challenge && !authenticated && (
+        {step === 'challenge' && challenge && !authenticated && (
           <form
             className="auth-form"
             onSubmit={(event) => {
@@ -130,32 +210,141 @@ export function AdminSignIn({
               void submitTotp();
             }}
           >
-            <p className="muted">Enter the 6-digit code from your authenticator app to upgrade this session to aal2.</p>
+            <p className="muted">Enter the 6-digit code from your authenticator app to unlock the staff dashboard.</p>
             <label className="field">
               Authenticator code
               <input
                 data-testid="staff-totp"
                 inputMode="numeric"
+                pattern="[0-9]{6}"
+                maxLength={6}
                 autoComplete="one-time-code"
                 value={code}
-                onChange={(event) => setCode(event.target.value)}
+                onChange={(event) => setCode(event.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                placeholder="6-digit code"
                 required
               />
             </label>
             <div className="row-wrap">
-              <button className="btn-primary" data-testid="staff-totp-submit" type="submit" disabled={saving}>
-                {saving ? 'Verifying…' : 'Verify TOTP'}
+              <button className="btn-primary" data-testid="staff-totp-submit" type="submit" disabled={saving || code.length < 6}>
+                <ShieldCheck size={18} strokeWidth={1.75} aria-hidden="true" />
+                {saving ? 'Verifying…' : 'Verify code'}
               </button>
-              <button type="button" onClick={() => { setChallenge(null); setCode(''); setError(null); }}>
+              <button type="button" data-testid="staff-totp-back" onClick={resetToPassword}>
                 Back
               </button>
             </div>
           </form>
         )}
 
+        {step === 'enroll' && !authenticated && (
+          <div className="stack" data-testid="totp-enrollment-panel">
+            <aside className="banner banner-neutral" data-testid="totp-enrollment-notice" role="status">
+              <div className="row-wrap">
+                <KeyRound size={18} strokeWidth={1.75} aria-hidden="true" />
+                <strong>Set up your authenticator app</strong>
+              </div>
+              <p style={{ margin: 0 }}>
+                Scan the QR code below in Google Authenticator, Authy, or 1Password, or enter the setup key manually, then enter the 6-digit code to finish signing in.
+              </p>
+            </aside>
+
+            {!enrollment && saving && (
+              <p className="muted" data-testid="totp-enroll-loading">Preparing authenticator QR code…</p>
+            )}
+
+            {enrollment && (
+              <form
+                className="auth-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void submitEnrollmentCode();
+                }}
+              >
+                <div className="qr-frame">
+                  <img
+                    src={enrollment.qrDataUrl}
+                    alt="QR code for Sadhana Admin authenticator setup"
+                    width={192}
+                    height={192}
+                    data-testid="totp-qr-image"
+                  />
+                </div>
+
+                <div className="card-subtle stack">
+                  <span className="muted">Manual setup key</span>
+                  <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                    <code className="mono" data-testid="totp-manual-secret" style={{ wordBreak: 'break-all' }}>
+                      {enrollment.secret}
+                    </code>
+                    <button
+                      type="button"
+                      data-testid="totp-copy-secret"
+                      onClick={() => void handleCopySecret()}
+                    >
+                      <Copy size={16} strokeWidth={1.75} aria-hidden="true" />
+                      {copiedSecret ? 'Copied' : 'Copy key'}
+                    </button>
+                  </div>
+                </div>
+
+                <label className="field">
+                  Enter 6-digit verification code
+                  <input
+                    data-testid="totp-enroll-code"
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    autoComplete="one-time-code"
+                    value={code}
+                    onChange={(event) => setCode(event.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                    placeholder="123456"
+                    required
+                  />
+                </label>
+
+                <div className="row-wrap">
+                  <button
+                    className="btn-primary"
+                    data-testid="totp-enroll-submit"
+                    type="submit"
+                    disabled={saving || code.length < 6}
+                  >
+                    <ShieldCheck size={18} strokeWidth={1.75} aria-hidden="true" />
+                    {saving ? 'Activating…' : 'Verify and activate'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="totp-enroll-refresh"
+                    disabled={saving}
+                    onClick={() => void beginEnrollmentFlow()}
+                  >
+                    <RefreshCw size={16} strokeWidth={1.75} aria-hidden="true" />
+                    New QR
+                  </button>
+                  <button type="button" data-testid="totp-enroll-back" disabled={saving} onClick={resetToPassword}>
+                    Back
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {!enrollment && !saving && (
+              <div className="row-wrap">
+                <button type="button" className="btn-primary" data-testid="totp-enroll-retry" onClick={() => void beginEnrollmentFlow()}>
+                  Try authenticator setup again
+                </button>
+                <button type="button" data-testid="totp-enroll-back" onClick={resetToPassword}>
+                  Back
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {authenticated && (
           <div className="banner banner-ok" data-testid="staff-authenticated" role="status">
-            <p>Authenticated at aal2; loading the dashboard.</p>
+            <p style={{ margin: 0 }}>Two-factor verification complete; loading the dashboard.</p>
           </div>
         )}
       </div>

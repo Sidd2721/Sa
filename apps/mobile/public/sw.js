@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sadhana-shell-v2';
+const CACHE_NAME = 'sadhana-shell-v3';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -35,11 +35,18 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/auth/')) return;
+  if (
+    url.pathname === '/sw.js' ||
+    url.pathname.startsWith('/auth/') ||
+    url.pathname === '/reset-password' ||
+    url.pathname === '/forgot-password'
+  ) {
+    return;
+  }
 
   if (event.request.mode === 'navigate') {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, { cache: 'no-store' })
         .then((response) => {
           if (response.ok && response.type === 'basic') {
             const copy = response.clone();
@@ -48,6 +55,22 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(() => caches.match('/index.html').then((cached) => cached ?? caches.match('/'))),
+    );
+    return;
+  }
+
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request).then((response) => {
+          if (response.ok && response.type === 'basic') {
+            const copy = response.clone();
+            void caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        });
+      }),
     );
     return;
   }
