@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AccountStatus, DateString } from '@sadhana/shared';
 import { BlockedBanner } from '../ui/BlockedBanner';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
-import { ScoreChart } from '../ui/ScoreChart';
+import { CategoryRadarChart, ScoreChart, TrendAreaChart, scoreTierInfo } from '../ui/ScoreChart';
 import { StatePanel, WriteStateBanner } from '../ui/StatePanel';
 import {
   confirmGuardianRpc,
@@ -614,6 +614,37 @@ export function DevoteeProfileScreen({
     { id: 'access', label: 'Access' },
   ];
 
+  const averagePct = useMemo(() => {
+    const scored = cards.filter((c) => c.percentage !== null);
+    if (scored.length === 0) return null;
+    return Math.round((scored.reduce((s, c) => s + (c.percentage ?? 0), 0) / scored.length) * 10) / 10;
+  }, [cards]);
+
+  const avgDimensions = useMemo(() => {
+    const keys = ['soul', 'body', 'seva', 'reading', 'hearing'] as const;
+    const out = { soul: null as number | null, body: null as number | null, seva: null as number | null, reading: null as number | null, hearing: null as number | null };
+    for (const k of keys) {
+      const vals = cards.map((c) => c.dimensions[k]).filter((v): v is number => v !== null && Number.isFinite(v));
+      out[k] = vals.length > 0 ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10 : null;
+    }
+    return out;
+  }, [cards]);
+
+  const formatEntrySummary = (entry: Readonly<Record<string, unknown>> | null | undefined): string => {
+    if (!entry) return '—';
+    const parts: string[] = [];
+    if (entry.wake) parts.push(`Wake ${String(entry.wake)}`);
+    if (entry.sleep) parts.push(`Sleep ${String(entry.sleep)}`);
+    if (entry.chanting != null) parts.push(`${String(entry.chanting)}r`);
+    if (entry.reading != null) parts.push(`Read ${String(entry.reading)}m`);
+    if (entry.hearing != null) parts.push(`Hear ${String(entry.hearing)}m`);
+    if (entry.seva != null) parts.push(`Seva ${String(entry.seva)}m`);
+    if (entry.morning_program) parts.push(`MP: ${String(entry.morning_program)}`);
+    if (entry.sloka) parts.push(`Sloka: ${String(entry.sloka)}`);
+    if (entry.day_rest != null) parts.push(`Rest ${String(entry.day_rest)}m`);
+    return parts.length > 0 ? parts.join(' · ') : '—';
+  };
+
   const blockedByGuardian = Boolean(devotee?.isUnder18 && !devotee?.guardianConfirmed);
 
   return (
@@ -630,6 +661,11 @@ export function DevoteeProfileScreen({
         </div>
         {devotee && (
           <div className="row-wrap">
+            {averagePct !== null && (
+              <span className={`badge ${scoreTierInfo(averagePct).badgeClass}`} data-testid="profile-overall-score">
+                Avg {averagePct}% · {scoreTierInfo(averagePct).label} (Provisional)
+              </span>
+            )}
             {devotee.supportCode && (
               <span className="badge badge-neutral mono" data-testid="profile-support-code">
                 Code: {devotee.supportCode}
@@ -694,6 +730,7 @@ export function DevoteeProfileScreen({
                             <th>Date</th>
                             <th>Complete</th>
                             <th>Score</th>
+                            <th>Card Details</th>
                             <th>Status</th>
                           </tr>
                         </thead>
@@ -702,8 +739,16 @@ export function DevoteeProfileScreen({
                             <tr key={card.id}>
                               <td className="mono">{card.cardDate}</td>
                               <td>{card.complete ? 'Complete' : 'Incomplete'}</td>
-                              <td className="mono">{card.percentage === null ? '—' : `${card.percentage}%`}</td>
-                              <td><span className="badge badge-warn">{card.scoreBlocked || card.testOnly ? 'Provisional' : 'Scored'}</span></td>
+                              <td className="mono">
+                                {card.percentage === null ? '—' : `${card.percentage}%`}
+                                {card.earned != null && card.maximum != null ? ` (${card.earned}/${card.maximum})` : ''}
+                              </td>
+                              <td className="muted" style={{ fontSize: '0.85rem' }}>{formatEntrySummary(card.entry)}</td>
+                              <td>
+                                <span className={`badge ${card.scoreBlocked || card.testOnly ? 'badge-warn' : 'badge-ok'}`}>
+                                  {card.scoreBlocked || card.testOnly ? 'Provisional' : 'Scored'}
+                                </span>
+                              </td>
                             </tr>
                           ))}
                         </tbody>
@@ -750,16 +795,31 @@ export function DevoteeProfileScreen({
             {tab === 'scores' && (
               <div className="stack" role="tabpanel" data-testid="profile-panel-scores">
                 <BlockedBanner area="scoring" />
-                <ScoreChart
-                  title="Dimension breakdown (Soul, Body, Seva, Reading, Hearing)"
-                  testId="profile-dimension-chart"
-                  items={[
-                    { label: 'Soul', value: cards[0]?.dimensions.soul ?? null, tone: 'gold' },
-                    { label: 'Body', value: cards[0]?.dimensions.body ?? null, tone: 'sky' },
-                    { label: 'Seva', value: cards[0]?.dimensions.seva ?? null, tone: 'leaf' },
-                    { label: 'Reading', value: cards[0]?.dimensions.reading ?? null, tone: 'gold' },
-                    { label: 'Hearing', value: cards[0]?.dimensions.hearing ?? null, tone: 'teal' },
-                  ]}
+                <div className="grid">
+                  <ScoreChart
+                    title="5-Category Average (Soul, Body, Seva, Reading, Hearing)"
+                    testId="profile-dimension-chart"
+                    items={[
+                      { label: 'Soul', value: avgDimensions.soul, tone: 'gold' },
+                      { label: 'Body', value: avgDimensions.body, tone: 'sky' },
+                      { label: 'Seva', value: avgDimensions.seva, tone: 'leaf' },
+                      { label: 'Reading', value: avgDimensions.reading, tone: 'gold' },
+                      { label: 'Hearing', value: avgDimensions.hearing, tone: 'teal' },
+                    ]}
+                  />
+                  <CategoryRadarChart
+                    title="Sadhana Balance Radar"
+                    dimensions={avgDimensions}
+                    testId="profile-dimension-radar"
+                  />
+                </div>
+                <TrendAreaChart
+                  title="Recent Card Score Trend (%)"
+                  testId="profile-score-trend"
+                  points={[...cards].slice(0, 14).reverse().map((c) => ({
+                    label: c.cardDate.slice(5),
+                    value: c.percentage,
+                  }))}
                 />
               </div>
             )}
@@ -783,31 +843,60 @@ export function DevoteeProfileScreen({
             )}
 
             {tab === 'activity' && (
-              <div className="card stack" role="tabpanel" data-testid="profile-panel-activity">
-                <h2>Activity &amp; 12-month sign-in history</h2>
-                <p className="muted">Last seen: {formatIstDateTime(devotee.lastSeenAt)} · Last entry date: {devotee.lastEntryDate ?? '—'}</p>
-                {loginEvents.length === 0 ? (
-                  <p className="muted">No recent sign-in events recorded.</p>
-                ) : (
-                  <div className="table-wrap">
-                    <table className="data-table">
-                      <thead>
-                        <tr><th>Timestamp (IST)</th><th>Provider</th></tr>
-                      </thead>
-                      <tbody>
-                        {loginEvents.map((ev) => (
-                          <tr key={ev.id}>
-                            <td className="mono">{formatIstDateTime(ev.createdAt)}</td>
-                            <td>{ev.provider}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+              <div className="stack" role="tabpanel" data-testid="profile-panel-activity">
+                <div className="card stack">
+                  <h2>Card &amp; Sadhana Activity</h2>
+                  <p className="muted">
+                    Last seen: {formatIstDateTime(devotee.lastSeenAt)} · Last entry date: {devotee.lastEntryDate ?? '—'} · Recent cards: {cards.length}
+                  </p>
+                  {cards.length === 0 ? (
+                    <p className="muted">No card activity recorded for this devotee yet.</p>
+                  ) : (
+                    <div className="table-wrap">
+                      <table className="data-table">
+                        <thead>
+                          <tr><th>Card Date</th><th>Saved At (IST)</th><th>Score</th><th>Summary</th></tr>
+                        </thead>
+                        <tbody>
+                          {cards.slice(0, 15).map((card) => (
+                            <tr key={card.id}>
+                              <td className="mono">{card.cardDate}</td>
+                              <td className="mono">{formatIstDateTime(card.lastSavedAt ?? null)}</td>
+                              <td className="mono">{card.percentage === null ? '—' : `${card.percentage}%`}</td>
+                              <td className="muted" style={{ fontSize: '0.85rem' }}>{formatEntrySummary(card.entry)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                <div className="card stack">
+                  <h2>12-month sign-in history</h2>
+                  {loginEvents.length === 0 ? (
+                    <p className="muted">No recent sign-in events recorded.</p>
+                  ) : (
+                    <div className="table-wrap">
+                      <table className="data-table">
+                        <thead>
+                          <tr><th>Timestamp (IST)</th><th>Provider</th></tr>
+                        </thead>
+                        <tbody>
+                          {loginEvents.map((ev) => (
+                            <tr key={ev.id}>
+                              <td className="mono">{formatIstDateTime(ev.createdAt)}</td>
+                              <td>{ev.provider}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
 
                 {consents.length > 0 && (
-                  <div className="stack">
+                  <div className="card stack">
                     <h3>Recorded consents</h3>
                     <div className="table-wrap">
                       <table className="data-table">

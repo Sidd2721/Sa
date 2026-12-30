@@ -201,6 +201,8 @@ async function invokeSaveEntry(
   };
 }
 
+export const CARD_SAVED_EVENT = 'sadhana:card-saved';
+
 let activeDrainPromise: Promise<DrainSummary> | null = null;
 
 export async function drainUserCardQueue(
@@ -250,6 +252,9 @@ export async function drainUserCardQueue(
     .then((summary) => {
       if (typeof window !== 'undefined' && summary.attempted > 0) {
         window.dispatchEvent(new CustomEvent(QUEUE_UPDATED_EVENT, { detail: summary }));
+        if (summary.synced > 0) {
+          window.dispatchEvent(new CustomEvent(CARD_SAVED_EVENT));
+        }
       }
       return summary;
     })
@@ -400,6 +405,18 @@ export function useSession(): ReadHook<SessionSnapshot> {
     // newly authenticated tester does not get stranded on the pending screen.
     await client.rpc('link_verified_account', { p_user_id: userId });
     void client.rpc('record_app_open');
+    try {
+      const loginKey = `sadhana.login-recorded.${userId}`;
+      if (typeof sessionStorage !== 'undefined' && !sessionStorage.getItem(loginKey)) {
+        sessionStorage.setItem(loginKey, '1');
+        const provider = typeof session.user.app_metadata?.provider === 'string'
+          ? session.user.app_metadata.provider
+          : 'email';
+        void client.rpc('record_login_event', { p_provider: provider });
+      }
+    } catch {
+      // Ignore storage errors cleanly.
+    }
 
     const profileResult = await client
       .from('profiles')
@@ -720,6 +737,10 @@ export function useToday(selectedDate?: DateString): ReadHook<TodayData> {
 
   useEffect(() => {
     void checkLockStatus();
+    if (typeof window === 'undefined') return undefined;
+    const onSaved = () => { void checkLockStatus(); };
+    window.addEventListener(CARD_SAVED_EVENT, onSaved);
+    return () => window.removeEventListener(CARD_SAVED_EVENT, onSaved);
   }, [checkLockStatus]);
 
   return {
@@ -854,15 +875,35 @@ export function useCenterScores(weekStartDate: DateString): ReadHook<CenterScore
 
   useEffect(() => {
     void refresh();
+    if (typeof window === 'undefined') return undefined;
+    const onSaved = () => { void refresh(); };
+    window.addEventListener(CARD_SAVED_EVENT, onSaved);
+    return () => window.removeEventListener(CARD_SAVED_EVENT, onSaved);
   }, [refresh]);
 
   return { data, status, error, lockedReason, retry: () => { void refresh(); } };
 }
 
+export type ScoreDimensions = Readonly<Record<'soul' | 'body' | 'seva' | 'reading' | 'hearing', number | null>>;
+
+export type ScoreBreakdownItem = Readonly<{
+  earned: number;
+  max: number;
+}>;
+
+export type WeeklyTrendPoint = Readonly<{
+  weekStart: DateString;
+  percentage: number | null;
+  completeDays: number;
+  filled: number;
+}>;
+
 type CardRow = Readonly<{
   card_date?: string;
   is_complete?: boolean;
   score?: unknown;
+  entry?: unknown;
+  last_saved_at?: string | null;
 }>;
 
 export type MyProgressData = Readonly<{
@@ -871,18 +912,36 @@ export type MyProgressData = Readonly<{
   cards: readonly CardHistoryRow[];
   completeDays: number;
   percentage: number | null;
+  earned: number | null;
+  maximum: number | null;
+  dimensions: ScoreDimensions;
+  weeklyTrend: readonly WeeklyTrendPoint[];
   filled: number;
   expected: number;
   streak: number;
   scoringBlocked: boolean;
+  provisional: boolean;
 }>;
 
 export type CardHistoryRow = Readonly<{
   date: DateString;
   complete: boolean;
   percentage: number | null;
+  earned: number | null;
+  maximum: number | null;
+  dimensions: ScoreDimensions;
+  breakdown: Readonly<Record<string, ScoreBreakdownItem>> | null;
+  entry: Readonly<Record<string, unknown>> | null;
+  lastSavedAt: string | null;
   scoreBlocked: boolean;
+  provisional: boolean;
 }>;
+
+function readScoreNumber(obj: Record<string, unknown> | null, key: string): number | null {
+  if (!obj) return null;
+  const val = obj[key];
+  return typeof val === 'number' && Number.isFinite(val) ? val : null;
+}
 
 function cardHistoryRows(rows: readonly CardRow[]): CardHistoryRow[] {
   return rows.flatMap((row) => {
@@ -890,13 +949,54 @@ function cardHistoryRows(rows: readonly CardRow[]): CardHistoryRow[] {
     const score = row.score && typeof row.score === 'object' ? row.score as Record<string, unknown> : null;
     const rawPercentage = score?.percentage;
     const percentage = typeof rawPercentage === 'number' && Number.isFinite(rawPercentage) ? rawPercentage : null;
+    const dimsObj = score?.dimensions && typeof score.dimensions === 'object'
+      ? (score.dimensions as Record<string, unknown>)
+      : score;
+    const dimensions: ScoreDimensions = {
+      soul: readScoreNumber(dimsObj, 'soul') ?? readScoreNumber(score, 'soul'),
+      body: readScoreNumber(dimsObj, 'body') ?? readScoreNumber(score, 'body'),
+      seva: readScoreNumber(dimsObj, 'seva') ?? readScoreNumber(score, 'seva'),
+      reading: readScoreNumber(dimsObj, 'reading') ?? readScoreNumber(score, 'reading'),
+      hearing: readScoreNumber(dimsObj, 'hearing') ?? readScoreNumber(score, 'hearing'),
+    };
+    const rawBreakdown = score?.breakdown && typeof score.breakdown === 'object'
+      ? (score.breakdown as Record<string, unknown>)
+      : null;
+    let breakdown: Record<string, ScoreBreakdownItem> | null = null;
+    if (rawBreakdown) {
+      breakdown = {};
+      for (const [k, v] of Object.entries(rawBreakdown)) {
+        if (v && typeof v === 'object') {
+          const item = v as Record<string, unknown>;
+          const e = readScoreNumber(item, 'earned');
+          const m = readScoreNumber(item, 'max');
+          if (e !== null && m !== null) breakdown[k] = { earned: e, max: m };
+        }
+      }
+    }
+    const entry = row.entry && typeof row.entry === 'object' && !Array.isArray(row.entry)
+      ? (row.entry as Record<string, unknown>)
+      : null;
     return [{
       date: row.card_date as DateString,
       complete: row.is_complete === true,
       percentage,
-      scoreBlocked: score?.blocked === true || score?.test_only === true || percentage === null,
+      earned: readScoreNumber(score, 'earned'),
+      maximum: readScoreNumber(score, 'maximum'),
+      dimensions,
+      breakdown,
+      entry,
+      lastSavedAt: typeof row.last_saved_at === 'string' ? row.last_saved_at : null,
+      scoreBlocked: score?.blocked === true || percentage === null,
+      provisional: score?.test_only === true || score?.provisional === true,
     }];
   });
+}
+
+function averageDimension(cards: readonly CardHistoryRow[], key: keyof ScoreDimensions): number | null {
+  const vals = cards.map((c) => c.dimensions[key]).filter((v): v is number => v !== null && Number.isFinite(v));
+  if (vals.length === 0) return null;
+  return Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10;
 }
 
 export function useMyProgress(weekStartDate: DateString): ReadHook<MyProgressData> {
@@ -933,9 +1033,10 @@ export function useMyProgress(weekStartDate: DateString): ReadHook<MyProgressDat
       return;
     }
     const weekEnd = addDays(weekStartDate, 6);
+    const trendStart = addDays(weekStartDate, -49);
     const [profileResult, cardsResult, streakResult] = await Promise.all([
       client.from('profiles').select('joined_on').eq('user_id', userId).maybeSingle(),
-      client.from('cards').select('card_date,is_complete,score').eq('user_id', userId).gte('card_date', weekStartDate).lte('card_date', weekEnd),
+      client.from('cards').select('card_date,is_complete,score,entry,last_saved_at').eq('user_id', userId).gte('card_date', trendStart).lte('card_date', weekEnd).order('card_date'),
       client.rpc('get_my_streak'),
     ]);
     if (profileResult.error || cardsResult.error || streakResult.error) {
@@ -944,28 +1045,71 @@ export function useMyProgress(weekStartDate: DateString): ReadHook<MyProgressDat
       setError(firstError?.message ?? 'Unable to load progress.');
       return;
     }
-    const cards = cardHistoryRows((cardsResult.data ?? []) as CardRow[]);
+    const allCards = cardHistoryRows((cardsResult.data ?? []) as CardRow[]);
+    const cards = allCards.filter((card) => card.date >= weekStartDate && card.date <= weekEnd);
     const totals = weeklyTotals(cards.map((card) => ({ date: card.date, complete: card.complete, percentage: card.percentage })), weekStartDate);
     const joinedOn = typeof profileResult.data?.joined_on === 'string'
       ? profileResult.data.joined_on as DateString
       : weekStartDate;
     const completedDates = new Set(cards.filter((card) => card.complete).map((card) => card.date));
     const quota = pendingQuota(joinedOn, indiaDate(new Date()), completedDates);
+    const scoredCards = cards.filter((c) => c.percentage !== null);
+    const avgPct = scoredCards.length > 0
+      ? Math.round((scoredCards.reduce((sum, c) => sum + (c.percentage ?? 0), 0) / scoredCards.length) * 10) / 10
+      : totals.percentage;
+    const earnedSum = scoredCards.some((c) => c.earned !== null)
+      ? Math.round(scoredCards.reduce((sum, c) => sum + (c.earned ?? 0), 0) * 10) / 10
+      : null;
+    const maxSum = scoredCards.some((c) => c.maximum !== null)
+      ? Math.round(scoredCards.reduce((sum, c) => sum + (c.maximum ?? 0), 0) * 10) / 10
+      : null;
+    const weeklyTrend: WeeklyTrendPoint[] = Array.from({ length: 8 }, (_, idx) => {
+      const wStart = addDays(weekStartDate, (idx - 7) * 7);
+      const wEnd = addDays(wStart, 6);
+      const wCards = allCards.filter((c) => c.date >= wStart && c.date <= wEnd);
+      const wScored = wCards.filter((c) => c.percentage !== null);
+      const wPct = wScored.length > 0
+        ? Math.round((wScored.reduce((sum, c) => sum + (c.percentage ?? 0), 0) / wScored.length) * 10) / 10
+        : null;
+      return {
+        weekStart: wStart,
+        percentage: wPct,
+        completeDays: wCards.filter((c) => c.complete).length,
+        filled: wCards.length,
+      };
+    });
     setData({
       weekStart: weekStartDate,
       weekEnd,
       cards,
       completeDays: totals.completeDays,
-      percentage: totals.percentage,
+      percentage: avgPct,
+      earned: earnedSum,
+      maximum: maxSum,
+      dimensions: {
+        soul: averageDimension(cards, 'soul'),
+        body: averageDimension(cards, 'body'),
+        seva: averageDimension(cards, 'seva'),
+        reading: averageDimension(cards, 'reading'),
+        hearing: averageDimension(cards, 'hearing'),
+      },
+      weeklyTrend,
       filled: quota.filled,
       expected: quota.expected,
       streak: Number(streakResult.data ?? streakEndingTodayOrYesterday(completedDates)),
-      scoringBlocked: cards.some((card) => card.scoreBlocked),
+      scoringBlocked: cards.length > 0 && cards.every((card) => card.scoreBlocked),
+      provisional: cards.length === 0 || cards.some((card) => card.provisional),
     });
     setStatus('ready');
   }, [client, configurationError, weekStartDate]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    void refresh();
+    if (typeof window === 'undefined') return undefined;
+    const onSaved = () => { void refresh(); };
+    window.addEventListener(CARD_SAVED_EVENT, onSaved);
+    return () => window.removeEventListener(CARD_SAVED_EVENT, onSaved);
+  }, [refresh]);
   return { data, status, error, retry: () => { void refresh(); } };
 }
 
@@ -1003,7 +1147,7 @@ export function useMyCalendar(monthStart: DateString, monthEnd: DateString): Rea
       setError(null);
       return;
     }
-    const result = await client.from('cards').select('card_date,is_complete,score').eq('user_id', userId).gte('card_date', monthStart).lte('card_date', monthEnd).order('card_date');
+    const result = await client.from('cards').select('card_date,is_complete,score,entry,last_saved_at').eq('user_id', userId).gte('card_date', monthStart).lte('card_date', monthEnd).order('card_date');
     if (result.error) {
       setStatus('error');
       setError(result.error.message);
@@ -1014,7 +1158,13 @@ export function useMyCalendar(monthStart: DateString, monthEnd: DateString): Rea
     setStatus('ready');
   }, [client, configurationError, monthEnd, monthStart]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    void refresh();
+    if (typeof window === 'undefined') return undefined;
+    const onSaved = () => { void refresh(); };
+    window.addEventListener(CARD_SAVED_EVENT, onSaved);
+    return () => window.removeEventListener(CARD_SAVED_EVENT, onSaved);
+  }, [refresh]);
   return { data, status, error, retry: () => { void refresh(); } };
 }
 
@@ -1508,6 +1658,9 @@ export function useSaveDailyCard(): WriteHook<DailyCardWriteInput, DailyCardWrit
     const outcome = await invokeSaveEntry(client, input);
     if (outcome.ok) {
       setState('saved');
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(CARD_SAVED_EVENT, { detail: { cardDate: input.cardDate } }));
+      }
       return outcome.result;
     }
     setState(outcome.isConflict ? 'conflict' : 'failed');

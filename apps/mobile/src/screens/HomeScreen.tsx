@@ -16,7 +16,7 @@ import {
 import { useEffect, useMemo } from 'react';
 import { useAnnouncements, useMyProgress, useQueuedCards, useSession, useToday } from '../data/hooks';
 import { AppShell } from '../ui/AppShell';
-import { QuarterBar, ScoreRing } from '../ui/BentoVisuals';
+import { QuarterBar, ScoreRing, quartersFromPercentage } from '../ui/BentoVisuals';
 import { StatePanel } from '../ui/StatePanel';
 import { navigateTo } from '../ui/navigation';
 import { SafeTextWithLinks } from '../ui/safeLinks';
@@ -221,41 +221,56 @@ export function HomeScreen({ maintenanceMessage = null }: { maintenanceMessage?:
                 <BookOpen size={20} strokeWidth={1.75} aria-hidden="true" style={{ color: 'var(--teal)' }} />
                 <h3>Reading this week</h3>
               </div>
-              <span className="display-number" style={{ fontSize: '1.5rem', lineHeight: 1.2 }}>—</span>
+              <span className="display-number" style={{ fontSize: '1.5rem', lineHeight: 1.2 }}>
+                {progress.data?.dimensions.reading != null ? `${Math.round(progress.data.dimensions.reading)}%` : '—'}
+              </span>
             </div>
-            <QuarterBar quartersFilled={null} tone="teal" label="Reading this week" />
+            <QuarterBar quartersFilled={quartersFromPercentage(progress.data?.dimensions.reading ?? null)} tone="teal" label="Reading this week" />
             <p className="caption">
-              Pending quota: <span className="tabular-nums">{progress.data ? `${progress.data.filled} of ${progress.data.expected}` : '— of —'}</span> days · Official chart pending
+              Pending quota: <span className="tabular-nums">{progress.data ? `${progress.data.filled} of ${progress.data.expected}` : '— of —'}</span> days · Hearing:{' '}
+              <span className="tabular-nums">{progress.data?.dimensions.hearing != null ? `${Math.round(progress.data.dimensions.hearing)}%` : '—'}</span>
             </p>
           </section>
 
-          {/* 5. Wide: Soul percentage with SVG ring */}
+          {/* 5. Wide: Soul & Overall percentage with SVG ring */}
           <section className="card card--accent card--pair-desktop" aria-label="Soul percentage">
             <div className="row-between">
-              <ScoreRing percentage={progress.data?.percentage ?? null} label="Soul" />
+              <ScoreRing
+                percentage={progress.data?.dimensions.soul ?? progress.data?.percentage ?? null}
+                label="Soul"
+                subtitle={
+                  progress.data?.percentage != null
+                    ? `Weekly total: ${Math.round(progress.data.percentage)}%`
+                    : 'Provisional score'
+                }
+              />
               <span className="badge badge--gold" data-testid="scoring-blocked-banner">Provisional</span>
             </div>
             <p className="caption">
-              Provisional scores: official chart pending. Percentages display — until the official chart is published.
+              Provisional scores: 5 categories × 25 pts. Official batch chart pending.
             </p>
           </section>
 
           {/* 6. Pair (2 columns at 360px): Body (sky) | Seva (leaf) */}
-          <section className="card card--sky card--interactive" aria-label="Body dimension">
+          <section className="card card--sky card--interactive" aria-label="Body dimension" onClick={() => navigateTo('/progress')}>
             <div className="row-between">
               <Activity size={20} strokeWidth={1.75} aria-hidden="true" style={{ color: 'var(--sky-text)' }} />
               <span className="badge badge--sky">Body</span>
             </div>
-            <span className="display-number tile-stat">—</span>
+            <span className="display-number tile-stat">
+              {progress.data?.dimensions.body != null ? `${Math.round(progress.data.dimensions.body)}%` : '—'}
+            </span>
             <span className="caption">Sleep, wake &amp; rest</span>
           </section>
 
-          <section className="card card--leaf card--interactive" aria-label="Seva dimension">
+          <section className="card card--leaf card--interactive" aria-label="Seva dimension" onClick={() => navigateTo('/progress')}>
             <div className="row-between">
               <HeartHandshake size={20} strokeWidth={1.75} aria-hidden="true" style={{ color: 'var(--leaf-text)' }} />
               <span className="badge badge--leaf">Seva</span>
             </div>
-            <span className="display-number tile-stat">—</span>
+            <span className="display-number tile-stat">
+              {progress.data?.dimensions.seva != null ? `${Math.round(progress.data.dimensions.seva)}%` : '—'}
+            </span>
             <span className="caption">Daily service</span>
           </section>
 

@@ -1,8 +1,9 @@
 import { addDays, indiaDate, isDateEditable, type DateString } from '@sadhana/shared';
 import { ArrowLeft, ArrowRight, Check, Clock, Lock, Minus, NotebookPen, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { useMyCalendar, useQueuedCards, useSession, useToday } from '../data/hooks';
+import { useMyCalendar, useQueuedCards, useSession, useToday, type CardHistoryRow } from '../data/hooks';
 import { AppShell } from '../ui/AppShell';
+import { scoreTierLabel } from '../ui/BentoVisuals';
 import { StatePanel } from '../ui/StatePanel';
 import { type QueuedCardPayload } from '../ui/cardModel';
 import { navigateTo } from '../ui/navigation';
@@ -77,9 +78,9 @@ export function CalendarScreen({ maintenanceMessage = null }: { maintenanceMessa
   }, [sheetOpen]);
 
   const serverCardMap = useMemo(() => {
-    const map = new Map<string, { complete: boolean }>();
+    const map = new Map<string, CardHistoryRow>();
     for (const c of calendar.data?.cards ?? []) {
-      map.set(c.date, { complete: c.complete });
+      map.set(c.date, c);
     }
     return map;
   }, [calendar.data?.cards]);
@@ -293,9 +294,55 @@ export function CalendarScreen({ maintenanceMessage = null }: { maintenanceMessa
             </div>
 
             {selectedServer ? (
-              <p className="muted">
-                Server card status: <strong>{selectedServer.complete ? 'Complete' : 'Saved draft'}</strong>.
-              </p>
+              <div className="stack-sm">
+                <div className="row-between">
+                  <p className="muted" style={{ margin: 0 }}>
+                    Server card: <strong>{selectedServer.complete ? 'Complete' : 'Saved draft'}</strong>
+                  </p>
+                  <div className="row-wrap">
+                    {selectedServer.percentage !== null && (
+                      <span className={`badge ${scoreTierLabel(selectedServer.percentage).badgeClass}`}>
+                        {Math.round(selectedServer.percentage)}% · {scoreTierLabel(selectedServer.percentage).label}
+                      </span>
+                    )}
+                    {selectedServer.provisional && <span className="badge badge--gold">Provisional</span>}
+                  </div>
+                </div>
+                {selectedServer.earned !== null && selectedServer.maximum !== null && (
+                  <p className="caption" style={{ margin: 0 }}>
+                    Total: <strong>{selectedServer.earned} / {selectedServer.maximum} pts</strong> (Soul {selectedServer.dimensions.soul ?? '—'}% · Body {selectedServer.dimensions.body ?? '—'}% · Seva {selectedServer.dimensions.seva ?? '—'}% · Reading {selectedServer.dimensions.reading ?? '—'}% · Hearing {selectedServer.dimensions.hearing ?? '—'}%)
+                  </p>
+                )}
+                {selectedServer.entry && (
+                  <div className="card card--compact" style={{ marginTop: '4px' }}>
+                    <strong className="caption">Recorded card &amp; points</strong>
+                    <div className="stack-sm" style={{ gap: '4px', marginTop: '6px' }}>
+                      {([
+                        ['sleep', 'Sleep time', String(selectedServer.entry.sleep ?? '—')],
+                        ['wake', 'Wake time', String(selectedServer.entry.wake ?? '—')],
+                        ['chanting', 'Chanting rounds', selectedServer.entry.chanting != null ? `${selectedServer.entry.chanting}` : '—'],
+                        ['morning_program', 'Morning program', String(selectedServer.entry.morning_program ?? '—')],
+                        ['sloka', 'Sloka memorized', String(selectedServer.entry.sloka ?? '—')],
+                        ['reading', 'Reading (min)', selectedServer.entry.reading != null ? `${selectedServer.entry.reading} min` : '—'],
+                        ['hearing', 'Hearing (min)', selectedServer.entry.hearing != null ? `${selectedServer.entry.hearing} min` : '—'],
+                        ['day_rest', 'Day rest (min)', selectedServer.entry.day_rest != null ? `${selectedServer.entry.day_rest} min` : '—'],
+                        ['seva', 'Seva (min)', selectedServer.entry.seva != null ? `${selectedServer.entry.seva} min` : '—'],
+                      ] as const).map(([key, label, val]) => {
+                        const pts = selectedServer.breakdown?.[key];
+                        return (
+                          <div key={key} className="row-between" style={{ fontSize: '0.85rem' }}>
+                            <span className="muted">{label}</span>
+                            <span className="tabular-nums">
+                              <strong>{val}</strong>
+                              {pts ? <span className="caption"> ({pts.earned}/{pts.max})</span> : null}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
             ) : selectedQueued ? (
               <p className="muted">
                 Queued locally on this phone ({selectedQueued.payload.markComplete ? 'marked complete' : 'draft'}).

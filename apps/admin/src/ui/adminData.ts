@@ -57,8 +57,13 @@ export type DevoteeCardRecord = Readonly<{
   complete: boolean;
   scoreBlocked: boolean;
   testOnly: boolean;
+  provisional?: boolean;
   percentage: number | null;
+  earned?: number | null;
+  maximum?: number | null;
   dimensions: Readonly<Record<'soul' | 'body' | 'seva' | 'reading' | 'hearing', number | null>>;
+  entry?: Readonly<Record<string, unknown>> | null;
+  lastSavedAt?: string | null;
   unlocked: boolean;
 }>;
 
@@ -600,7 +605,7 @@ export function useAdminWorkspaceData(): AdminWorkspaceData {
           client.from('staff_members').select('user_id,role,center_id,totp_enrolled_at'),
           client.from('profiles').select('user_id,full_name,email,status,access_until'),
           client.from('score_rules').select('id,batch_id,effective_from,rules').order('effective_from', { ascending: false }),
-          client.from('cards').select('id,user_id,card_date,is_complete,score').gte('card_date', selectedWeekStart).lte('card_date', weekEnd).limit(5000),
+          client.from('cards').select('id,user_id,card_date,is_complete,score,entry,last_saved_at').gte('card_date', selectedWeekStart).lte('card_date', weekEnd).limit(5000),
           client.rpc('get_staff_inactive_devotees', { p_center_id: null, p_limit: 200, p_offset: 0 }),
           client.rpc('get_staff_audit_log', { p_limit: 100, p_offset: 0 }),
           client.rpc('get_staff_announcements', { p_limit: 50, p_offset: 0 }),
@@ -631,24 +636,36 @@ export function useAdminWorkspaceData(): AdminWorkspaceData {
         const cardsByUser: Record<string, DevoteeCardRecord[]> = {};
         const datesByUser = new Map<string, DateString[]>();
         const pctsByUser = new Map<string, number[]>();
-        for (const card of (cardsResult.data ?? []) as Array<{ id: string; user_id: string; card_date: string; is_complete: boolean; score: unknown }>) {
+        for (const card of (cardsResult.data ?? []) as Array<{ id: string; user_id: string; card_date: string; is_complete: boolean; score: unknown; entry?: unknown; last_saved_at?: string | null }>) {
           const score = card.score && typeof card.score === 'object' ? (card.score as Record<string, unknown>) : {};
+          const dims = score.dimensions && typeof score.dimensions === 'object' ? (score.dimensions as Record<string, unknown>) : score;
           const rawPct = score.percentage;
           const percentage = typeof rawPct === 'number' && Number.isFinite(rawPct) ? rawPct : null;
+          const readDim = (k: string) =>
+            typeof dims[k] === 'number' && Number.isFinite(dims[k] as number)
+              ? (dims[k] as number)
+              : typeof score[k] === 'number' && Number.isFinite(score[k] as number)
+                ? (score[k] as number)
+                : null;
           const record: DevoteeCardRecord = {
             id: card.id,
             cardDate: card.card_date as DateString,
             complete: card.is_complete === true,
             scoreBlocked: score.blocked === true || percentage === null,
             testOnly: score.test_only === true,
+            provisional: score.test_only === true || score.provisional === true,
             percentage,
+            earned: typeof score.earned === 'number' && Number.isFinite(score.earned) ? score.earned : null,
+            maximum: typeof score.maximum === 'number' && Number.isFinite(score.maximum) ? score.maximum : null,
             dimensions: {
-              soul: typeof score.soul === 'number' ? score.soul : null,
-              body: typeof score.body === 'number' ? score.body : null,
-              seva: typeof score.seva === 'number' ? score.seva : null,
-              reading: typeof score.reading === 'number' ? score.reading : null,
-              hearing: typeof score.hearing === 'number' ? score.hearing : null,
+              soul: readDim('soul'),
+              body: readDim('body'),
+              seva: readDim('seva'),
+              reading: readDim('reading'),
+              hearing: readDim('hearing'),
             },
+            entry: card.entry && typeof card.entry === 'object' && !Array.isArray(card.entry) ? (card.entry as Record<string, unknown>) : null,
+            lastSavedAt: typeof card.last_saved_at === 'string' ? card.last_saved_at : null,
             unlocked: false,
           };
           (cardsByUser[card.user_id] ??= []).push(record);
@@ -942,21 +959,33 @@ export async function fetchDevoteeDetailRpc(userId: string, today: DateString): 
 
   const cards: DevoteeCardRecord[] = (Array.isArray(data.recent_cards) ? data.recent_cards : []).map((raw: Record<string, unknown>) => {
     const score = raw.score && typeof raw.score === 'object' ? (raw.score as Record<string, unknown>) : {};
+    const dims = score.dimensions && typeof score.dimensions === 'object' ? (score.dimensions as Record<string, unknown>) : score;
     const pct = typeof score.percentage === 'number' && Number.isFinite(score.percentage) ? score.percentage : null;
+    const readDim = (k: string) =>
+      typeof dims[k] === 'number' && Number.isFinite(dims[k] as number)
+        ? (dims[k] as number)
+        : typeof score[k] === 'number' && Number.isFinite(score[k] as number)
+          ? (score[k] as number)
+          : null;
     return {
       id: String(raw.id ?? ''),
       cardDate: String(raw.card_date ?? '') as DateString,
       complete: raw.is_complete === true,
       scoreBlocked: score.blocked === true || pct === null,
       testOnly: score.test_only === true,
+      provisional: score.test_only === true || score.provisional === true,
       percentage: pct,
+      earned: typeof score.earned === 'number' && Number.isFinite(score.earned) ? score.earned : null,
+      maximum: typeof score.maximum === 'number' && Number.isFinite(score.maximum) ? score.maximum : null,
       dimensions: {
-        soul: typeof score.soul === 'number' ? score.soul : null,
-        body: typeof score.body === 'number' ? score.body : null,
-        seva: typeof score.seva === 'number' ? score.seva : null,
-        reading: typeof score.reading === 'number' ? score.reading : null,
-        hearing: typeof score.hearing === 'number' ? score.hearing : null,
+        soul: readDim('soul'),
+        body: readDim('body'),
+        seva: readDim('seva'),
+        reading: readDim('reading'),
+        hearing: readDim('hearing'),
       },
+      entry: raw.entry && typeof raw.entry === 'object' && !Array.isArray(raw.entry) ? (raw.entry as Record<string, unknown>) : null,
+      lastSavedAt: typeof raw.last_saved_at === 'string' ? raw.last_saved_at : null,
       unlocked: raw.unlocked === true,
     };
   });

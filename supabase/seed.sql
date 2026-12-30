@@ -38,9 +38,9 @@ begin
   for v_rule in
     select *
     from (values
-      ('20000000-0000-0000-0000-000000000001'::uuid, '2026-01-01'::date, '{"required_fields":["sleep","wake"],"test_only":true}'::jsonb),
-      ('20000000-0000-0000-0000-000000000002'::uuid, '2026-01-01'::date, '{"required_fields":["sleep","wake"],"test_only":true}'::jsonb),
-      ('20000000-0000-0000-0000-000000000003'::uuid, '2026-01-01'::date, '{"required_fields":["sleep","wake"],"test_only":true}'::jsonb)
+      ('20000000-0000-0000-0000-000000000001'::uuid, '2026-01-01'::date, '{"required_fields":["sleep","wake"],"scoring_model":"provisional_v1","test_only":true}'::jsonb),
+      ('20000000-0000-0000-0000-000000000002'::uuid, '2026-01-01'::date, '{"required_fields":["sleep","wake"],"scoring_model":"provisional_v1","test_only":true}'::jsonb),
+      ('20000000-0000-0000-0000-000000000003'::uuid, '2026-01-01'::date, '{"required_fields":["sleep","wake"],"scoring_model":"provisional_v1","test_only":true}'::jsonb)
     ) as seeded(batch_id, effective_from, rules)
   loop
     update public.score_rules
