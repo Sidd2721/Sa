@@ -161,28 +161,28 @@ test('completeWebOAuthCallback handles ?error, existing session, and PKCE ?code 
   assert.equal(exchangedCode, 'pkce-123');
 });
 
-test('resolveSignInScreenState enables Google by default and allows an explicit fallback disable', () => {
+test('resolveSignInScreenState is password-only by default and allows an explicit Google opt-in', () => {
   const v1Default = resolveSignInScreenState({
     emailAuthFlag: undefined,
     signupEnabledFlag: undefined,
     pauseSignup: false,
     requestedMode: 'invited',
   });
-  assert.equal(v1Default.v1PasswordOnly, false);
-  assert.equal(v1Default.googleAuthEnabled, true);
+  assert.equal(v1Default.v1PasswordOnly, true);
+  assert.equal(v1Default.googleAuthEnabled, false);
   assert.equal(v1Default.emailAuthEnabled, true);
   assert.equal(v1Default.turnstileEnabled, false);
   assert.equal(v1Default.signupDisabled, true);
   assert.equal(v1Default.resetDisabled, true);
   assert.equal(v1Default.effectiveMode, 'sign-in');
 
-  const v1ResetRequested = resolveSignInScreenState({
+  const v1GoogleOptIn = resolveSignInScreenState({
     emailAuthFlag: 'true',
     signupEnabledFlag: 'true',
-    googleAuthFlag: 'false',
+    googleAuthFlag: 'true',
     pauseSignup: false,
     requestedMode: 'reset',
   });
-  assert.equal(v1ResetRequested.effectiveMode, 'sign-in');
-  assert.equal(v1ResetRequested.googleAuthEnabled, false);
+  assert.equal(v1GoogleOptIn.effectiveMode, 'sign-in');
+  assert.equal(v1GoogleOptIn.googleAuthEnabled, true);
 });

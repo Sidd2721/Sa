@@ -51,6 +51,7 @@ export function AdminSignIn({
   const [error, setError] = useState<string | null>(() => (initialError ? friendlyAuthError(initialError) : null));
   const [saving, setSaving] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
+  const googleAuthEnabled = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_ENABLE_GOOGLE_AUTH?.trim().toLowerCase() === 'true';
 
   useEffect(() => {
     if (initialError) {
@@ -250,7 +251,7 @@ export function AdminSignIn({
             <button className="btn-primary" data-testid="staff-submit" type="submit" disabled={saving}>
               {saving ? 'Checking credentials…' : 'Continue to authenticator'}
             </button>
-            {(import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_ENABLE_GOOGLE_AUTH !== 'false' && (
+            {googleAuthEnabled && (
               <>
                 <button
                   className="btn-secondary"

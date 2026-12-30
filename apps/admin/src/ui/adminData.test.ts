@@ -246,10 +246,10 @@ describe('v1 admin create-account, password reset, who-filled-today, and scope h
     ]);
   });
 
-  it('shows Google sign-in by default while keeping unfinished dashboard areas hidden', () => {
+  it('keeps Google sign-in opt-in while keeping unfinished dashboard areas hidden', () => {
     const signInSource = fs.readFileSync(path.resolve('src/screens/AdminSignIn.tsx'), 'utf8');
     assert.match(signInSource, /VITE_ENABLE_GOOGLE_AUTH/);
-    assert.match(signInSource, /!== 'false'/);
+    assert.match(signInSource, /=== 'true'/);
 
     const dashboardSource = fs.readFileSync(path.resolve('src/screens/DashboardScreen.tsx'), 'utf8');
     assert.ok(!/nav-scoring/.test(dashboardSource));

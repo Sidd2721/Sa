@@ -11,10 +11,10 @@ export type SignInScreenState = Readonly<{
 }>;
 
 /**
- * Consumer sign-in supports Google OAuth and staff-issued Email + Password.
- * Public sign-up, password reset and Turnstile stay disabled until their
- * production prerequisites are approved. Google can be explicitly disabled
- * with VITE_GOOGLE_AUTH_ENABLED=false for a controlled fallback build.
+ * Version 1 is password-only: accounts are issued by staff and public sign-up,
+ * password reset, Turnstile and Google OAuth stay disabled until their release
+ * prerequisites are approved. Google can be explicitly enabled for a later
+ * release with VITE_GOOGLE_AUTH_ENABLED=true.
  */
 export function resolveSignInScreenState(options: {
   emailAuthFlag?: string | undefined;
@@ -27,9 +27,9 @@ export function resolveSignInScreenState(options: {
   void options.signupEnabledFlag;
   void options.pauseSignup;
   void options.requestedMode;
-  const googleAuthEnabled = options.googleAuthFlag?.trim().toLowerCase() !== 'false';
+  const googleAuthEnabled = options.googleAuthFlag?.trim().toLowerCase() === 'true';
   return {
-    v1PasswordOnly: false,
+    v1PasswordOnly: true,
     googleAuthEnabled,
     emailAuthEnabled: true,
     turnstileEnabled: false,

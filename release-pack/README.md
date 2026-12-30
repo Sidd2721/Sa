@@ -9,13 +9,13 @@
 
 | Artifact | Value | Status |
 |---|---|---|
-| Devotee Web App (Vercel) | `https://sadhana-mobile.vercel.app` | Current public bundle returns HTTP `200` and contains Google OAuth callback/UI plus Email+Password; CSP/HSTS/`DENY`/`no-cache` verified |
-| Admin Dashboard (Vercel) | `https://sadhana-admin-delta.vercel.app` | Current public bundle returns HTTP `200` and contains Google OAuth plus Password+TOTP; `X-Robots-Tag: noindex, nofollow`/CSP/`DENY` verified |
+| Devotee Web App (Vercel) | `https://sadhana-mobile.vercel.app` | Existing hosted bundle returns HTTP `200` with CSP/HSTS/`DENY`/`no-cache`; redeploy is still required to publish the new password-only default |
+| Admin Dashboard (Vercel) | `https://sadhana-admin-delta.vercel.app` | Existing hosted bundle returns HTTP `200` with `X-Robots-Tag: noindex, nofollow`/CSP/`DENY`; redeploy is still required to publish the new Google opt-in default |
 | Android Package ID | `org.sadhana.app` | Verified free on Google Play (HTTP 404); permanent once published |
 | Version | `versionName "1.0.3"`, `versionCode 4` | Set in `apps/mobile/src/config.ts` and `apps/mobile/android/app/build.gradle` |
 | Android SDK Targets | `minSdk 26`, `targetSdk 36` | Configured in `apps/mobile/android/variables.gradle` |
 | Debug APK (local test only) | `apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk` | `8,921,754` bytes, SHA-256: `BBBAC1DB9C57E7D3D869590CA210E86F0609F914AEDDE8FB4DF4C58D10BE025F` |
-| Signed Release APK (Google + Email UAT) | `release-pack/sadhana-v1.0.3-code4.apk` (gitignored) | `apksigner` v2 verified (`CN=Sadhana, O=Sadhana, C=IN`), `debuggable=false`, targets TEST host `bejrmaqxujrtezgezqiw.supabase.co`; SHA-256: `9428DC4D8D34E0264123C957DD1E3A3B894C45495B860B8F4A3A129FA2AEF89E` (Play AAB `DEFERRED TO PRODUCTION`) |
+| Signed Release APK (password-only v1 UAT) | `release-pack/sadhana-v1.0.3-code4.apk` (gitignored) | Rebuilt from the current v1 source; `apksigner` v2 verified (`CN=Sadhana, O=Sadhana, C=IN`), `debuggable=false`, targets TEST host `bejrmaqxujrtezgezqiw.supabase.co`; SHA-256: `140EC86F86081D6F2BA6738E6996B2DFF1D3804FB1D5CFFE56947B55E133C25D` (Play AAB `DEFERRED TO PRODUCTION`) |
 | Release Keystore (outside repo) | `C:\dev\Sadhana-keys\sadhana-release.jks` (`alias: sadhana-release`) | SHA-1: `33:44:C5:E7:89:28:BA:2E:4E:A4:8A:F8:2F:34:60:D4:72:A9:0D:7F`<br>SHA-256: `73:A0:ED:BD:F5:96:2C:26:3D:80:DE:D0:EF:86:AF:FD:40:02:0B:6A:B3:6D:1B:1D:CA:6D:7C:34:42:A7:0C:C5` |
 
 > [!CAUTION]
@@ -40,7 +40,7 @@
 
 Every local build, lint, typecheck, unit, static DB, DB-contract, security-attack, e2e header/gate, git-history secret scan, and **hosted TEST (`bejrmaqxujrtezgezqiw`) backend/permission verification (18/18)** passes, but Client UAT sign-off still requires:
 1. **Admin TOTP Enrollment:** Sign in to `https://sadhana-admin-delta.vercel.app` as `avadutsakpal27@gmail.com` (`0bf5efbe-41a9-472e-800d-094e48ad87de`, admin record ready) and complete TOTP authenticator enrollment in the UI (and add a client admin via `scripts/first-admin.mjs` if needed).
-2. **Phase 9 & TOP-UP J (Physical Devices):** Execute the physical phone acceptance tests (`release-pack/PHONE_UAT_CHECKLIST.md` / [`CLIENT_SIGNOFF_SHEET.md`](CLIENT_SIGNOFF_SHEET.md)) on `release-pack/sadhana-v1.0.2-code3.apk` and iPhone Safari PWA.
+2. **Phase 9 & TOP-UP J (Physical Devices):** Execute the physical phone acceptance tests (`release-pack/PHONE_UAT_CHECKLIST.md` / [`CLIENT_SIGNOFF_SHEET.md`](CLIENT_SIGNOFF_SHEET.md)) on `release-pack/sadhana-v1.0.3-code4.apk` and iPhone Safari PWA.
 
 ### PRODUCTION: **NOT READY**
 

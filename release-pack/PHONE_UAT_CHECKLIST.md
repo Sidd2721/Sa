@@ -1,16 +1,16 @@
 # Sadhana Version 1 Real Phone UAT Checklist (Android APK + iPhone PWA)
 
 > [!IMPORTANT]
-> Run every check against the **TEST** environment (`https://sadhana-mobile.vercel.app`, `https://sadhana-admin-delta.vercel.app`, and `release-pack/sadhana-v1.0.1-code2.apk`, `versionCode 2` / `versionName 1.0.1`). Never mark any item `PASS` until directly observed on a physical phone.
+> Run every check against the **TEST** environment (`https://sadhana-mobile.vercel.app`, `https://sadhana-admin-delta.vercel.app`, and `release-pack/sadhana-v1.0.3-code4.apk`, `versionCode 4` / `versionName 1.0.3`). Never mark any item `PASS` until directly observed on a physical phone.
 
 ## Before Starting
 1. Confirm hosted TEST migrations (`0001`..`202612300007`) and Edge Functions (`save-entry`, `delete-account`, `create-account`) are deployed.
-2. Uninstall any older **debug** APK from the Android phone before installing `sadhana-v1.0.1-code2.apk`.
+2. Uninstall any older **debug** APK from the Android phone before installing `sadhana-v1.0.3-code4.apk`.
 3. Have USB debugging ready if capturing logs (`adb logcat -s Capacitor:V sadhana:V Chromium:E` — never share logs containing passwords, tokens, or personal info).
 
 ## A. Version 1 Android Physical Phone Tests
 
-- [ ] **1. Install APK:** Signed release APK (`1.0.1` / `versionCode 2`, `org.sadhana.app`) installs cleanly on Android without crash or debuggable flags.
+- [ ] **1. Install APK:** Signed release APK (`1.0.3` / `versionCode 4`, `org.sadhana.app`) installs cleanly on Android without crash or debuggable flags.
 - [ ] **2. Admin Creates Devotee Account:** Admin signs in at `https://sadhana-admin-delta.vercel.app` (Email + Password + TOTP `aal2`), opens **Devotees -> Create devotee account**, creates a devotee, and copies the one-time temporary password (`temp-password-once`).
 - [ ] **3. First Login & Forced Password Change:** On the Android app (`SignInScreen`, Email + Password only), sign in with the email + temporary password -> app immediately gates on **Change password**, enforces `>= 8` chars, updates password + clears `must_change_password`, and advances cleanly.
 - [ ] **4. Consent, Profile & Local Reminder Choice:** Accept Privacy & Terms (`consent`), confirm/fill Name + Birth Date (`profile`), and enable daily local reminders (test Android 13+ notification permission both allowed and refused).

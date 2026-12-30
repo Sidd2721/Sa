@@ -26,9 +26,9 @@
   temporary users.
 - Read-only HTTP checks for both deployed Vercel apps and `/privacy`/`/terms`
   returned HTTP 200 with CSP, HSTS and `X-Frame-Options: DENY`.
-- Current Test APK `release-pack/sadhana-v1.0.3-code4.apk` is present and
-  verified: SHA-256
-  `9428DC4D8D34E0264123C957DD1E3A3B894C45495B860B8F4A3A129FA2AEF89E`,
+- Current Test APK `release-pack/sadhana-v1.0.3-code4.apk` was rebuilt from the
+  password-only v1 source and verified: SHA-256
+  `140EC86F86081D6F2BA6738E6996B2DFF1D3804FB1D5CFFE56947B55E133C25D`,
   APK Signature Scheme v2, one signer, package `org.sadhana.app`,
   `versionCode=4`, `versionName=1.0.3`, `minSdk=26`, `targetSdk=36`.
 - Test Auth URL Configuration was updated in the Test dashboard only: Site URL is
@@ -49,6 +49,10 @@
   core deployment. When it is absent, only scheduled push/reminder delivery is
   disabled; the workflow still requires Test-scoped deployment access and a
   Test database connection, and keeps the cron functions fail-closed.
+- Aligned the simplified v1 auth scope: mobile and admin Google sign-in are now
+  opt-in (`VITE_GOOGLE_AUTH_ENABLED=true` / `VITE_ENABLE_GOOGLE_AUTH=true`),
+  while the default build is password-only. FCM registration remains disabled
+  and local reminders remain the v1 fallback.
 
 ### COMMANDS RUN
 
@@ -78,6 +82,12 @@
   `npm run build --workspace @sadhana/mobile` both passed. A fresh `npm audit`
   retry was blocked by local DNS (`registry.npmjs.org`), while the prior audit
   result remains 0 vulnerabilities.
+- Mobile/admin auth tests after the v1 scope change — PASS; Google is disabled
+  unless explicitly enabled by a build environment flag.
+- `npm run build:phone --workspace apps/mobile` + `:app:assembleRelease` — PASS;
+  signed Test APK rebuilt, copied to `release-pack/sadhana-v1.0.3-code4.apk`,
+  and verified with APK Signature Scheme v2 and `aapt2` (`org.sadhana.app`,
+  `versionCode=4`, `versionName=1.0.3`, `minSdk=26`, `targetSdk=36`).
 
 ### NOT DONE
 
@@ -89,6 +99,9 @@
   device sign-in still needs owner verification.
 - Physical-device checks, Vault cron equality, push delivery, and Google/native
   Android round-trip remain unverified as listed below.
+- The current source and APK use the password-only v1 default, but the two
+  already-hosted Vercel bundles have not yet been redeployed with this change:
+  `vercel whoami`/deployment was blocked by DNS resolution for `api.vercel.com`.
 
 ### BLOCKED
 
@@ -107,6 +120,8 @@
 - `.github/workflows/deploy-test.yml`: `CRON_SHARED_SECRET` is optional for core
   Test deployment; when absent, scheduled push/reminder functions remain
   fail-closed while migrations, auth, card saving and admin flows can deploy.
+- v1 auth boundary: Google is disabled by default in both client builds and is
+  only enabled with an explicit build flag; FCM remains disabled in v1.
 
 ### NEXT
 
@@ -118,6 +133,9 @@
 3. Keep scheduled push/Vault, real-device, native Google/FCM and official scoring
    inputs as explicit blockers until their evidence exists. `CRON_SHARED_SECRET`
    is only required when enabling scheduled push/reminder delivery.
+4. When network access returns, deploy the current source from `apps/mobile` and
+   `apps/admin` with `vercel --prod --yes`, then re-run the hosted HTTP/security
+   checks and confirm Google remains hidden by default.
 
 ## BUILDER REFERENCE
 
