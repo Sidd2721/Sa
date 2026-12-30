@@ -97,9 +97,9 @@
 1. In Test only, set **Authentication → Sign In / Providers → Email → Allow new
    users to sign up** off, save, and verify the public setting becomes
    `disable_signup=true`.
-2. Run the full Test permission harness with a valid Test secret/service key, then
-   enroll TOTP on both owner-selected admin accounts and exercise the hosted loop.
-3. Keep scheduled push/Vault, real-device, release signing and official scoring
+2. Confirm that the two verified Test admin accounts are the owner-selected
+   accounts, then perform the real-device admin sign-in check.
+3. Keep scheduled push/Vault, real-device, native Google/FCM and official scoring
    inputs as explicit blockers until their evidence exists.
 
 ## BUILDER REFERENCE
