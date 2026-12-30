@@ -1,0 +1,45 @@
+# Corrections and fixed decisions (these override BLUEPRINT.md)
+
+C1 GRANTS. New Supabase projects do not expose public tables automatically. Without grants the
+   app gets "permission denied". Add explicit least-privilege GRANTs for anon, authenticated and
+   service_role on every table, sequence and function. Run local tests with
+   auto_expose_new_tables = false.
+C2 centers, batches, score_rules have RLS on and no policy, so users read 0 rows. Add read
+   policies for active users. Writes only through staff functions.
+C3 No SQL exists for entry_revisions, center_stats, syllabus_items, syllabus_progress,
+   push_runs, user_days, audit_log. Write them with constraints, indexes, RLS and grants.
+C4 No staff policies for posts and channels: an admin cannot see batch posts or post. Staff
+   writes go through functions; staff reads are scoped by role and aal2.
+C5 An email added to the invitation list AFTER sign-up leaves the account pending. The invite
+   and approve actions must activate an existing account with a verified email.
+C6 A devotee can insert their own 'guardian' consent. Devotees may insert only privacy, terms,
+   phone_sharing, reminders. Store guardian name and contact; only staff confirm, and audit it.
+C7 full_name can be updated to an empty string. Add a 2..80 check constraint.
+C8 A deleted post still returns its title and body. Clear title, body, url, media_key on delete.
+   Also: a scheduled post can fall behind the phone's sync cursor. Sync on
+   changed_at = greatest(updated_at, publish_at), set updated_at by trigger, overlap 60 s, and
+   reset the cursor when center or batch changes.
+C9 Consent, post_ack, channel_read, device token, app-open and profile-view writes are partly
+   or wholly missing. Define each as a function; set last_seen_at and last_entry_date.
+C10 pg_cron calls send no user JWT. Set verify_jwt = false for send-push and send-reminders,
+    verify the shared secret inside, and reject everything else. Schedule all THREE reminders
+    (13:30, 15:30, 17:00 UTC). Create the Vault secret.
+C11 push_runs needs post_id, run_date and slot with unique keys, for per-post delivery numbers
+    and no double reminders.
+C12 In-charges are usually devotees too. The app lets any ACTIVE profile fill its OWN card.
+    Staff powers work only in the dashboard with aal2.
+C13 Add staff TOTP enrolment and a one-time script that creates the first admin.
+C14 access_until must be enforced for staff checks too.
+C15 Android targetSdk 36 or higher (Play requirement since 31 Aug 2026).
+
+DECISIONS (owner may change)
+- A card for date D = last night's sleep + D's wake-up and activities.
+- Week is Monday to Sunday. Editable: today and previous 2 days; in-charge can unlock a date.
+- Weekly maximum includes missed past days (from the rule in force that day for that batch).
+  Today counts only once a card is saved.
+- Sahadev and Sahadev-Working are excluded from averages only.
+- "filled 18 of 25" = at least one card in the selected week.
+- Only in-charges and admins mark syllabus progress.
+- Updates are one-way. Sign-in history 12 months. Deleting an account deletes its cards.
+- Under 18: stays pending until the in-charge confirms guardian consent.
+- Host both web apps on Cloudflare Workers (the diagram's "Pages" label is old).

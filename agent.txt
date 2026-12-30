@@ -1,0 +1,43 @@
+# Project: Sadhana app + admin dashboard
+
+## Product
+Devotees fill a daily sadhana card (sleep, wake, chanting, reading, hearing, morning program,
+sloka, day rest, seva). The server scores it into Soul, Body, Seva (plus Reading, Hearing).
+In-charges see their own center; admins see all. Staff post one-way updates. About 2,000 users,
+India Standard Time (Asia/Kolkata), Android first, installable web app for iPhone.
+
+## Stack
+Monorepo with npm workspaces: apps/mobile (React, TypeScript, Vite, Capacitor), apps/admin
+(React, TypeScript, Vite), packages/shared, supabase/ (migrations, Edge Functions, tests).
+Supabase (Postgres, Auth, Edge Functions, pg_cron), Cloudflare Workers static assets and R2,
+Firebase Cloud Messaging only for push, GitHub Actions, Sentry without personal data.
+
+## Read in this order
+1. docs/CORRECTIONS.md  (overrides the blueprint wherever they differ)
+2. docs/BLUEPRINT.md
+3. docs/HANDOFF.md
+4. docs/inputs/  (score chart, golden cards, syllabus)
+
+## Rules that are never broken
+- RLS on every public table, with explicit GRANTs. No table relies on default privileges.
+- Clients never write cards, scores, role, status, center, batch or joined_on.
+- Scores are computed only on the server. The server decides today's date.
+- Secret keys never reach a client bundle or the repository.
+- Staff data access needs TOTP (aal2), checked in the database.
+- Never invent score bands, targets, maximum marks or syllabus items. If docs/inputs is missing
+  them, use fixtures clearly named TEST_ONLY and make the production seed fail on them.
+- Never weaken, skip or delete a test to make it pass.
+- Check current official docs before using Supabase, Capacitor, Google or Cloudflare APIs.
+- If an input or credential is missing, finish what can be finished, then list it under BLOCKED.
+  Do not fake it and do not claim it works.
+
+## UI contract
+- apps/*/src/data: hooks returning { data, status, error, retry }.
+  status = loading | empty | error | offline | ready
+- apps/*/src/screens: use only those hooks. No direct Supabase calls.
+- Every interactive element and every state has a stable data-testid.
+
+## End of every session
+Run lint, typecheck, unit, database and end-to-end tests. Update docs/HANDOFF.md with:
+DONE, COMMANDS RUN (with real output summary), NOT DONE, BLOCKED (and what the owner must do),
+CONTRACT CHANGES, NEXT. Commit on a branch.

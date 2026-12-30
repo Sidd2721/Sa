@@ -1,0 +1,6 @@
+:root { font-family: system-ui, sans-serif; color: #18212b; background: #f6f8fa; } body { margin: 0; } main { max-width: 54rem; margin: 0 auto; padding: 2rem; } input, button { display: block; min-height: 3rem; margin: .75rem 0; font: inherit; }
+body { margin: 0; font-family: system-ui, sans-serif; color: #17312b; background: #f7faf8; }
+main { max-width: 960px; margin: 0 auto; padding: 24px; }
+header { display: flex; justify-content: space-between; align-items: center; }
+section { border: 1px solid #c6d8d0; border-radius: 8px; padding: 16px; margin: 16px 0; }
+a, button { min-height: 48px; margin: 8px; }

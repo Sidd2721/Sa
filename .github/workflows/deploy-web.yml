@@ -1,0 +1,118 @@
+name: Deploy web apps
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Test or live
+        required: true
+        default: test
+        type: choice
+        options: [test, live]
+      confirm_live:
+        description: Type the manual approval flag for a Live deployment
+        required: false
+        default: false
+        type: boolean
+      preview:
+        description: Deploy as preview version upload instead of promoting production
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.event_name == 'pull_request' || inputs.target == 'test' || inputs.confirm_live == true
+    runs-on: ubuntu-latest
+    environment: ${{ github.event_name == 'pull_request' && 'test' || inputs.target }}
+    outputs:
+      mobile_preview_url: ${{ steps.deploy-mobile.outputs.preview_url }}
+      admin_preview_url: ${{ steps.deploy-admin.outputs.preview_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Enforce target Supabase host
+        shell: bash
+        env:
+          TARGET_ENV: ${{ github.event_name == 'pull_request' && 'test' || inputs.target }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          TEST_HOST="bejrmaqxujrtezgezqiw.supabase.co"
+          if [[ -z "${VITE_SUPABASE_URL:-}" || -z "${VITE_SUPABASE_PUBLISHABLE_KEY:-}" ]]; then
+            echo "::error::Missing VITE_SUPABASE_URL or VITE_SUPABASE_PUBLISHABLE_KEY for target $TARGET_ENV"
+            exit 1
+          fi
+          ACTUAL_HOST="$(node -e "console.log(new URL(process.env.VITE_SUPABASE_URL).hostname)")"
+          if [[ "$TARGET_ENV" == "test" && "$ACTUAL_HOST" != "$TEST_HOST" ]]; then
+            echo "::error::TEST deploy must point to $TEST_HOST (got $ACTUAL_HOST)"
+            exit 1
+          fi
+          if [[ "$TARGET_ENV" == "live" && "$ACTUAL_HOST" == "$TEST_HOST" ]]; then
+            echo "::error::LIVE deploy must not point to TEST host $TEST_HOST"
+            exit 1
+          fi
+      - name: Verify source and build target environment
+        env:
+          VITE_SADHANA_ENV: ${{ github.event_name == 'pull_request' && 'test' || inputs.target }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_TURNSTILE_SITE_KEY: ${{ secrets.VITE_TURNSTILE_SITE_KEY }}
+        run: npm run verify
+      - name: Install Wrangler
+        run: npm install --global wrangler
+      - name: Deploy devotee web app
+        id: deploy-mobile
+        working-directory: apps/mobile
+        shell: bash
+        env:
+          TARGET_ENV: ${{ github.event_name == 'pull_request' && 'test' || inputs.target }}
+          IS_PREVIEW: ${{ (github.event_name == 'pull_request' || inputs.preview == true || ((github.event_name == 'pull_request' && 'test' || inputs.target) == 'test' && github.ref_name != 'main')) && 'true' || 'false' }}
+          VITE_SADHANA_ENV: ${{ github.event_name == 'pull_request' && 'test' || inputs.target }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_TURNSTILE_SITE_KEY: ${{ secrets.VITE_TURNSTILE_SITE_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [[ "$IS_PREVIEW" == "true" ]]; then
+            OUTPUT="$(wrangler versions upload --config ../../workers/wrangler.mobile.toml 2>&1 | tee /dev/stderr)"
+            PREVIEW_URL="$(printf '%s\n' "$OUTPUT" | grep -Eo 'https://[^[:space:]]+\.workers\.dev' | tail -n1 || true)"
+            echo "preview_url=${PREVIEW_URL}" >> "$GITHUB_OUTPUT"
+            echo "Mobile preview URL (${TARGET_ENV}): ${PREVIEW_URL:-uploaded}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            wrangler deploy --config ../../workers/wrangler.mobile.toml
+            echo "preview_url=" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy dashboard web app
+        id: deploy-admin
+        working-directory: apps/admin
+        shell: bash
+        env:
+          TARGET_ENV: ${{ github.event_name == 'pull_request' && 'test' || inputs.target }}
+          IS_PREVIEW: ${{ (github.event_name == 'pull_request' || inputs.preview == true || ((github.event_name == 'pull_request' && 'test' || inputs.target) == 'test' && github.ref_name != 'main')) && 'true' || 'false' }}
+          VITE_SADHANA_ENV: ${{ github.event_name == 'pull_request' && 'test' || inputs.target }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_TURNSTILE_SITE_KEY: ${{ secrets.VITE_TURNSTILE_SITE_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [[ "$IS_PREVIEW" == "true" ]]; then
+            OUTPUT="$(wrangler versions upload --config ../../workers/wrangler.admin.toml 2>&1 | tee /dev/stderr)"
+            PREVIEW_URL="$(printf '%s\n' "$OUTPUT" | grep -Eo 'https://[^[:space:]]+\.workers\.dev' | tail -n1 || true)"
+            echo "preview_url=${PREVIEW_URL}" >> "$GITHUB_OUTPUT"
+            echo "Admin preview URL (${TARGET_ENV}): ${PREVIEW_URL:-uploaded}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            wrangler deploy --config ../../workers/wrangler.admin.toml
+            echo "preview_url=" >> "$GITHUB_OUTPUT"
+          fi

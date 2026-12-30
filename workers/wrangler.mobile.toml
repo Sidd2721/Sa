@@ -1,0 +1,7 @@
+name = "sadhana-mobile-web"
+main = "sadhana-web-worker.ts"
+compatibility_date = "2026-12-29"
+
+[assets]
+directory = "../apps/mobile/dist"
+not_found_handling = "single-page-application"
