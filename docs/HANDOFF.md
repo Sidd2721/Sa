@@ -1337,8 +1337,7 @@ All commands ran in `C:\dev\Sadhana`:
   second-admin creation, real devotee/admin card loop, Android/iPhone physical
   acceptance, and scheduled push/reminders. Production remains NO-GO pending
   official score inputs and explicit Live approval.
-- After this commit, another agent left uncommitted edits in
-  `.github/workflows/deploy-web.yml` and `tests/e2e/cloudflare-worker.test.mjs`
-  to re-enable guarded Test-only Cloudflare deployment and add worker HTTP smoke
-  checks. The current E2E suite passes `6/6`; this session did not stage, commit,
-  dispatch, or deploy that workflow.
+- Commit `b0ea90a` now contains the guarded Test-only Cloudflare deployment change
+  in `.github/workflows/deploy-web.yml` and the matching worker HTTP smoke-test
+  contract. The current E2E suite passes `6/6`; this session did not dispatch or
+  deploy that workflow.
