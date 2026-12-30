@@ -871,3 +871,47 @@ All commands ran in `C:\dev\Sadhana`:
 ### NOT DONE / BLOCKED
 
 - Hosted Test deployment, real Supabase synthetic-account integration, physical Android FCM delivery, official scoring inputs, signed release artifact, and production approval remain owner-only blockers. No completion claim is made for those items.
+
+## INDEPENDENT GITHUB / VERCEL VERIFICATION — 2026-12-30
+
+This verification supersedes any earlier handoff claim that was not reproducible from
+the current workspace.
+
+### GITHUB
+
+- `C:\Users\avadu\OneDrive\Desktop\Sadhana` is not a standalone Git repository;
+  `git rev-parse --show-toplevel` resolves to `C:\Users\avadu\OneDrive\Desktop`.
+- The parent Desktop repository has no configured remote in this workspace.
+- The current parent HEAD is `babefdfa` on `main`, but it is an unrelated Desktop
+  repository and must not be treated as a Sadhana commit.
+- Sadhana appears as one untracked directory entry in the parent worktree alongside
+  unrelated Desktop changes. No Sadhana commit or GitHub push can be verified from this
+  checkout.
+- No commit or push was attempted because doing so would mix Sadhana with unrelated
+  Desktop files and no GitHub repository URL/remote was provided.
+
+### VERCEL
+
+- Vercel project `sadhana-mobile`: production deployment `Ready`, public URL
+  `https://sadhana-mobile.vercel.app`, root `apps/mobile`, build command `npm run build`.
+- Vercel project `sadhana-admin`: production deployment `Ready`, public URL
+  `https://sadhana-admin-delta.vercel.app`, root `apps/admin`, build command `npm run build`.
+- Both projects report no configured repository link. Therefore the deployed artifacts
+  cannot be proven to originate from a GitHub commit.
+- Public route checks passed for mobile `/`, `/privacy`, `/terms`,
+  `/delete-account-request`, `/auth/confirm`, `/sw.js`, and admin `/` and `/overview`.
+  Each returned HTTP 200 with CSP, HSTS and `X-Frame-Options: DENY`; admin also returned
+  `X-Robots-Tag: noindex, nofollow`.
+- Public bundles reference the Mumbai Test Supabase project and no longer contain the
+  old `NATIVE_GOOGLE_NOT_CONFIGURED` marker.
+- Public static deployment is working; authenticated application behavior remains
+  blocked because the hosted Test schema/functions still return HTTP 404.
+
+### BLOCKED OWNER ACTIONS
+
+1. Provide the intended GitHub repository URL and authorize the Sadhana repository
+   push, or initialize a standalone Git repository for this directory.
+2. Link both Vercel projects to that GitHub repository/branch and configure the protected
+   Test environment variables.
+3. Trigger a GitHub/Vercel deployment from the committed Sadhana SHA, then verify the
+   deployment metadata contains that SHA.

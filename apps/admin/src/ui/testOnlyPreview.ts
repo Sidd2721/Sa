@@ -168,7 +168,7 @@ export function buildTestOnlyDataset(today: DateString): AdminDataset {
     {
       userId: '30000000-0000-0000-0000-000000000008',
       fullName: 'TEST_ONLY Admin One',
-      email: 'admin1@test.invalid',
+      email: 'radha_govinda@test.invalid',
       role: 'admin',
       centerId: null,
       centerName: 'All centers',
@@ -214,7 +214,7 @@ export function buildTestOnlyDataset(today: DateString): AdminDataset {
     {
       id: 'audit-1',
       createdAt: `${today}T09:15:00+05:30`,
-      actorLabel: 'admin1@test.invalid',
+      actorLabel: 'radha_govinda@test.invalid',
       action: 'create_announcement',
       targetLabel: 'All centers',
       detailSummary: 'Preview audit entry',
