@@ -73,6 +73,7 @@ Observed command results after UAT cuts, STEP 1/2 hardening, `202612300006_admin
 - Android check: `adb devices` = 0 attached devices; AVD `Sadhana_Test_Device` present.
 
 Missing owner secrets / artifacts blocking hosted TEST & live FCM dispatch:
-- GitHub Actions `deploy-test.yml`: `SUPABASE_TEST_POOLER_URL`, `CRON_SHARED_SECRET`
-- Hosted FCM push (`send-push` / `send-reminders`): `FIREBASE_SERVICE_ACCOUNT_JSON` (note: `apps/mobile/android/app/google-services.json` is now saved locally and gitignored)
+- GitHub Actions `deploy-test.yml`: `SUPABASE_TEST_POOLER_URL` (`CRON_SHARED_SECRET` configured; rotate before production)
+- Hosted FCM push (`send-push` / `send-reminders`): `FIREBASE_SERVICE_ACCOUNT_JSON` (note: `apps/mobile/android/app/google-services.json` is saved locally and gitignored)
 - `DEFERRED TO PRODUCTION`: Cloudflare deploy, Play AAB, R8/ProGuard (`minifyEnabled false`), k6 load test, live backup/restore drill, `localhost` OAuth, email sign-up/reset, Syllabus, and media upload.
+- Branch sync: `main` fast-forwarded to `release/final` (`CI` `52750795672` & `Security` `52750795728` green on `main`).
