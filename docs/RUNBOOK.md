@@ -6,9 +6,11 @@ must never receive TEST_ONLY score rules or seed data.
 ## Deploy migrations and functions
 
 ```powershell
-$env:SUPABASE_ACCESS_TOKEN = '<GitHub/environment secret, never chat>'
-supabase link --project-ref $env:SUPABASE_PROJECT_REF_TEST --password $env:SUPABASE_DB_PASSWORD
-supabase db push --linked --skip-vault --yes
+$env:SUPABASE_ACCESS_TOKEN = '<Test-scoped Management token from the password manager; never chat>'
+$env:SUPABASE_TEST_DB_PASSWORD = '<Test database password from the password manager; never chat>'
+supabase link --project-ref $env:SUPABASE_PROJECT_REF_TEST --password $env:SUPABASE_TEST_DB_PASSWORD
+supabase migration list --linked
+supabase db push --linked --include-all --include-seed --yes
 supabase functions deploy save-entry --project-ref $env:SUPABASE_PROJECT_REF_TEST
 supabase functions deploy delete-account --project-ref $env:SUPABASE_PROJECT_REF_TEST
 supabase functions deploy send-push --project-ref $env:SUPABASE_PROJECT_REF_TEST --no-verify-jwt
@@ -59,9 +61,10 @@ is no production bypass for missing TOTP.
 ## Current BLOCKED owner checks
 
 - Docker Linux engine is not running for `supabase db reset --local`.
-- The supplied Supabase PAT can see only Live (`rptexmtxuiujjyrksbkq`); it cannot
-  access configured TEST (`bejrmaqxujrtezgezqiw`). Do not push to Live. Supply a
-  TEST-scoped Management token or exact TEST Connect string plus database password.
+- The supplied Supabase PAT must be verified against TEST (`bejrmaqxujrtezgezqiw`)
+  before deployment. Do not push to Live. The deploy workflow accepts either the
+  IPv4 Session pooler URL or the Test database password and uses `supabase link`
+  as the fallback.
 - Cloudflare account authentication works, but no Pages project exists and R2 is
   disabled. Enable R2, create a TEST bucket, and name the Pages/Workers projects.
 - OAuth, SMTP, FCM, Play signing, Cloudflare/R2 and legal/release inputs remain

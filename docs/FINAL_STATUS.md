@@ -66,3 +66,49 @@ Observed command results for **Version 1 Simplified Build (`1.0.1` / `versionCod
 2 Hosted TEST blockers:
 1. `.env.supabase.local` is missing (`SUPABASE_TEST_POOLER_URL` not set locally or in GitHub Secrets).
 2. `supabase login` / CLI auth (`supabase projects list`) is currently authenticated to `Axis-Prod` (`bgkxfrbbbdxoedsfqcyz`) and `Axis` (`siutlouqtpzppavyvqoj`), not the `bejrmaqxujrtezgezqiw` TEST project.
+
+## Checkpoint 1 — current builder run
+
+Scope: `C:\dev\Sadhana` only; Supabase TEST ref `bejrmaqxujrtezgezqiw` only. No GitHub Actions deployment was used.
+
+### Local proof
+
+- `npm run secret-scan`: PASS.
+- `npm run db:static-check`: PASS — 28 public tables have RLS and explicit grants.
+- `npm run test:db`: PASS — 33/33 database contract tests.
+- `npm run verify`: lint, typecheck, app tests, static database check and database tests PASS; the first sandboxed build attempt was blocked by generated-file `EPERM`, then `npm run build` with permission to write inside this worktree PASS for both admin and mobile.
+- `npm run test:e2e`: PASS — 6/6.
+- `node --test tests/security/*.test.mjs`: PASS — 11/11.
+- `supabase/seed.sql` is account-free and contains TEST centers, batches, channels, TEST_ONLY score rules, legal documents and minimum app version code `1`; the Android APK version code in source is `2`.
+- The local bulk account script exists at `scripts/bulk-create-accounts.mjs`; it refuses LIVE targets and writes generated temporary passwords only to ignored `test-reports/bulk-temp-passwords.csv`.
+
+### Hosted proof — BLOCKED, not claimed as done
+
+- DNS/network is unavailable in this session. Requests to the TEST Supabase host and both Vercel hosts fail with `No such host is known`.
+- No hosted migration list, dry run, migration push, seed, Edge Function deployment, Auth setting change, CORS preflight, real login, card save, score visibility or cross-center isolation result can be claimed.
+- Docker is not running, and no Test pooler URL or service credentials are present in the process environment.
+- `docs/inputs/README.md` confirms the official score chart, golden cards and syllabus inputs are missing. Scoring remains TEST_ONLY/BLOCKED.
+
+### Owner commands required when network is available
+
+Run from `C:\dev\Sadhana` in PowerShell, after setting the values locally without pasting them into chat:
+
+```powershell
+$env:SUPABASE_TEST_POOLER_URL = 'postgresql://postgres.bejrmaqxujrtezgezqiw:<URL_ENCODED_DATABASE_PASSWORD>@aws-0-ap-south-1.pooler.supabase.com:5432/postgres'
+$env:SUPABASE_ACCESS_TOKEN = '<Supabase CLI access token>'
+$env:CRON_SHARED_SECRET = '<random secret>'
+
+supabase migration list --db-url $env:SUPABASE_TEST_POOLER_URL
+supabase db push --db-url $env:SUPABASE_TEST_POOLER_URL --include-all --include-seed --dry-run
+supabase db push --db-url $env:SUPABASE_TEST_POOLER_URL --include-all --include-seed --yes
+supabase secrets set --project-ref bejrmaqxujrtezgezqiw `
+  CRON_SHARED_SECRET=$env:CRON_SHARED_SECRET `
+  ALLOWED_WEB_ORIGINS='https://localhost,https://sadhana-mobile.vercel.app,https://sadhana-admin-delta.vercel.app' --yes
+foreach ($function in 'save-entry','delete-account') {
+  supabase functions deploy $function --project-ref bejrmaqxujrtezgezqiw --use-api --no-verify-jwt
+}
+```
+
+Before hosted proof, set Auth Dashboard values manually: Email provider ON; public sign-up OFF; CAPTCHA OFF; TOTP/MFA ON; password change must not require an email. The deployed v1 UI must show email/password and hide Google, public sign-up and reset until this checkpoint is accepted.
+
+Checkpoint 1 is **BLOCKED on hosted network/credentials** and is therefore stopped here pending owner review.

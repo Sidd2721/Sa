@@ -32,11 +32,15 @@ test('seed.sql uses TEST* center and batch names for UAT', async () => {
   assert.match(seed, /'TEST Batch B'/);
 });
 
-test('deploy-test.yml uses SUPABASE_TEST_POOLER_URL via --db-url and sets ALLOWED_WEB_ORIGINS', async () => {
+test('deploy-test.yml supports pooler or linked-password Test deployment and sets ALLOWED_WEB_ORIGINS', async () => {
   const wf = await readFile(deployTestPath, 'utf8');
   assert.match(wf, /SUPABASE_TEST_POOLER_URL/);
+  assert.match(wf, /SUPABASE_TEST_DB_PASSWORD/);
   assert.match(wf, /supabase migration list[\s\S]*?--db-url/);
   assert.match(wf, /supabase db push[\s\S]*?--db-url/);
+  assert.match(wf, /supabase link[\s\S]*?--project-ref[\s\S]*?--password/);
+  assert.match(wf, /supabase migration list --linked/);
+  assert.match(wf, /supabase db push[\s\S]*?--linked/);
   assert.match(wf, /ALLOWED_WEB_ORIGINS=/);
   assert.match(wf, /https:\/\/sadhana-mobile\.vercel\.app/);
   assert.match(wf, /https:\/\/sadhana-admin-delta\.vercel\.app/);
