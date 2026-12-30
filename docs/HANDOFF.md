@@ -1188,3 +1188,95 @@ All commands ran in `C:\dev\Sadhana`:
 
 1. `.env.supabase.local` is missing (`SUPABASE_TEST_POOLER_URL` not set locally or in GitHub Secrets).
 2. `supabase login` (`supabase projects list`) is currently authenticated to `Axis-Prod` (`bgkxfrbbbdxoedsfqcyz`) and `Axis` (`siutlouqtpzppavyvqoj`), not `bejrmaqxujrtezgezqiw`.
+
+
+---
+
+## CURRENT TEST RECONCILIATION — 2026-12-30 19:01 IST
+
+### DONE
+
+- Work remained in `C:\dev\Sadhana` on `release/final`; Supabase Live was not changed.
+- The Test deployment workflow accepts either `SUPABASE_TEST_POOLER_URL` or the
+  Test database password. When the pooler URL is absent it links the fixed Test
+  ref with `supabase link --project-ref ... --password ...` and uses `--linked`.
+  The pooler URL is optional and is never a frontend key.
+- Hosted migration reconciliation passed: SQL Editor showed all 18 local migration
+  versions and names.
+- Hosted seed verification passed: `centers=2`, `batches=3`, `channels=6`,
+  `TEST_ONLY score rules=3`, `legal v1 rows=2`, and `app_config keys=7`.
+  `supabase/seed.sql` contains no users or passwords.
+- Current non-secret HTTP smoke passed: both Vercel apps returned HTTP 200 for `/`,
+  `/sign-in`, `/privacy`, and `/terms`, with CSP, HSTS and `X-Frame-Options: DENY`.
+  Test `save-entry` returned `OPTIONS=204` for the mobile origin and unauthenticated
+  `POST=401`.
+- Current recursive public-bundle scan found no actual private credential value
+  patterns (`sb_secret_...`, service-role JWT, PEM private key, or cron-secret value)
+  in either Vercel bundle. Configuration-name strings alone were not treated as
+  credentials.
+- `apps/mobile/android/app/google-services.json` matches Firebase project
+  `sadhana-test-42c57` and package `org.sadhana.app`; it has one Firebase API-key
+  entry and no Android OAuth client/certificate hash. That is acceptable for v1
+  because Google login and FCM registration are hidden/disabled, but it is not
+  evidence for a future native Google/FCM release.
+
+### COMMANDS RUN
+
+- `npm run verify` — PASS with workspace write permission: lint, typecheck, unit
+  suites (`5 + 25 + 33 + 18`), database static check (`28` public tables), database
+  contracts (`33/33`) and admin/mobile Vite builds.
+- `npm run test:e2e` — PASS (`6/6`).
+- `node --test tests/security/*.test.mjs` — PASS (`11/11`).
+- `npm run secret-scan` — PASS.
+- `npm audit --audit-level=high` — PASS (`found 0 vulnerabilities`).
+- `node scripts/qa-hosted-verify.mjs` — NOT RUN successfully in the current shell:
+  the script's optional Python Playwright runner reported `No installed Python`.
+  The direct Node HTTP smoke above passed; the earlier recorded hosted Playwright
+  run remains `13/13` in this handoff.
+
+### NOT DONE
+
+- Two owner-selected admin accounts with verified TOTP are not both proven. One
+  prepared admin still reported `TOTP verified: NO`; no second admin identity was
+  invented.
+- The real manual create-devotee/login/password-change/consent/profile/save-card/
+  admin-card loop and physical-phone checks remain owner actions.
+- The existing `release-pack/sadhana-v1.0.1-code2.apk` is validly signed under the
+  APK Signature Scheme v2 (one signer), with package `org.sadhana.app`,
+  `versionCode=2`, `versionName=1.0.1`, and `targetSdkVersion=36`. A fresh
+  reproducible release-signing build still needs `ANDROID_KEYSTORE_PATH`,
+  `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`.
+
+### BLOCKED
+
+- The Vault query returned no rows for `sadhana_functions_base_url` or
+  `sadhana_cron_shared_secret`. Scheduled server push/reminders therefore remain
+  unverified. `CRON_SHARED_SECRET` protects those server-to-server calls and must
+  not be bypassed; it is not needed by the v1 frontend or email/password card loop,
+  which uses local Android reminders and has FCM registration disabled.
+- The Edge Function secret value is intentionally unretrievable, so equality with
+  a Vault secret cannot be claimed without the owner entering the same value in both
+  places. No secret value was printed or committed.
+- Official score chart, golden cards and syllabus inputs remain missing; production
+  scoring cannot be claimed from TEST_ONLY rules.
+
+### CONTRACT CHANGES
+
+- No application contract changed in this verification entry. The linked-password
+  Test deployment fallback remains the approved key-minimizing method.
+
+### NEXT
+
+1. Run `scripts/first-admin.mjs` twice with two owner-selected emails/passwords
+   supplied only through local environment variables. For each account, open
+   `https://sadhana-admin-delta.vercel.app`, sign in, choose **Set up MFA/TOTP**,
+   scan the QR in an authenticator, enter the six-digit code and submit.
+2. If scheduled notifications are required, enter one newly generated random value
+   into Test Edge Function secret `CRON_SHARED_SECRET` and Vault
+   `sadhana_cron_shared_secret`, and set the non-secret Vault URL
+   `sadhana_functions_base_url` to the Test project URL. Otherwise leave this
+   production-deferred for v1.
+3. Use the admin UI to create one Test devotee and complete the manual v1 loop;
+   keep the temporary password out of chat.
+4. Provide the four Android signing inputs outside the repository for a fresh
+   signed release APK/AAB.
