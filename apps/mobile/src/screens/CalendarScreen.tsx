@@ -1,10 +1,10 @@
 import { addDays, indiaDate, isDateEditable, type DateString } from '@sadhana/shared';
 import { ArrowLeft, ArrowRight, Check, Clock, Lock, Minus, NotebookPen, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { useMyCalendar, useSession, useToday } from '../data/hooks';
+import { useMyCalendar, useQueuedCards, useSession, useToday } from '../data/hooks';
 import { AppShell } from '../ui/AppShell';
 import { StatePanel } from '../ui/StatePanel';
-import { readQueuedCardsForUser, type QueuedCardPayload } from '../ui/cardModel';
+import { type QueuedCardPayload } from '../ui/cardModel';
 import { navigateTo } from '../ui/navigation';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
@@ -28,10 +28,12 @@ function buildMonthGrid(year: number, monthIndex: number): readonly (DateString 
   return cells;
 }
 
-export function CalendarScreen() {
+export function CalendarScreen({ maintenanceMessage = null }: { maintenanceMessage?: string | null }) {
   const session = useSession();
-  const todayHook = useToday();
-  const todayIst = (todayHook.data?.date as DateString | undefined) ?? (indiaDate(new Date()) as DateString);
+  const initialToday = indiaDate(new Date()) as DateString;
+  const [selectedDate, setSelectedDate] = useState<DateString>(initialToday);
+  const todayHook = useToday(selectedDate);
+  const todayIst = (todayHook.data?.date as DateString | undefined) ?? initialToday;
   const [cursorYear, cursorMonth] = useMemo(() => {
     const [y, m] = todayIst.split('-').map(Number);
     return [y ?? 2026, (m ?? 1) - 1] as const;
@@ -39,9 +41,7 @@ export function CalendarScreen() {
 
   const [viewYear, setViewYear] = useState(cursorYear);
   const [viewMonth, setViewMonth] = useState(cursorMonth);
-  const [selectedDate, setSelectedDate] = useState<DateString>(todayIst);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [queuedMap, setQueuedMap] = useState<Map<string, QueuedCardPayload>>(new Map());
 
   const monthStart = useMemo(() => {
     const mm = String(viewMonth + 1).padStart(2, '0');
@@ -55,19 +55,17 @@ export function CalendarScreen() {
   }, [viewYear, viewMonth]);
 
   const calendar = useMyCalendar(monthStart, monthEnd);
+  const queuedCardsHook = useQueuedCards();
   const isOffline =
     session.status === 'offline' || todayHook.status === 'offline' || calendar.status === 'offline' || !navigator.onLine;
-  const userId = session.data?.userId ?? null;
 
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      const items = await readQueuedCardsForUser(userId);
-      if (!active) return;
-      setQueuedMap(new Map(items.map((item) => [item.payload.cardDate, item.payload])));
-    })();
-    return () => { active = false; };
-  }, [userId]);
+  const queuedMap = useMemo(() => {
+    const map = new Map<string, { payload: QueuedCardPayload; lockedReason: string | null }>();
+    for (const item of queuedCardsHook.data ?? []) {
+      map.set(item.payload.cardDate, { payload: item.payload, lockedReason: item.lockedReason ?? null });
+    }
+    return map;
+  }, [queuedCardsHook.data]);
 
   useEffect(() => {
     if (!sheetOpen) return undefined;
@@ -94,7 +92,8 @@ export function CalendarScreen() {
     setViewMonth(d.getUTCMonth());
   };
 
-  const selectedEditable = isDateEditable(selectedDate, new Date());
+  const selectedEditable =
+    todayHook.data?.editable ?? isDateEditable(selectedDate, new Date(), Boolean(todayHook.data?.unlocked));
   const selectedQueued = queuedMap.get(selectedDate);
   const selectedServer = serverCardMap.get(selectedDate);
   const isFuture = selectedDate > todayIst;
@@ -108,6 +107,7 @@ export function CalendarScreen() {
       showNav
       activeTab="today"
       isOffline={isOffline}
+      maintenanceMessage={maintenanceMessage}
       mainTestId="screen-calendar"
     >
       {(session.status === 'loading' || calendar.status === 'loading') && (
@@ -133,6 +133,16 @@ export function CalendarScreen() {
           message="Showing local queued dates on this phone. Synced past cards appear once online."
         />
       )}
+
+      <div className="banner banner--warning" data-testid="calendar-scoring-provisional" role="status">
+        <div className="row-between">
+          <strong>Provisional scores: official chart pending</strong>
+          <span className="badge badge--gold">Provisional</span>
+        </div>
+        <p className="caption">
+          Card completion and streak status are live; numerical marks appear once the official batch chart is published.
+        </p>
+      </div>
 
       <section className="card calendar-card" aria-label="Monthly sadhana calendar">
         <div className="row-between" style={{ paddingInline: '6px' }}>
@@ -169,7 +179,7 @@ export function CalendarScreen() {
             if (!dateStr) {
               return <div key={`empty-${idx}`} aria-hidden="true" />;
             }
-            const queued = queuedMap.get(dateStr);
+            const queued = queuedMap.get(dateStr)?.payload;
             const server = serverCardMap.get(dateStr);
             const past = dateStr < todayIst;
             const future = dateStr > todayIst;
@@ -288,7 +298,8 @@ export function CalendarScreen() {
               </p>
             ) : selectedQueued ? (
               <p className="muted">
-                Queued locally on this phone ({selectedQueued.markComplete ? 'marked complete' : 'draft'}).
+                Queued locally on this phone ({selectedQueued.payload.markComplete ? 'marked complete' : 'draft'}).
+                {selectedQueued.lockedReason ? ` ${selectedQueued.lockedReason}` : ''}
               </p>
             ) : (
               <p className="muted">
@@ -305,7 +316,8 @@ export function CalendarScreen() {
                   <strong>Date locked</strong>
                 </div>
                 <p className="caption">
-                  Outside the 3-day editing window (today and previous 2 days in IST). Ask your center in-charge to unlock this date.
+                  {todayHook.lockedReason ??
+                    'Outside the 3-day editing window (today and previous 2 days in IST). Ask your center in-charge to unlock this date.'}
                 </p>
               </div>
             )}

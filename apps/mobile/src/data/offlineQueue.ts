@@ -1,9 +1,19 @@
+export type QueueConflict = Readonly<{
+  serverVersion?: number | undefined;
+  serverEntry?: Record<string, unknown> | undefined;
+  message?: string | undefined;
+}>;
+
 export type QueueItem<T> = {
   id: string;
   userId: string;
   createdAt: string;
   attempts: number;
   payload: T;
+  nextRetryAt?: string | undefined;
+  lastError?: string | null | undefined;
+  lockedReason?: string | null | undefined;
+  conflict?: QueueConflict | null | undefined;
 };
 
 export class OfflineQueue<T> {
@@ -59,13 +69,20 @@ export class PersistentOfflineQueue<T> {
 
   async enqueue(userId: string, payload: T, id: string = crypto.randomUUID()): Promise<QueueItem<T>> {
     const queue = await this.read();
-    const item = { id, userId, createdAt: new Date().toISOString(), attempts: 0, payload };
-    queue.items.push(item);
+    const item: QueueItem<T> = { id, userId, createdAt: new Date().toISOString(), attempts: 0, payload };
+    const existingIndex = queue.items.findIndex((candidate) => candidate.userId === userId && candidate.id === id);
+    if (existingIndex >= 0) {
+      queue.items[existingIndex] = item;
+    } else {
+      queue.items.push(item);
+    }
     await this.write(queue);
     return item;
   }
 
-  async forUser(userId: string): Promise<readonly QueueItem<T>[]> { return (await this.read()).items.filter((item) => item.userId === userId); }
+  async forUser(userId: string): Promise<readonly QueueItem<T>[]> {
+    return (await this.read()).items.filter((item) => item.userId === userId);
+  }
 
   async markAttempt(userId: string, id: string): Promise<QueueItem<T> | undefined> {
     const queue = await this.read();
@@ -76,9 +93,132 @@ export class PersistentOfflineQueue<T> {
     return item;
   }
 
+  async recordFailure(
+    userId: string,
+    id: string,
+    details: {
+      error: string;
+      lockedReason?: string | null;
+      backoffMs?: number;
+      conflict?: QueueConflict | null;
+      now?: Date;
+    },
+  ): Promise<QueueItem<T> | undefined> {
+    const queue = await this.read();
+    const item = queue.items.find((candidate) => candidate.userId === userId && candidate.id === id);
+    if (!item) return undefined;
+    item.attempts += 1;
+    item.lastError = details.error;
+    if (details.lockedReason !== undefined) item.lockedReason = details.lockedReason;
+    if (details.conflict !== undefined) item.conflict = details.conflict;
+    if (typeof details.backoffMs === 'number' && details.backoffMs > 0) {
+      const baseTime = (details.now ?? new Date()).getTime();
+      item.nextRetryAt = new Date(baseTime + details.backoffMs).toISOString();
+    }
+    await this.write(queue);
+    return item;
+  }
+
   async removeAfterConfirmed(userId: string, id: string): Promise<void> {
     const queue = await this.read();
     queue.items = queue.items.filter((item) => !(item.userId === userId && item.id === id));
     await this.write(queue);
   }
+}
+
+export function computeBackoffMs(attempts: number): number {
+  const safeAttempts = Math.max(0, Math.min(attempts, 10));
+  return Math.min(30 * 60_000, 2_000 * 2 ** safeAttempts);
+}
+
+export type DrainSaveResult = Readonly<{
+  ok: boolean;
+  version?: number | undefined;
+  conflict?: boolean | undefined;
+  serverVersion?: number | undefined;
+  serverEntry?: Record<string, unknown> | undefined;
+  lockedReason?: string | null | undefined;
+  error?: string | undefined;
+}>;
+
+export type DrainSummary = Readonly<{
+  attempted: number;
+  synced: number;
+  conflicted: number;
+  locked: number;
+  failed: number;
+  remaining: number;
+}>;
+
+export async function drainOfflineQueue<T>(options: {
+  userId: string;
+  queue: PersistentOfflineQueue<T>;
+  saveCard: (payload: T) => Promise<DrainSaveResult>;
+  now?: Date;
+  respectBackoff?: boolean;
+}): Promise<DrainSummary> {
+  const { userId, queue, saveCard, now = new Date(), respectBackoff = true } = options;
+  if (!userId) {
+    return { attempted: 0, synced: 0, conflicted: 0, locked: 0, failed: 0, remaining: 0 };
+  }
+  const items = await queue.forUser(userId);
+  let attempted = 0;
+  let synced = 0;
+  let conflicted = 0;
+  let locked = 0;
+  let failed = 0;
+
+  for (const item of items) {
+    if (item.conflict) continue;
+    if (respectBackoff && item.nextRetryAt && Date.parse(item.nextRetryAt) > now.getTime()) continue;
+
+    attempted += 1;
+    let result: DrainSaveResult;
+    try {
+      result = await saveCard(item.payload);
+    } catch (cause) {
+      result = { ok: false, error: cause instanceof Error ? cause.message : 'Unable to send queued card.' };
+    }
+
+    if (result.ok) {
+      await queue.removeAfterConfirmed(userId, item.id);
+      synced += 1;
+      continue;
+    }
+
+    if (result.conflict) {
+      await queue.recordFailure(userId, item.id, {
+        error: result.error ?? 'A newer version exists on the server.',
+        conflict: {
+          serverVersion: result.serverVersion,
+          serverEntry: result.serverEntry,
+          message: result.error,
+        },
+        now,
+      });
+      conflicted += 1;
+      continue;
+    }
+
+    if (result.lockedReason) {
+      await queue.recordFailure(userId, item.id, {
+        error: result.error ?? result.lockedReason,
+        lockedReason: result.lockedReason,
+        backoffMs: computeBackoffMs(item.attempts + 1),
+        now,
+      });
+      locked += 1;
+      continue;
+    }
+
+    await queue.recordFailure(userId, item.id, {
+      error: result.error ?? 'Unable to sync right now.',
+      backoffMs: computeBackoffMs(item.attempts + 1),
+      now,
+    });
+    failed += 1;
+  }
+
+  const remaining = (await queue.forUser(userId)).length;
+  return { attempted, synced, conflicted, locked, failed, remaining };
 }

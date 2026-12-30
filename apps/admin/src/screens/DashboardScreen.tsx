@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import {
   BarChart3,
   Bell,
-  BookOpen,
   ClipboardList,
   Clock,
   LayoutDashboard,
@@ -10,6 +9,7 @@ import {
   Menu,
   Search,
   Send,
+  Settings,
   ShieldCheck,
   SlidersHorizontal,
   Users,
@@ -18,10 +18,18 @@ import {
 import { CommandSearchModal } from '../ui/CommandSearchModal';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { useAdminWorkspaceData, type AdminSection, type ReadStatus } from '../ui/adminData';
-import { CenterScoresScreen, OverviewScreen } from './OverviewAndScoresScreens';
-import { DevoteeProfileScreen, DevoteesScreen } from './DevoteesScreens';
-import { AccessScreen, AuditLogScreen, InactiveScreen, ScoringRulesScreen } from './GovernanceScreens';
-import { ComposeScreen, SyllabusScreen, UpdatesFeedScreen } from './UpdatesAndSyllabusScreens';
+
+const OverviewScreen = lazy(() => import('./OverviewAndScoresScreens').then((m) => ({ default: m.OverviewScreen })));
+const CenterScoresScreen = lazy(() => import('./OverviewAndScoresScreens').then((m) => ({ default: m.CenterScoresScreen })));
+const DevoteesScreen = lazy(() => import('./DevoteesScreens').then((m) => ({ default: m.DevoteesScreen })));
+const DevoteeProfileScreen = lazy(() => import('./DevoteesScreens').then((m) => ({ default: m.DevoteeProfileScreen })));
+const InactiveScreen = lazy(() => import('./GovernanceScreens').then((m) => ({ default: m.InactiveScreen })));
+const AccessScreen = lazy(() => import('./GovernanceScreens').then((m) => ({ default: m.AccessScreen })));
+const ScoringRulesScreen = lazy(() => import('./GovernanceScreens').then((m) => ({ default: m.ScoringRulesScreen })));
+const AuditLogScreen = lazy(() => import('./GovernanceScreens').then((m) => ({ default: m.AuditLogScreen })));
+const SettingsSupportScreen = lazy(() => import('./GovernanceScreens').then((m) => ({ default: m.SettingsSupportScreen })));
+const UpdatesFeedScreen = lazy(() => import('./UpdatesAndSyllabusScreens').then((m) => ({ default: m.UpdatesFeedScreen })));
+const ComposeScreen = lazy(() => import('./UpdatesAndSyllabusScreens').then((m) => ({ default: m.ComposeScreen })));
 
 type NavEntry = {
   id: AdminSection;
@@ -41,7 +49,7 @@ const NAV_ITEMS: readonly NavEntry[] = [
   { id: 'audit', href: '/audit', label: 'Audit log', testId: 'nav-audit', Icon: ClipboardList },
   { id: 'updates', href: '/updates', label: 'Updates', testId: 'nav-updates', Icon: Bell },
   { id: 'compose', href: '/compose', label: 'Compose', testId: 'nav-compose', Icon: Send },
-  { id: 'syllabus', href: '/syllabus', label: 'Syllabus', testId: 'nav-syllabus', Icon: BookOpen },
+  { id: 'settings', href: '/settings', label: 'Settings & support', testId: 'nav-settings', Icon: Settings },
 ];
 
 const SECTION_TITLES: Record<AdminSection, string> = {
@@ -55,43 +63,48 @@ const SECTION_TITLES: Record<AdminSection, string> = {
   audit: 'Audit log',
   updates: 'Updates',
   compose: 'Compose announcement',
-  syllabus: 'Syllabus',
+  settings: 'Settings & support',
 };
 
-function sectionFromPath(pathname: string): AdminSection {
-  if (pathname.startsWith('/center-scores')) return 'center-scores';
-  if (pathname.startsWith('/devotees/') && pathname.length > '/devotees/'.length) return 'devotee-profile';
-  if (pathname.startsWith('/devotees')) return 'devotees';
-  if (pathname.startsWith('/inactive')) return 'inactive';
-  if (pathname.startsWith('/access')) return 'access';
-  if (pathname.startsWith('/scoring')) return 'scoring';
-  if (pathname.startsWith('/audit')) return 'audit';
-  if (pathname.startsWith('/updates')) return 'updates';
-  if (pathname.startsWith('/compose')) return 'compose';
-  if (pathname.startsWith('/syllabus')) return 'syllabus';
-  return 'overview';
+function parseRoute(pathname: string): { section: AdminSection; devoteeId: string | null } {
+  if (pathname.startsWith('/center-scores')) return { section: 'center-scores', devoteeId: null };
+  if (pathname.startsWith('/devotees/') && pathname.length > '/devotees/'.length) {
+    return { section: 'devotee-profile', devoteeId: pathname.slice('/devotees/'.length) };
+  }
+  if (pathname.startsWith('/devotees')) return { section: 'devotees', devoteeId: null };
+  if (pathname.startsWith('/inactive')) return { section: 'inactive', devoteeId: null };
+  if (pathname.startsWith('/access')) return { section: 'access', devoteeId: null };
+  if (pathname.startsWith('/scoring')) return { section: 'scoring', devoteeId: null };
+  if (pathname.startsWith('/audit')) return { section: 'audit', devoteeId: null };
+  if (pathname.startsWith('/updates')) return { section: 'updates', devoteeId: null };
+  if (pathname.startsWith('/compose')) return { section: 'compose', devoteeId: null };
+  if (pathname.startsWith('/settings')) return { section: 'settings', devoteeId: null };
+  return { section: 'overview', devoteeId: null };
 }
 
 export function DashboardScreen({
   onSignOut,
   staffRole = 'admin',
+  staffCenterId = null,
   staffEmail = null,
 }: {
   onSignOut: () => void;
   staffRole?: 'in_charge' | 'admin';
+  staffCenterId?: string | null;
   staffEmail?: string | null;
 }) {
   const workspace = useAdminWorkspaceData();
-  const [section, setSection] = useState<AdminSection>(() =>
-    typeof window === 'undefined' ? 'overview' : sectionFromPath(window.location.pathname),
-  );
-  const [selectedDevoteeId, setSelectedDevoteeId] = useState<string | null>(null);
+  const initialRoute = typeof window === 'undefined' ? { section: 'overview' as AdminSection, devoteeId: null } : parseRoute(window.location.pathname);
+  const [section, setSection] = useState<AdminSection>(initialRoute.section);
+  const [selectedDevoteeId, setSelectedDevoteeId] = useState<string | null>(initialRoute.devoteeId);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
 
   useEffect(() => {
     const onPopState = () => {
-      setSection(sectionFromPath(window.location.pathname));
+      const next = parseRoute(window.location.pathname);
+      setSection(next.section);
+      setSelectedDevoteeId(next.devoteeId);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -145,7 +158,7 @@ export function DashboardScreen({
           <div>
             <strong data-testid="topbar-page-title">{SECTION_TITLES[section]}</strong>
             <span className="muted" style={{ display: 'block' }}>
-              Sadhana Staff · {roleLabel} · aal2
+              Sadhana Staff · {roleLabel}
             </span>
           </div>
         </div>
@@ -172,12 +185,12 @@ export function DashboardScreen({
             onClick={() => setSearchOpen(true)}
           >
             <Search size={18} strokeWidth={1.75} aria-hidden="true" />
-            <span>Search (Ctrl+K)</span>
+            <span>Search</span>
           </button>
 
-          {workspace.previewMode && (
+          {!(typeof import.meta.env !== 'undefined' && import.meta.env.PROD) && workspace.previewMode && (
             <label className="row-wrap" style={{ gap: '0.4rem' }}>
-              <span className="badge badge-warn">TEST_ONLY Preview</span>
+              <span className="badge badge-warn">Preview</span>
               <select
                 aria-label="Simulate read state"
                 data-testid="preview-state-select"
@@ -237,7 +250,7 @@ export function DashboardScreen({
         <div className="sidebar-user-block" data-testid="sidebar-user-block">
           <div className="sidebar-user-meta">
             <strong>{staffEmail ?? roleLabel}</strong>
-            <span className="muted">{roleLabel} · TOTP aal2</span>
+            <span className="muted">{roleLabel} · Two-factor verified</span>
           </div>
           <button type="button" className="btn-ghost" onClick={onSignOut} aria-label="Sign out of staff dashboard">
             <LogOut size={18} strokeWidth={1.75} aria-hidden="true" />
@@ -247,39 +260,64 @@ export function DashboardScreen({
       </aside>
 
       <main id="admin-main-content" className="admin-main" tabIndex={-1}>
-        {section === 'overview' && (
-          <OverviewScreen
-            workspace={workspace}
-            onNavigate={navigate}
-            onSelectDevotee={(uid) => navigate('devotee-profile', uid)}
-          />
-        )}
-        {section === 'center-scores' && <CenterScoresScreen workspace={workspace} />}
-        {section === 'devotees' && (
-          <DevoteesScreen
-            workspace={workspace}
-            onSelectDevotee={(uid) => navigate('devotee-profile', uid)}
-          />
-        )}
-        {section === 'devotee-profile' && (
-          <DevoteeProfileScreen
-            workspace={workspace}
-            userId={selectedDevoteeId}
-            onBack={() => navigate('devotees')}
-          />
-        )}
-        {section === 'inactive' && (
-          <InactiveScreen
-            workspace={workspace}
-            onSelectDevotee={(uid) => navigate('devotee-profile', uid)}
-          />
-        )}
-        {section === 'access' && <AccessScreen workspace={workspace} />}
-        {section === 'scoring' && <ScoringRulesScreen workspace={workspace} />}
-        {section === 'audit' && <AuditLogScreen workspace={workspace} />}
-        {section === 'updates' && <UpdatesFeedScreen workspace={workspace} onNavigate={navigate} />}
-        {section === 'compose' && <ComposeScreen workspace={workspace} />}
-        {section === 'syllabus' && <SyllabusScreen workspace={workspace} />}
+        <Suspense
+          fallback={(
+            <div className="card stack" data-testid="section-loading" role="status">
+              <p className="muted">Loading section…</p>
+            </div>
+          )}
+        >
+          {section === 'overview' && (
+            <OverviewScreen
+              workspace={workspace}
+              onNavigate={navigate}
+              onSelectDevotee={(uid) => navigate('devotee-profile', uid)}
+            />
+          )}
+          {section === 'center-scores' && (
+            <CenterScoresScreen workspace={workspace} staffRole={staffRole} />
+          )}
+          {section === 'devotees' && (
+            <DevoteesScreen
+              workspace={workspace}
+              staffRole={staffRole}
+              staffCenterId={staffCenterId}
+              onSelectDevotee={(uid) => navigate('devotee-profile', uid)}
+            />
+          )}
+          {section === 'devotee-profile' && (
+            <DevoteeProfileScreen
+              workspace={workspace}
+              staffRole={staffRole}
+              userId={selectedDevoteeId}
+              onBack={() => navigate('devotees')}
+            />
+          )}
+          {section === 'inactive' && (
+            <InactiveScreen
+              workspace={workspace}
+              onSelectDevotee={(uid) => navigate('devotee-profile', uid)}
+            />
+          )}
+          {section === 'access' && (
+            <AccessScreen workspace={workspace} staffRole={staffRole} />
+          )}
+          {section === 'scoring' && (
+            <ScoringRulesScreen workspace={workspace} staffRole={staffRole} />
+          )}
+          {section === 'audit' && <AuditLogScreen workspace={workspace} />}
+          {section === 'updates' && <UpdatesFeedScreen workspace={workspace} onNavigate={navigate} />}
+          {section === 'compose' && (
+            <ComposeScreen workspace={workspace} staffRole={staffRole} staffCenterId={staffCenterId} />
+          )}
+          {section === 'settings' && (
+            <SettingsSupportScreen
+              workspace={workspace}
+              staffRole={staffRole}
+              onSelectDevotee={(uid) => navigate('devotee-profile', uid)}
+            />
+          )}
+        </Suspense>
       </main>
 
       <CommandSearchModal

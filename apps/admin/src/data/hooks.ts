@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { HookState } from '@sadhana/shared';
 import { getSupabaseClient, missingConfigurationError } from '../auth/client';
+
 export type DashboardSummary = { active: number; pending: number; centers: number };
-export function useDashboardSummary(): HookState<DashboardSummary> {
+
+export function useDashboardSummary(enabled = true): HookState<DashboardSummary> {
   const client = getSupabaseClient();
   const configurationError = missingConfigurationError();
   const [data, setData] = useState<DashboardSummary | null>(null);
@@ -11,6 +13,12 @@ export function useDashboardSummary(): HookState<DashboardSummary> {
   const [lockedReason, setLockedReason] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
+    if (!enabled) {
+      setStatus('ready');
+      setError(null);
+      setLockedReason(null);
+      return;
+    }
     if (!client) {
       setStatus('error');
       setError(configurationError ?? 'AUTH_NOT_CONFIGURED');
@@ -38,7 +46,7 @@ export function useDashboardSummary(): HookState<DashboardSummary> {
     if (context.error) {
       setStatus('error');
       setError(context.error.message);
-      setLockedReason('Staff access requires verified MFA (aal2).');
+      setLockedReason('Staff access requires two-factor authenticator verification.');
       return;
     }
     const [active, pending, centers] = await Promise.all([
@@ -55,7 +63,7 @@ export function useDashboardSummary(): HookState<DashboardSummary> {
     setData({ active: active.count ?? 0, pending: pending.count ?? 0, centers: centers.count ?? 0 });
     setLockedReason(null);
     setStatus('ready');
-  }, [client, configurationError]);
+  }, [client, configurationError, enabled]);
 
   useEffect(() => { void refresh(); }, [refresh]);
   return { data, status, error, retry: () => { void refresh(); }, lockedReason };

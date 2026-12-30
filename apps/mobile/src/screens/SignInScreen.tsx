@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { validateEmail, validatePassword } from '@sadhana/shared';
 import { KeyRound, LogIn, Mail, ShieldAlert, UserPlus } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { configuredAuthClient, googleIntent } from '../auth/client';
 import { clientConfig } from '../config';
 import { StateMessage } from '../components/StateMessage';
@@ -16,13 +16,25 @@ function isAndroidDevice(): boolean {
   return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 }
 
-export function SignInScreen() {
+export type SignInMode = 'sign-in' | 'reset' | 'invited';
+
+export function SignInScreen({
+  initialMode,
+  pauseSignup = false,
+  maintenanceMessage = null,
+}: {
+  initialMode?: SignInMode;
+  pauseSignup?: boolean;
+  maintenanceMessage?: string | null;
+} = {}) {
   const session = useSession();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [mode, setMode] = useState<'sign-in' | 'reset' | 'invited'>(() =>
-    new URLSearchParams(window.location.search).has('invite') ? 'invited' : 'sign-in',
-  );
+  const hasInviteParam = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('invite');
+  const [mode, setMode] = useState<SignInMode>(() => {
+    if (initialMode) return initialMode;
+    return hasInviteParam ? 'invited' : 'sign-in';
+  });
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -31,10 +43,19 @@ export function SignInScreen() {
   const authClient = useMemo(() => configuredAuthClient(), []);
   const [saving, setSaving] = useState(false);
 
+  const signupDisabled =
+    pauseSignup || import.meta.env.VITE_SIGNUP_ENABLED === 'false';
+
+  useEffect(() => {
+    if (initialMode) {
+      setMode(initialMode);
+    }
+  }, [initialMode]);
+
   const android = isAndroidDevice();
   const nativeGoogleConfigured = Boolean(clientConfig.googleWebClientId);
   const isOffline = session.status === 'offline' || (typeof navigator !== 'undefined' && !navigator.onLine);
-  const hasInviteParam = new URLSearchParams(window.location.search).has('invite');
+  const effectiveMode: SignInMode = signupDisabled && mode === 'invited' ? 'sign-in' : mode;
 
   const signIn = async () => {
     setError(null);
@@ -51,8 +72,8 @@ export function SignInScreen() {
       return;
     }
 
-    if (mode !== 'reset') {
-      const passwordIssues = validatePassword(password, mode === 'invited' ? confirmation : undefined);
+    if (effectiveMode !== 'reset') {
+      const passwordIssues = validatePassword(password, effectiveMode === 'invited' ? confirmation : undefined);
       if (passwordIssues.length > 0) {
         setError(passwordIssues[0]!.message);
         return;
@@ -66,10 +87,10 @@ export function SignInScreen() {
 
     setSaving(true);
     try {
-      if (mode === 'reset') {
+      if (effectiveMode === 'reset') {
         await authClient.resetPassword(email.trim(), captchaToken);
         setNotice('If an invited account exists for this email, a password reset link has been sent.');
-      } else if (mode === 'invited') {
+      } else if (effectiveMode === 'invited') {
         await authClient.signUp(email.trim(), password, captchaToken);
         setNotice('Check your email to verify your invited account before signing in.');
       } else {
@@ -98,7 +119,12 @@ export function SignInScreen() {
     }
   };
 
-  const modeTitle = mode === 'reset' ? 'Reset password' : mode === 'invited' ? 'Accept invitation' : 'Sign in';
+  const modeTitle =
+    effectiveMode === 'reset'
+      ? 'Reset password'
+      : effectiveMode === 'invited'
+        ? 'Accept invitation'
+        : 'Sign in';
 
   return (
     <AppShell
@@ -106,6 +132,7 @@ export function SignInScreen() {
       subtitle="Daily practice, one step at a time"
       singleColumn
       isOffline={isOffline}
+      maintenanceMessage={maintenanceMessage}
       mainTestId="screen-sign-in"
     >
       {isOffline && (
@@ -117,16 +144,25 @@ export function SignInScreen() {
       )}
 
       {session.status === 'error' && session.error && (
-        <StatePanel kind="error" title="Configuration notice" message={session.error} onRetry={session.retry} />
+        <StatePanel kind="error" title="Session notice" message={session.error} onRetry={session.retry} />
+      )}
+
+      {signupDisabled && (mode === 'invited' || initialMode === 'invited') && (
+        <StatePanel
+          kind="warning"
+          title="New sign-ups paused"
+          message="New account sign-ups are currently paused by your administrator. Existing users can still sign in below."
+          testId="signup-paused-banner"
+        />
       )}
 
       <section className="card card--hero" aria-labelledby="signin-heading">
         <div className="stack-sm">
           <h1 id="signin-heading">{modeTitle}</h1>
           <p className="muted">
-            {mode === 'reset'
+            {effectiveMode === 'reset'
               ? 'Enter your invited email address to receive a password reset link.'
-              : mode === 'invited'
+              : effectiveMode === 'invited'
                 ? 'Set a password for the email address invited by your center.'
                 : 'Daily practice, one step at a time.'}
           </p>
@@ -147,7 +183,7 @@ export function SignInScreen() {
             type="button"
             className="btn btn--secondary btn--full"
             onClick={() => { void continueWithGoogle(); }}
-            disabled={saving || isOffline}
+            disabled={saving || isOffline || (android && !nativeGoogleConfigured)}
           >
             <LogIn size={20} strokeWidth={1.75} aria-hidden="true" />
             <span>Continue with Google</span>
@@ -157,16 +193,18 @@ export function SignInScreen() {
             <div className="banner banner--warning" data-testid="google-sign-in-blocked" role="status">
               <div className="row-wrap">
                 <ShieldAlert size={18} strokeWidth={1.75} aria-hidden="true" />
-                <span className="badge badge--blocked">BLOCKED on Android</span>
+                <span className="badge badge--warning">Unavailable</span>
               </div>
               <p className="caption">
-                Native Android Google sign-in needs the Test Web OAuth client ID and Android package/fingerprint registration. The native bridge is installed; if configuration is missing, retry after the owner adds it.
+                Google sign-in is not yet available in this Android build. Please sign in with your email and password below.
               </p>
             </div>
           ) : android ? (
-            <p className="caption" data-testid="google-sign-in-native">Android will open the native Google account picker and exchange the ID token with Supabase using nonce verification.</p>
+            <p className="caption" data-testid="google-sign-in-native">
+              Choose the Google account invited by your center.
+            </p>
           ) : (
-            <p className="caption">Web Google sign-in opens a verified redirect with a security nonce.</p>
+            <p className="caption">Continue with the Google account invited by your center.</p>
           )}
         </div>
 
@@ -194,7 +232,7 @@ export function SignInScreen() {
             />
           </label>
 
-          {mode !== 'reset' && (
+          {effectiveMode !== 'reset' && (
             <label className="field">
               <span className="field__label">Password</span>
               <input
@@ -202,15 +240,15 @@ export function SignInScreen() {
                 type="password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                autoComplete={mode === 'invited' ? 'new-password' : 'current-password'}
+                autoComplete={effectiveMode === 'invited' ? 'new-password' : 'current-password'}
                 minLength={8}
                 required
               />
-              {mode === 'invited' && <span className="caption">At least 8 characters.</span>}
+              {effectiveMode === 'invited' && <span className="caption">At least 8 characters.</span>}
             </label>
           )}
 
-          {mode === 'invited' && (
+          {effectiveMode === 'invited' && (
             <label className="field">
               <span className="field__label">Confirm password</span>
               <input
@@ -225,10 +263,10 @@ export function SignInScreen() {
             </label>
           )}
 
-          {siteKey ? (
+          {siteKey && (
             <TurnstileWidget
               siteKey={siteKey}
-              action={mode === 'reset' ? 'password-reset' : 'sign-in'}
+              action={effectiveMode === 'reset' ? 'password-reset' : 'sign-in'}
               onToken={(token) => {
                 setCaptchaToken(token);
                 setError(null);
@@ -238,10 +276,6 @@ export function SignInScreen() {
                 setError('Security check failed. Retry.');
               }}
             />
-          ) : (
-            <p className="caption" data-testid="turnstile-not-configured">
-              Security check is configured by deployment.
-            </p>
           )}
 
           <button
@@ -254,9 +288,9 @@ export function SignInScreen() {
             <span>
               {saving
                 ? 'Please wait…'
-                : mode === 'reset'
+                : effectiveMode === 'reset'
                   ? 'Send reset email'
-                  : mode === 'invited'
+                  : effectiveMode === 'invited'
                     ? 'Create invited account'
                     : 'Sign in with email'}
             </span>
@@ -271,41 +305,44 @@ export function SignInScreen() {
             onClick={() => {
               setError(null);
               setNotice(null);
-              setMode(mode === 'reset' ? 'sign-in' : 'reset');
+              setMode(effectiveMode === 'reset' ? 'sign-in' : 'reset');
             }}
           >
             <KeyRound size={18} strokeWidth={1.75} aria-hidden="true" />
-            <span>{mode === 'reset' ? 'Back to sign in' : 'Forgot password?'}</span>
+            <span>{effectiveMode === 'reset' ? 'Back to sign in' : 'Forgot password?'}</span>
           </button>
 
-          {hasInviteParam ? (
-            <button
-              data-testid="invited-account"
-              type="button"
-              className="btn btn--ghost"
-              onClick={() => {
-                setError(null);
-                setNotice(null);
-                setMode(mode === 'invited' ? 'sign-in' : 'invited');
-              }}
-            >
-              <UserPlus size={18} strokeWidth={1.75} aria-hidden="true" />
-              <span>{mode === 'invited' ? 'Back to sign in' : 'Accept invitation'}</span>
-            </button>
-          ) : (
-            mode !== 'invited' && (
+          {!signupDisabled && (
+            hasInviteParam ? (
               <button
+                data-testid="invited-account"
                 type="button"
                 className="btn btn--ghost"
                 onClick={() => {
                   setError(null);
                   setNotice(null);
-                  setMode('invited');
+                  setMode(effectiveMode === 'invited' ? 'sign-in' : 'invited');
                 }}
               >
                 <UserPlus size={18} strokeWidth={1.75} aria-hidden="true" />
-                <span>Have an invite?</span>
+                <span>{effectiveMode === 'invited' ? 'Back to sign in' : 'Accept invitation'}</span>
               </button>
+            ) : (
+              effectiveMode !== 'invited' && (
+                <button
+                  data-testid="invited-account"
+                  type="button"
+                  className="btn btn--ghost"
+                  onClick={() => {
+                    setError(null);
+                    setNotice(null);
+                    setMode('invited');
+                  }}
+                >
+                  <UserPlus size={18} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Have an invite?</span>
+                </button>
+              )
             )
           )}
         </div>
@@ -313,7 +350,9 @@ export function SignInScreen() {
 
       <section className="card card--compact card--subtle">
         <p data-testid="no-public-signup" className="muted">
-          New accounts are created through an invitation from your center in-charge or admin.
+          {signupDisabled
+            ? 'New account sign-ups are currently paused. Please contact your center in-charge.'
+            : 'New accounts are created through an invitation from your center in-charge or admin.'}
         </p>
         <div className="row-wrap">
           <a
@@ -335,6 +374,16 @@ export function SignInScreen() {
             }}
           >
             Terms of Use
+          </a>
+          <a
+            href="/delete-account-request"
+            className="link-inline"
+            onClick={(event) => {
+              event.preventDefault();
+              navigateTo('/delete-account-request');
+            }}
+          >
+            Account deletion
           </a>
         </div>
       </section>

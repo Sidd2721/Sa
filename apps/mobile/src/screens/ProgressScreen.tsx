@@ -1,14 +1,13 @@
 import { addDays, indiaDate, weekStart, type DateString } from '@sadhana/shared';
 import { ArrowLeft, ArrowRight, Flame, NotebookPen } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { useMyProgress, useSession, useToday } from '../data/hooks';
+import { useMemo, useState } from 'react';
+import { useMyProgress, useQueuedCards, useSession, useToday } from '../data/hooks';
 import { AppShell } from '../ui/AppShell';
 import { QuarterBar, ScoreRing } from '../ui/BentoVisuals';
 import { StatePanel } from '../ui/StatePanel';
-import { readQueuedCardsForUser } from '../ui/cardModel';
 import { navigateTo } from '../ui/navigation';
 
-export function ProgressScreen() {
+export function ProgressScreen({ maintenanceMessage = null }: { maintenanceMessage?: string | null }) {
   const session = useSession();
   const todayHook = useToday();
   const todayIst = (todayHook.data?.date as DateString | undefined) ?? (indiaDate(new Date()) as DateString);
@@ -16,22 +15,15 @@ export function ProgressScreen() {
   const [selectedWeekStart, setSelectedWeekStart] = useState<DateString>(currentWeekStart);
 
   const progress = useMyProgress(selectedWeekStart);
-  const [queuedDates, setQueuedDates] = useState<readonly DateString[]>([]);
+  const queuedCardsHook = useQueuedCards();
+  const queuedDates = useMemo(
+    () => (queuedCardsHook.data ?? []).map((item) => item.payload.cardDate),
+    [queuedCardsHook.data],
+  );
 
   const isOffline =
     session.status === 'offline' || todayHook.status === 'offline' || progress.status === 'offline' || !navigator.onLine;
-  const userId = session.data?.userId ?? null;
   const weekEndStr = addDays(selectedWeekStart, 6);
-
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      const items = await readQueuedCardsForUser(userId);
-      if (!active) return;
-      setQueuedDates(items.map((item) => item.payload.cardDate));
-    })();
-    return () => { active = false; };
-  }, [userId]);
 
   const data = progress.data;
   const streak = data?.streak ?? 0;
@@ -45,6 +37,7 @@ export function ProgressScreen() {
       showNav
       activeTab="today"
       isOffline={isOffline}
+      maintenanceMessage={maintenanceMessage}
       mainTestId="screen-progress"
     >
       {(session.status === 'loading' || progress.status === 'loading') && (
@@ -99,11 +92,11 @@ export function ProgressScreen() {
 
       <div className="banner banner--warning" data-testid="progress-scoring-blocked" role="status">
         <div className="row-between">
-          <strong>Weekly scoring: BLOCKED / TEST_ONLY</strong>
-          <span className="badge badge--blocked">No official chart</span>
+          <strong>Provisional scores: official chart pending</strong>
+          <span className="badge badge--gold">Provisional</span>
         </div>
         <p className="caption">
-          Dimension marks and percentages display — until official batch charts are supplied (never 0%).
+          Dimension marks and percentages display — until the official batch chart is published (never 0%).
         </p>
       </div>
 
@@ -147,7 +140,7 @@ export function ProgressScreen() {
               <span className="display-number" style={{ fontSize: '1.5rem', lineHeight: 1.2 }}>—</span>
             </div>
             <QuarterBar quartersFilled={null} tone={barTone} label={label} />
-            <span className="caption">No official maximum yet</span>
+            <span className="caption">Provisional — official chart pending</span>
           </section>
         ))}
       </div>

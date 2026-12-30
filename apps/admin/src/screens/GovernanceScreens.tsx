@@ -1,14 +1,23 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toCsv, type DateString } from '@sadhana/shared';
 import { BlockedBanner } from '../ui/BlockedBanner';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { StatePanel, WriteStateBanner } from '../ui/StatePanel';
 import {
+  adminCreateCenterOrBatchRpc,
+  adminSetAppConfigRpc,
+  applyRescoreRpc,
+  confirmGuardianRpc,
   formatIstDateTime,
+  previewRescoreRpc,
+  rollbackRescoreRpc,
+  staffActionRpc,
+  staffReactivateRpc,
   useAdminWriteAction,
   useOnlineStatus,
-  type AdminDevoteeRow,
   type AdminWorkspaceData,
+  type RescoreApplyResult,
+  type RescorePreviewResult,
 } from '../ui/adminData';
 
 export function InactiveScreen({
@@ -25,14 +34,30 @@ export function InactiveScreen({
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (inactive.data ?? [])
-      .map((item) => dataset.devotees.find((d) => d.userId === item.userId))
-      .filter((d): d is AdminDevoteeRow => Boolean(d))
+    const base = !previewMode && dataset.inactiveRows.length >= 0
+      ? dataset.inactiveRows
+      : (inactive.data ?? [])
+          .map((item) => dataset.devotees.find((d) => d.userId === item.userId))
+          .filter((d): d is NonNullable<typeof d> => Boolean(d))
+          .map((d) => ({
+            userId: d.userId,
+            displayName: d.displayName,
+            email: d.email,
+            centerId: d.centerId,
+            centerName: d.centerName,
+            batchId: d.batchId,
+            batchName: d.batchName,
+            joinedOn: d.joinedOn,
+            lastEntryDate: d.lastActivityDate,
+            lastSeenAt: d.lastSeenAt,
+          }));
+
+    return base
       .filter((d) => (centerFilter === 'all' ? true : d.centerId === centerFilter))
       .filter((d) => (!q ? true : d.displayName.toLowerCase().includes(q) || d.email.toLowerCase().includes(q)));
-  }, [inactive.data, dataset.devotees, centerFilter, search]);
+  }, [previewMode, dataset.inactiveRows, dataset.devotees, inactive.data, centerFilter, search]);
 
-  const exportHook = useAdminWriteAction<{ csv: string }>(previewMode, online, ({ csv }) => {
+  const downloadCsv = ({ csv }: { csv: string }) => {
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -40,7 +65,17 @@ export function InactiveScreen({
     link.download = `sadhana-inactive-${workspace.today}.csv`;
     link.click();
     URL.revokeObjectURL(url);
-  });
+  };
+
+  const exportHook = useAdminWriteAction<{ csv: string }>(
+    previewMode,
+    online,
+    downloadCsv,
+    async (input) => {
+      downloadCsv(input);
+      return true;
+    },
+  );
 
   return (
     <section className="stack" aria-labelledby="inactive-heading" data-testid="screen-inactive">
@@ -60,7 +95,7 @@ export function InactiveScreen({
                 Email: r.email,
                 Center: r.centerName,
                 JoinedOn: r.joinedOn,
-                LastActivity: r.lastActivityDate ?? 'None yet',
+                LastActivity: r.lastEntryDate ?? 'None yet',
               })),
               ['Name', 'Email', 'Center', 'JoinedOn', 'LastActivity'],
             );
@@ -73,7 +108,7 @@ export function InactiveScreen({
 
       <aside className="banner banner-neutral" data-testid="inactive-privacy-notice" role="note">
         <strong>Private staff care list</strong>
-        <p>Kept private and neutral for gentle pastoral outreach. Do not share publicly, rank, or publish inactive names.</p>
+        <p style={{ margin: 0 }}>Kept private and neutral for gentle outreach. Do not share publicly, rank, or publish inactive names.</p>
       </aside>
 
       <WriteStateBanner state={exportHook.state} error={exportHook.error} testIdPrefix="inactive-write" />
@@ -98,17 +133,16 @@ export function InactiveScreen({
         lockedReason={lockedReason}
         retry={retry}
         emptyTitle="No inactive devotees"
-        emptyMessage="No devotees are currently over 7 days inactive, or data hooks are awaiting wiring."
+        emptyMessage="No devotees are currently over 7 days inactive."
       >
         {rows.length === 0 ? (
           <div className="card-subtle" data-testid="inactive-empty-list">
             <p>No devotees currently match the 7-day inactive threshold.</p>
           </div>
         ) : (
-          <>
-            <div className="card stack">
-              <div className="table-wrap desktop-only-table">
-                <table className="data-table" data-testid="inactive-table">
+          <div className="card stack">
+            <div className="table-wrap desktop-only-table">
+              <table className="data-table" data-testid="inactive-table">
                 <thead>
                   <tr>
                     <th>Name</th>
@@ -125,7 +159,7 @@ export function InactiveScreen({
                       <td>{row.displayName}</td>
                       <td>{row.centerName} · {row.batchName}</td>
                       <td className="mono">{row.joinedOn}</td>
-                      <td className="mono">{row.lastActivityDate ?? 'No card yet'}</td>
+                      <td className="mono">{row.lastEntryDate ?? 'No card yet'}</td>
                       <td><span className="badge badge-neutral">Quiet &gt; 7 days</span></td>
                       <td>
                         <button type="button" onClick={() => onSelectDevotee(row.userId)}>Open profile</button>
@@ -144,20 +178,25 @@ export function InactiveScreen({
                     <span className="badge badge-neutral">Quiet &gt; 7 days</span>
                   </div>
                   <p className="muted" style={{ margin: 0 }}>{row.centerName} · {row.batchName}</p>
-                  <p className="muted" style={{ margin: 0 }}>Joined {row.joinedOn} · Last card: {row.lastActivityDate ?? 'No card yet'}</p>
+                  <p className="muted" style={{ margin: 0 }}>Joined {row.joinedOn} · Last card: {row.lastEntryDate ?? 'No card yet'}</p>
                   <button type="button" onClick={() => onSelectDevotee(row.userId)}>Open profile</button>
                 </article>
               ))}
             </div>
-            </div>
-          </>
+          </div>
         )}
       </StatePanel>
     </section>
   );
 }
 
-export function AccessScreen({ workspace }: { workspace: AdminWorkspaceData }) {
+export function AccessScreen({
+  workspace,
+  staffRole = 'admin',
+}: {
+  workspace: AdminWorkspaceData;
+  staffRole?: 'in_charge' | 'admin';
+}) {
   const { readStatus, readError, lockedReason, retry, dataset, previewMode, mutateDataset } = workspace;
   const online = useOnlineStatus();
 
@@ -171,90 +210,97 @@ export function AccessScreen({ workspace }: { workspace: AdminWorkspaceData }) {
   const [excludeAverages, setExcludeAverages] = useState(false);
 
   const [suspendTarget, setSuspendTarget] = useState<{ userId: string; name: string; email: string; currentStatus: string } | null>(null);
+  const [reactivateTarget, setReactivateTarget] = useState<{ userId: string; name: string; email: string } | null>(null);
 
   const accessWrite = useAdminWriteAction<{
-    type: 'approve' | 'guardian' | 'suspend' | 'create_center' | 'create_batch';
+    type: 'approve' | 'guardian' | 'suspend' | 'reactivate' | 'create_center' | 'create_batch';
     userId?: string;
-  }>(previewMode, online, (input) => {
-    if (input.type === 'approve' && input.userId) {
-      mutateDataset((curr) => ({
-        ...curr,
-        devotees: curr.devotees.map((d) => (d.userId === input.userId ? { ...d, status: 'active', joinedOn: workspace.today } : d)),
-        auditLog: [
-          {
-            id: `audit-${Date.now()}`,
-            createdAt: new Date().toISOString(),
-            actorLabel: 'staff@sadhana',
-            action: 'approve',
-            targetLabel: input.userId!,
-            detailSummary: 'status -> active',
-          },
-          ...curr.auditLog,
-        ],
-      }));
-    } else if (input.type === 'guardian' && guardianTarget) {
-      mutateDataset((curr) => ({
-        ...curr,
-        devotees: curr.devotees.map((d) => (d.userId === guardianTarget ? { ...d, guardianConfirmed: true } : d)),
-        auditLog: [
-          {
-            id: `audit-${Date.now()}`,
-            createdAt: new Date().toISOString(),
-            actorLabel: 'staff@sadhana',
-            action: 'confirm_guardian',
-            targetLabel: guardianTarget,
-            detailSummary: 'guardian_confirmed=true',
-          },
-          ...curr.auditLog,
-        ],
-      }));
-      setGuardianName('');
-      setGuardianContact('');
-      setGuardianTarget('');
-    } else if (input.type === 'suspend' && suspendTarget) {
-      mutateDataset((curr) => ({
-        ...curr,
-        devotees: curr.devotees.map((d) => (d.userId === suspendTarget.userId ? { ...d, status: 'suspended' } : d)),
-        staff: curr.staff.map((s) => (s.userId === suspendTarget.userId ? { ...s, status: 'suspended' } : s)),
-        auditLog: [
-          {
-            id: `audit-${Date.now()}`,
-            createdAt: new Date().toISOString(),
-            actorLabel: 'staff@sadhana',
-            action: 'suspend',
-            targetLabel: suspendTarget.email,
-            detailSummary: 'status -> suspended',
-          },
-          ...curr.auditLog,
-        ],
-      }));
-      setSuspendTarget(null);
-    } else if (input.type === 'create_center' && newCenterName.trim()) {
-      const id = `center-${Date.now()}`;
-      mutateDataset((curr) => ({
-        ...curr,
-        centers: [...curr.centers, { id, name: newCenterName.trim() }],
-      }));
-      setNewCenterName('');
-    } else if (input.type === 'create_batch' && newBatchCenter && newBatchName.trim()) {
-      const id = `batch-${Date.now()}`;
-      mutateDataset((curr) => ({
-        ...curr,
-        batches: [...curr.batches, { id, centerId: newBatchCenter, name: newBatchName.trim(), excludeFromAverages: excludeAverages }],
-      }));
-      setNewBatchName('');
-      setExcludeAverages(false);
-    }
-  });
+  }>(
+    previewMode,
+    online,
+    (input) => {
+      if (input.type === 'approve' && input.userId) {
+        mutateDataset((curr) => ({
+          ...curr,
+          devotees: curr.devotees.map((d) => (d.userId === input.userId ? { ...d, status: 'active', joinedOn: workspace.today } : d)),
+        }));
+      } else if (input.type === 'guardian' && guardianTarget) {
+        mutateDataset((curr) => ({
+          ...curr,
+          devotees: curr.devotees.map((d) => (d.userId === guardianTarget ? { ...d, guardianConfirmed: true } : d)),
+        }));
+        setGuardianName('');
+        setGuardianContact('');
+        setGuardianTarget('');
+      } else if (input.type === 'suspend' && suspendTarget) {
+        mutateDataset((curr) => ({
+          ...curr,
+          devotees: curr.devotees.map((d) => (d.userId === suspendTarget.userId ? { ...d, status: 'suspended' } : d)),
+          staff: curr.staff.map((s) => (s.userId === suspendTarget.userId ? { ...s, status: 'suspended' } : s)),
+        }));
+        setSuspendTarget(null);
+      } else if (input.type === 'reactivate' && reactivateTarget) {
+        mutateDataset((curr) => ({
+          ...curr,
+          devotees: curr.devotees.map((d) => (d.userId === reactivateTarget.userId ? { ...d, status: 'active' } : d)),
+          staff: curr.staff.map((s) => (s.userId === reactivateTarget.userId ? { ...s, status: 'active' } : s)),
+        }));
+        setReactivateTarget(null);
+      } else if (input.type === 'create_center' && newCenterName.trim()) {
+        const id = `center-${Date.now()}`;
+        mutateDataset((curr) => ({ ...curr, centers: [...curr.centers, { id, name: newCenterName.trim() }] }));
+        setNewCenterName('');
+      } else if (input.type === 'create_batch' && newBatchCenter && newBatchName.trim()) {
+        const id = `batch-${Date.now()}`;
+        mutateDataset((curr) => ({
+          ...curr,
+          batches: [...curr.batches, { id, centerId: newBatchCenter, name: newBatchName.trim(), excludeFromAverages: excludeAverages }],
+        }));
+        setNewBatchName('');
+        setExcludeAverages(false);
+      }
+    },
+    async (input) => {
+      if (input.type === 'approve' && input.userId) {
+        await staffActionRpc('approve', input.userId);
+      } else if (input.type === 'guardian' && guardianTarget) {
+        await confirmGuardianRpc(guardianTarget, guardianName, guardianContact);
+        setGuardianName('');
+        setGuardianContact('');
+        setGuardianTarget('');
+      } else if (input.type === 'suspend' && suspendTarget) {
+        await staffActionRpc('suspend', suspendTarget.userId);
+        setSuspendTarget(null);
+      } else if (input.type === 'reactivate' && reactivateTarget) {
+        await staffReactivateRpc(reactivateTarget.userId);
+        setReactivateTarget(null);
+      } else if (input.type === 'create_center' && newCenterName.trim()) {
+        await adminCreateCenterOrBatchRpc({ kind: 'center', name: newCenterName });
+        setNewCenterName('');
+      } else if (input.type === 'create_batch' && newBatchCenter && newBatchName.trim()) {
+        await adminCreateCenterOrBatchRpc({
+          kind: 'batch',
+          name: newBatchName,
+          centerId: newBatchCenter,
+          excludeFromAverages: excludeAverages,
+        });
+        setNewBatchName('');
+        setExcludeAverages(false);
+      }
+      retry();
+      return true;
+    },
+  );
 
   const pendingAccounts = dataset.devotees.filter((d) => d.status === 'pending');
+  const suspendedAccounts = dataset.devotees.filter((d) => d.status === 'suspended');
 
   return (
     <section className="stack" aria-labelledby="access-heading" data-testid="screen-access">
       <div className="page-header">
         <div>
           <h1 id="access-heading">Access &amp; governance</h1>
-          <p className="muted">Pending approvals, guardian consent verification, staff roles, TOTP aal2 status, centers, and batches.</p>
+          <p className="muted">Pending approvals, guardian consent verification, staff roles, authenticator status, centers, and batches.</p>
         </div>
       </div>
 
@@ -266,7 +312,7 @@ export function AccessScreen({ workspace }: { workspace: AdminWorkspaceData }) {
         lockedReason={lockedReason}
         retry={retry}
         emptyTitle="Access directory unavailable"
-        emptyMessage="Staff and pending approval records require connected staff data hooks."
+        emptyMessage="No pending approvals or staff records were found."
       >
         <div className="card stack">
           <h2>Pending approvals ({pendingAccounts.length})</h2>
@@ -280,7 +326,7 @@ export function AccessScreen({ workspace }: { workspace: AdminWorkspaceData }) {
                   <article className="card-subtle row-wrap" style={{ justifyContent: 'space-between' }} key={person.userId}>
                     <div>
                       <strong>{person.displayName}</strong> <span className="mono muted">({person.email})</span>
-                      <p className="muted">
+                      <p className="muted" style={{ margin: 0 }}>
                         {person.centerName || 'No center'} · {person.batchName || 'No batch'}
                         {person.isUnder18 ? (person.guardianConfirmed ? ' · Under 18 (guardian confirmed)' : ' · Under 18 (guardian confirmation required)') : ''}
                       </p>
@@ -295,7 +341,7 @@ export function AccessScreen({ workspace }: { workspace: AdminWorkspaceData }) {
                         type="button"
                         className="btn-primary"
                         data-testid={`approve-${person.userId}`}
-                        disabled={blockedByGuardian}
+                        disabled={blockedByGuardian || accessWrite.state === 'saving'}
                         onClick={() => void accessWrite.run({ type: 'approve', userId: person.userId })}
                       >
                         Approve
@@ -332,11 +378,37 @@ export function AccessScreen({ workspace }: { workspace: AdminWorkspaceData }) {
                 Guardian phone/contact
                 <input required minLength={5} value={guardianContact} onChange={(e) => setGuardianContact(e.target.value)} />
               </label>
-              <button type="submit" className="btn-primary" data-testid="guardian-confirm-submit">Save guardian confirmation</button>
+              <button type="submit" className="btn-primary" data-testid="guardian-confirm-submit" disabled={accessWrite.state === 'saving'}>
+                Save guardian confirmation
+              </button>
               <button type="button" onClick={() => setGuardianTarget('')}>Cancel</button>
             </form>
           )}
         </div>
+
+        {suspendedAccounts.length > 0 && (
+          <div className="card stack">
+            <h2>Suspended accounts ({suspendedAccounts.length})</h2>
+            <div className="stack">
+              {suspendedAccounts.map((person) => (
+                <article className="card-subtle row-wrap" style={{ justifyContent: 'space-between' }} key={person.userId}>
+                  <div>
+                    <strong>{person.displayName}</strong> <span className="mono muted">({person.email})</span>
+                    <p className="muted" style={{ margin: 0 }}>{person.centerName || 'No center'} · {person.batchName || 'No batch'}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    data-testid={`reactivate-${person.userId}`}
+                    onClick={() => setReactivateTarget({ userId: person.userId, name: person.displayName, email: person.email })}
+                  >
+                    Reactivate
+                  </button>
+                </article>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="card stack">
           <h2>Staff directory</h2>
@@ -351,7 +423,7 @@ export function AccessScreen({ workspace }: { workspace: AdminWorkspaceData }) {
                       <th>Staff member</th>
                       <th>Role</th>
                       <th>Center</th>
-                      <th>TOTP (aal2)</th>
+                      <th>Authenticator</th>
                       <th>Access until</th>
                       <th>Status</th>
                       <th>Action</th>
@@ -363,18 +435,27 @@ export function AccessScreen({ workspace }: { workspace: AdminWorkspaceData }) {
                         <td><strong>{member.fullName}</strong><br /><span className="mono muted">{member.email}</span></td>
                         <td>{member.role === 'admin' ? 'Admin' : 'In-charge'}</td>
                         <td>{member.centerName}</td>
-                        <td>{member.totpEnrolled ? <span className="badge badge-ok">Enrolled</span> : <span className="badge badge-warn">Missing</span>}</td>
+                        <td>{member.totpEnrolled ? <span className="badge badge-ok">Enrolled</span> : <span className="badge badge-warn">Setup needed</span>}</td>
                         <td className="mono">{member.accessUntil ?? 'No expiry'}</td>
                         <td><span className="badge badge-neutral">{member.status}</span></td>
                         <td>
-                          <button
-                            type="button"
-                            className="btn-danger"
-                            disabled={member.status === 'suspended'}
-                            onClick={() => setSuspendTarget({ userId: member.userId, name: member.fullName, email: member.email, currentStatus: member.status })}
-                          >
-                            Suspend
-                          </button>
+                          {member.status === 'suspended' ? (
+                            <button
+                              type="button"
+                              className="btn-primary"
+                              onClick={() => setReactivateTarget({ userId: member.userId, name: member.fullName, email: member.email })}
+                            >
+                              Reactivate
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn-danger"
+                              onClick={() => setSuspendTarget({ userId: member.userId, name: member.fullName, email: member.email, currentStatus: member.status })}
+                            >
+                              Suspend
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -389,15 +470,26 @@ export function AccessScreen({ workspace }: { workspace: AdminWorkspaceData }) {
                       <span className="badge badge-neutral">{member.role === 'admin' ? 'Admin' : 'In-charge'}</span>
                     </div>
                     <p className="mono muted" style={{ margin: 0 }}>{member.email}</p>
-                    <p className="muted" style={{ margin: 0 }}>{member.centerName} · TOTP: {member.totpEnrolled ? 'Enrolled' : 'Missing'} · Access until: {member.accessUntil ?? 'No expiry'}</p>
-                    <button
-                      type="button"
-                      className="btn-danger"
-                      disabled={member.status === 'suspended'}
-                      onClick={() => setSuspendTarget({ userId: member.userId, name: member.fullName, email: member.email, currentStatus: member.status })}
-                    >
-                      Suspend
-                    </button>
+                    <p className="muted" style={{ margin: 0 }}>
+                      {member.centerName} · Authenticator: {member.totpEnrolled ? 'Enrolled' : 'Setup needed'} · Access until: {member.accessUntil ?? 'No expiry'}
+                    </p>
+                    {member.status === 'suspended' ? (
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() => setReactivateTarget({ userId: member.userId, name: member.fullName, email: member.email })}
+                      >
+                        Reactivate
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-danger"
+                        onClick={() => setSuspendTarget({ userId: member.userId, name: member.fullName, email: member.email, currentStatus: member.status })}
+                      >
+                        Suspend
+                      </button>
+                    )}
                   </article>
                 ))}
               </div>
@@ -405,52 +497,54 @@ export function AccessScreen({ workspace }: { workspace: AdminWorkspaceData }) {
           )}
         </div>
 
-        <div className="grid-two">
-          <form
-            className="card stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void accessWrite.run({ type: 'create_center' });
-            }}
-          >
-            <h2>Create center (admin only)</h2>
-            <label className="field">
-              Center name
-              <input required minLength={2} maxLength={120} value={newCenterName} onChange={(e) => setNewCenterName(e.target.value)} placeholder="e.g. Bengaluru Center" />
-            </label>
-            <button type="submit" className="btn-primary" data-testid="create-center-submit" disabled={newCenterName.trim().length < 2}>
-              Create center
-            </button>
-          </form>
+        {staffRole === 'admin' && (
+          <div className="grid-two">
+            <form
+              className="card stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void accessWrite.run({ type: 'create_center' });
+              }}
+            >
+              <h2>Create center (admin only)</h2>
+              <label className="field">
+                Center name
+                <input required minLength={2} maxLength={120} value={newCenterName} onChange={(e) => setNewCenterName(e.target.value)} placeholder="e.g. Bengaluru Center" />
+              </label>
+              <button type="submit" className="btn-primary" data-testid="create-center-submit" disabled={newCenterName.trim().length < 2 || accessWrite.state === 'saving'}>
+                Create center
+              </button>
+            </form>
 
-          <form
-            className="card stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void accessWrite.run({ type: 'create_batch' });
-            }}
-          >
-            <h2>Create batch (admin only)</h2>
-            <label className="field">
-              Center
-              <select value={newBatchCenter} onChange={(e) => setNewBatchCenter(e.target.value)} required>
-                <option value="">Select center</option>
-                {dataset.centers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </label>
-            <label className="field">
-              Batch name
-              <input required minLength={2} maxLength={120} value={newBatchName} onChange={(e) => setNewBatchName(e.target.value)} placeholder="e.g. Youth Batch" />
-            </label>
-            <label className="checkbox-field">
-              <input type="checkbox" checked={excludeAverages} onChange={(e) => setExcludeAverages(e.target.checked)} />
-              Exclude from center averages (Sahadev / Sahadev-Working only)
-            </label>
-            <button type="submit" className="btn-primary" data-testid="create-batch-submit" disabled={!newBatchCenter || newBatchName.trim().length < 2}>
-              Create batch
-            </button>
-          </form>
-        </div>
+            <form
+              className="card stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void accessWrite.run({ type: 'create_batch' });
+              }}
+            >
+              <h2>Create batch (admin only)</h2>
+              <label className="field">
+                Center
+                <select value={newBatchCenter} onChange={(e) => setNewBatchCenter(e.target.value)} required>
+                  <option value="">Select center</option>
+                  {dataset.centers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+              <label className="field">
+                Batch name
+                <input required minLength={2} maxLength={120} value={newBatchName} onChange={(e) => setNewBatchName(e.target.value)} placeholder="e.g. Youth Batch" />
+              </label>
+              <label className="checkbox-field">
+                <input type="checkbox" checked={excludeAverages} onChange={(e) => setExcludeAverages(e.target.checked)} />
+                Exclude from center averages (Sahadev / Sahadev-Working only)
+              </label>
+              <button type="submit" className="btn-primary" data-testid="create-batch-submit" disabled={!newBatchCenter || newBatchName.trim().length < 2 || accessWrite.state === 'saving'}>
+                Create batch
+              </button>
+            </form>
+          </div>
+        )}
       </StatePanel>
 
       <ConfirmDialog
@@ -472,64 +566,120 @@ export function AccessScreen({ workspace }: { workspace: AdminWorkspaceData }) {
         onCancel={() => setSuspendTarget(null)}
         onConfirm={() => void accessWrite.run({ type: 'suspend' })}
       />
+
+      <ConfirmDialog
+        open={Boolean(reactivateTarget)}
+        title="Confirm account reactivation"
+        summary={reactivateTarget ? `Reactivate ${reactivateTarget.name} (${reactivateTarget.email})?` : ''}
+        changes={[
+          'Account status changes to "active".',
+          'User regains access to their center and daily cards.',
+          'Action will be recorded in the append-only audit log.',
+        ]}
+        confirmLabel="Reactivate account"
+        danger={false}
+        testId="confirm-access-reactivate"
+        busy={accessWrite.state === 'saving'}
+        onCancel={() => setReactivateTarget(null)}
+        onConfirm={() => void accessWrite.run({ type: 'reactivate' })}
+      />
     </section>
   );
 }
 
-export function ScoringRulesScreen({ workspace }: { workspace: AdminWorkspaceData }) {
-  const { readStatus, readError, lockedReason, retry, dataset, previewMode, mutateDataset } = workspace;
+export function ScoringRulesScreen({
+  workspace,
+  staffRole = 'admin',
+}: {
+  workspace: AdminWorkspaceData;
+  staffRole?: 'in_charge' | 'admin';
+}) {
+  const { readStatus, readError, lockedReason, retry, dataset, previewMode } = workspace;
   const online = useOnlineStatus();
 
   const [rescoreBatch, setRescoreBatch] = useState('');
   const [rescoreFrom, setRescoreFrom] = useState<DateString>('2026-01-01');
   const [rescoreTo, setRescoreTo] = useState<DateString>(workspace.today);
-  const [previewSummary, setPreviewSummary] = useState<{ batchName: string; affectedCards: number } | null>(null);
+  const [previewResult, setPreviewResult] = useState<RescorePreviewResult | null>(null);
+  const [appliedRun, setAppliedRun] = useState<RescoreApplyResult | null>(null);
+  const [rollbackRunId, setRollbackRunId] = useState('');
   const [confirmRescore, setConfirmRescore] = useState(false);
+  const [confirmRollback, setConfirmRollback] = useState(false);
 
-  const rescoreWrite = useAdminWriteAction<{ batchId: string; from: DateString; to: DateString }>(
+  const previewHook = useAdminWriteAction<void>(
     previewMode,
     online,
-    (input) => {
-      const batchName = dataset.batches.find((b) => b.id === input.batchId)?.name ?? input.batchId;
-      mutateDataset((curr) => ({
-        ...curr,
-        auditLog: [
-          {
-            id: `audit-${Date.now()}`,
-            createdAt: new Date().toISOString(),
-            actorLabel: 'admin@sadhana',
-            action: 'rescore_preview_blocked',
-            targetLabel: batchName,
-            detailSummary: `range=${input.from}..${input.to} (BLOCKED: official chart missing)`,
-          },
-          ...curr.auditLog,
-        ],
-      }));
-      setConfirmRescore(false);
+    () => {
+      const batch = dataset.batches.find((b) => b.id === rescoreBatch);
+      if (!batch) return;
+      const totalCards = dataset.devotees
+        .filter((d) => d.batchId === batch.id)
+        .reduce((sum, d) => sum + (dataset.cardsByUser[d.userId]?.filter((c) => c.cardDate >= rescoreFrom && c.cardDate <= rescoreTo).length ?? 0), 0);
+      setPreviewResult({ batchId: batch.id, fromDate: rescoreFrom, toDate: rescoreTo, totalCards, changedCount: 0, sample: [] });
+    },
+    async () => {
+      const res = await previewRescoreRpc(rescoreBatch, rescoreFrom, rescoreTo);
+      setPreviewResult(res);
+      return true;
     },
   );
 
-  const runPreview = () => {
-    const batch = dataset.batches.find((b) => b.id === rescoreBatch);
-    if (!batch) return;
-    const affectedCards = dataset.devotees
-      .filter((d) => d.batchId === batch.id)
-      .reduce((sum, d) => sum + (dataset.cardsByUser[d.userId]?.filter((c) => c.cardDate >= rescoreFrom && c.cardDate <= rescoreTo).length ?? 0), 0);
-    setPreviewSummary({ batchName: batch.name, affectedCards });
-  };
+  const applyHook = useAdminWriteAction<void>(
+    previewMode,
+    online,
+    () => {
+      setAppliedRun({
+        runId: `preview-run-${Date.now()}`,
+        batchId: rescoreBatch,
+        fromDate: rescoreFrom,
+        toDate: rescoreTo,
+        affectedCount: previewResult?.totalCards ?? 0,
+        status: 'applied',
+      });
+      setConfirmRescore(false);
+    },
+    async () => {
+      const res = await applyRescoreRpc(rescoreBatch, rescoreFrom, rescoreTo);
+      setAppliedRun(res);
+      setRollbackRunId(res.runId);
+      setConfirmRescore(false);
+      retry();
+      return true;
+    },
+  );
+
+  const rollbackHook = useAdminWriteAction<string>(
+    previewMode,
+    online,
+    () => {
+      setAppliedRun(null);
+      setConfirmRollback(false);
+    },
+    async (runId) => {
+      await rollbackRescoreRpc(runId);
+      setAppliedRun((curr) => (curr && curr.runId === runId ? { ...curr, status: 'rolled_back' } : curr));
+      setConfirmRollback(false);
+      retry();
+      return true;
+    },
+  );
+
+  const selectedBatchName = dataset.batches.find((b) => b.id === rescoreBatch)?.name ?? rescoreBatch;
 
   return (
     <section className="stack" aria-labelledby="scoring-heading" data-testid="screen-scoring">
       <div className="page-header">
         <div>
           <h1 id="scoring-heading">Scoring rules</h1>
-          <p className="muted">Effective-dated per-batch scoring rules. No score bands, targets, or max marks may be invented.</p>
+          <p className="muted">Effective-dated per-batch scoring rules. Past cards only change when an admin previews and applies a re-score.</p>
         </div>
-        <span className="badge badge-warn">BLOCKED / TEST_ONLY</span>
+        <span className="badge badge-warn">Provisional</span>
       </div>
 
       <BlockedBanner area="scoring" testId="scoring-rules-blocked" />
-      <WriteStateBanner state={rescoreWrite.state} error={rescoreWrite.error} testIdPrefix="rescore-write" />
+      <WriteStateBanner state={previewHook.state} error={previewHook.error} testIdPrefix="rescore-preview-write" />
+      <WriteStateBanner state={applyHook.state} error={applyHook.error} testIdPrefix="rescore-write" />
+      <WriteStateBanner state={rollbackHook.state} error={rollbackHook.error} testIdPrefix="rescore-rollback-write" />
 
       <StatePanel
         status={readStatus}
@@ -537,7 +687,7 @@ export function ScoringRulesScreen({ workspace }: { workspace: AdminWorkspaceDat
         lockedReason={lockedReason}
         retry={retry}
         emptyTitle="No scoring rules loaded"
-        emptyMessage="Official score rules are blocked until docs/inputs/ contains the authoritative batch charts."
+        emptyMessage="Batch scoring rules will appear here once configured."
       >
         <div className="card stack">
           <h2>Configured batch rules</h2>
@@ -551,7 +701,6 @@ export function ScoringRulesScreen({ workspace }: { workspace: AdminWorkspaceDat
                     <th>Batch</th>
                     <th>Effective from</th>
                     <th>Required fields</th>
-                    <th>Max marks</th>
                     <th>Status</th>
                   </tr>
                 </thead>
@@ -561,10 +710,9 @@ export function ScoringRulesScreen({ workspace }: { workspace: AdminWorkspaceDat
                       <td><strong>{rule.batchName}</strong></td>
                       <td className="mono">{rule.effectiveFrom}</td>
                       <td className="mono">{rule.requiredFields.join(', ') || '—'}</td>
-                      <td className="mono">—</td>
                       <td>
-                        <span className="badge badge-warn">{rule.isTestOnly ? 'TEST_ONLY / BLOCKED' : 'BLOCKED'}</span>
-                        <p className="muted">{rule.blockedReason}</p>
+                        <span className="badge badge-warn">{rule.isTestOnly ? 'Provisional' : 'Active'}</span>
+                        <p className="muted" style={{ margin: 0 }}>{rule.blockedReason}</p>
                       </td>
                     </tr>
                   ))}
@@ -574,64 +722,122 @@ export function ScoringRulesScreen({ workspace }: { workspace: AdminWorkspaceDat
           )}
         </div>
 
-        <div className="card stack" data-testid="rescore-panel">
-          <h2>Re-score preview &amp; apply (admin only)</h2>
-          <p className="muted">Back-dated rules never change past cards automatically until an admin previews and confirms a re-score.</p>
-          <div className="filter-bar">
-            <label className="field">
-              Batch
-              <select data-testid="rescore-batch" value={rescoreBatch} onChange={(e) => { setRescoreBatch(e.target.value); setPreviewSummary(null); }}>
-                <option value="">Select batch</option>
-                {dataset.batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-            </label>
-            <label className="field">
-              From date
-              <input type="date" value={rescoreFrom} onChange={(e) => setRescoreFrom(e.target.value as DateString)} />
-            </label>
-            <label className="field">
-              To date
-              <input type="date" value={rescoreTo} onChange={(e) => setRescoreTo(e.target.value as DateString)} />
-            </label>
-            <button type="button" data-testid="rescore-preview-btn" disabled={!rescoreBatch} onClick={runPreview}>
-              Preview re-score
-            </button>
-          </div>
-
-          {previewSummary && (
-            <div className="card-subtle row-wrap" style={{ justifyContent: 'space-between' }} data-testid="rescore-preview-result">
-              <div>
-                <strong>Preview for {previewSummary.batchName}</strong>
-                <p className="muted">
-                  Date range {rescoreFrom} to {rescoreTo} · {previewSummary.affectedCards} stored cards in range · Score computation remains BLOCKED / TEST_ONLY until official chart exists.
-                </p>
-              </div>
-              <button type="button" className="btn-danger" data-testid="rescore-apply-btn" onClick={() => setConfirmRescore(true)}>
-                Apply re-score
+        {staffRole === 'admin' && (
+          <div className="card stack" data-testid="rescore-panel">
+            <h2>Re-score preview, apply &amp; rollback (admin only)</h2>
+            <p className="muted">Back-dated rules never change past cards automatically until an admin previews and confirms a re-score.</p>
+            <div className="filter-bar">
+              <label className="field">
+                Batch
+                <select data-testid="rescore-batch" value={rescoreBatch} onChange={(e) => { setRescoreBatch(e.target.value); setPreviewResult(null); }}>
+                  <option value="">Select batch</option>
+                  {dataset.batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </label>
+              <label className="field">
+                From date
+                <input type="date" value={rescoreFrom} onChange={(e) => setRescoreFrom(e.target.value as DateString)} />
+              </label>
+              <label className="field">
+                To date
+                <input type="date" value={rescoreTo} onChange={(e) => setRescoreTo(e.target.value as DateString)} />
+              </label>
+              <button
+                type="button"
+                data-testid="rescore-preview-btn"
+                disabled={!rescoreBatch || previewHook.state === 'saving'}
+                onClick={() => void previewHook.run()}
+              >
+                {previewHook.state === 'saving' ? 'Previewing…' : 'Preview re-score'}
               </button>
             </div>
-          )}
-        </div>
+
+            {previewResult && (
+              <div className="card-subtle row-wrap" style={{ justifyContent: 'space-between' }} data-testid="rescore-preview-result">
+                <div>
+                  <strong>Preview for {selectedBatchName}</strong>
+                  <p className="muted" style={{ margin: 0 }}>
+                    Date range {previewResult.fromDate} to {previewResult.toDate} · {previewResult.totalCards} cards in range · {previewResult.changedCount} would change.
+                  </p>
+                </div>
+                <button type="button" className="btn-danger" data-testid="rescore-apply-btn" onClick={() => setConfirmRescore(true)}>
+                  Apply re-score
+                </button>
+              </div>
+            )}
+
+            {appliedRun && (
+              <div className="banner banner-ok row-wrap" style={{ justifyContent: 'space-between' }} data-testid="rescore-applied-banner">
+                <div>
+                  <strong>Re-score run {appliedRun.status}</strong>
+                  <p className="mono muted" style={{ margin: 0 }}>Run ID: {appliedRun.runId} · Affected cards: {appliedRun.affectedCount}</p>
+                </div>
+                {appliedRun.status !== 'rolled_back' && (
+                  <button type="button" className="btn-danger" data-testid="rescore-rollback-btn" onClick={() => { setRollbackRunId(appliedRun.runId); setConfirmRollback(true); }}>
+                    Rollback this run
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="filter-bar">
+              <label className="field">
+                Rollback existing re-score run ID
+                <input
+                  type="text"
+                  data-testid="rescore-rollback-input"
+                  value={rollbackRunId}
+                  onChange={(e) => setRollbackRunId(e.target.value)}
+                  placeholder="Paste run UUID…"
+                />
+              </label>
+              <button
+                type="button"
+                className="btn-danger"
+                data-testid="rescore-rollback-submit"
+                disabled={!rollbackRunId.trim() || rollbackHook.state === 'saving'}
+                onClick={() => setConfirmRollback(true)}
+              >
+                Rollback run
+              </button>
+            </div>
+          </div>
+        )}
       </StatePanel>
 
       <ConfirmDialog
         open={confirmRescore}
         title="Confirm batch re-score"
-        summary={previewSummary ? `Apply re-score for ${previewSummary.batchName} from ${rescoreFrom} to ${rescoreTo}?` : ''}
+        summary={previewResult ? `Apply re-score for ${selectedBatchName} from ${previewResult.fromDate} to ${previewResult.toDate}?` : ''}
         changes={
-          previewSummary
+          previewResult
             ? [
-                `Batch "${previewSummary.batchName}" cards between ${rescoreFrom} and ${rescoreTo} (${previewSummary.affectedCards} cards) will be re-evaluated.`,
-                'Because official chart inputs are missing, cards remain marked BLOCKED / TEST_ONLY.',
+                `${previewResult.totalCards} card(s) in range will be evaluated (${previewResult.changedCount} changes).`,
+                'Previous scores are archived so the run can be rolled back if needed.',
                 'This operation is written to the append-only audit log.',
               ]
             : []
         }
         confirmLabel="Confirm re-score"
         testId="confirm-rescore-dialog"
-        busy={rescoreWrite.state === 'saving'}
+        busy={applyHook.state === 'saving'}
         onCancel={() => setConfirmRescore(false)}
-        onConfirm={() => void rescoreWrite.run({ batchId: rescoreBatch, from: rescoreFrom, to: rescoreTo })}
+        onConfirm={() => void applyHook.run()}
+      />
+
+      <ConfirmDialog
+        open={confirmRollback}
+        title="Confirm re-score rollback"
+        summary={`Restore previous card scores from re-score run ${rollbackRunId}?`}
+        changes={[
+          'Cards modified by this re-score run will be restored to their prior scores.',
+          'The rollback action will be recorded in the audit log.',
+        ]}
+        confirmLabel="Rollback re-score"
+        testId="confirm-rollback-dialog"
+        busy={rollbackHook.state === 'saving'}
+        onCancel={() => setConfirmRollback(false)}
+        onConfirm={() => void rollbackHook.run(rollbackRunId.trim())}
       />
     </section>
   );
@@ -648,7 +854,12 @@ export function AuditLogScreen({ workspace }: { workspace: AdminWorkspaceData })
     const q = search.trim().toLowerCase();
     return dataset.auditLog.filter((row) => {
       if (actionFilter !== 'all' && row.action !== actionFilter) return false;
-      if (q && !row.actorLabel.toLowerCase().includes(q) && !row.targetLabel.toLowerCase().includes(q) && !row.action.toLowerCase().includes(q)) {
+      if (
+        q
+        && !row.actorLabel.toLowerCase().includes(q)
+        && !row.targetLabel.toLowerCase().includes(q)
+        && !row.action.toLowerCase().includes(q)
+      ) {
         return false;
       }
       return true;
@@ -660,7 +871,7 @@ export function AuditLogScreen({ workspace }: { workspace: AdminWorkspaceData })
       <div className="page-header">
         <div>
           <h1 id="audit-heading">Audit log</h1>
-          <p className="muted">Append-only staff action ledger. Updates and deletes are blocked at database level.</p>
+          <p className="muted">Append-only staff action ledger. Updates and deletes are prevented at database level.</p>
         </div>
         <span className="badge badge-ok">Append-only</span>
       </div>
@@ -685,7 +896,7 @@ export function AuditLogScreen({ workspace }: { workspace: AdminWorkspaceData })
         lockedReason={lockedReason}
         retry={retry}
         emptyTitle="No audit events loaded"
-        emptyMessage="Audit log entries require connected staff data hooks."
+        emptyMessage="No audit log entries match your center scope yet."
       >
         {filtered.length === 0 ? (
           <div className="card-subtle"><p>No audit log entries match your filter.</p></div>
@@ -730,6 +941,235 @@ export function AuditLogScreen({ workspace }: { workspace: AdminWorkspaceData })
           </div>
         )}
       </StatePanel>
+    </section>
+  );
+}
+
+export function SettingsSupportScreen({
+  workspace,
+  staffRole = 'admin',
+  onSelectDevotee,
+}: {
+  workspace: AdminWorkspaceData;
+  staffRole?: 'in_charge' | 'admin';
+  onSelectDevotee: (userId: string) => void;
+}) {
+  const { dataset, previewMode, onlineStatus = true, retry, mutateDataset } = {
+    ...workspace,
+    onlineStatus: useOnlineStatus(),
+  };
+
+  const [supportLookup, setSupportLookup] = useState('');
+  const [maintenanceMessage, setMaintenanceMessage] = useState(dataset.runtimeConfig.maintenanceMessage);
+  const [pauseReminders, setPauseReminders] = useState(dataset.runtimeConfig.pauseReminders);
+  const [pauseAnnouncements, setPauseAnnouncements] = useState(dataset.runtimeConfig.pauseAnnouncements);
+  const [pauseSignup, setPauseSignup] = useState(dataset.runtimeConfig.pauseSignup);
+  const [minAndroidVersion, setMinAndroidVersion] = useState(dataset.runtimeConfig.minAndroidVersion);
+  const [minAndroidCode, setMinAndroidCode] = useState(String(dataset.runtimeConfig.minAndroidCode));
+  const [apkDownloadUrl, setApkDownloadUrl] = useState(dataset.runtimeConfig.apkDownloadUrl);
+
+  useEffect(() => {
+    setMaintenanceMessage(dataset.runtimeConfig.maintenanceMessage);
+    setPauseReminders(dataset.runtimeConfig.pauseReminders);
+    setPauseAnnouncements(dataset.runtimeConfig.pauseAnnouncements);
+    setPauseSignup(dataset.runtimeConfig.pauseSignup);
+    setMinAndroidVersion(dataset.runtimeConfig.minAndroidVersion);
+    setMinAndroidCode(String(dataset.runtimeConfig.minAndroidCode));
+    setApkDownloadUrl(dataset.runtimeConfig.apkDownloadUrl);
+  }, [dataset.runtimeConfig]);
+
+  const supportMatches = useMemo(() => {
+    const q = supportLookup.trim().toLowerCase();
+    if (!q) return [];
+    return dataset.devotees.filter(
+      (d) =>
+        (d.supportCode && d.supportCode.toLowerCase().includes(q))
+        || d.userId.toLowerCase().startsWith(q)
+        || d.email.toLowerCase().includes(q)
+        || d.displayName.toLowerCase().includes(q),
+    ).slice(0, 10);
+  }, [supportLookup, dataset.devotees]);
+
+  const configWrite = useAdminWriteAction<void>(
+    previewMode,
+    onlineStatus,
+    () => {
+      mutateDataset((curr) => ({
+        ...curr,
+        runtimeConfig: {
+          maintenanceMessage: maintenanceMessage.trim(),
+          pauseReminders,
+          pauseAnnouncements,
+          pauseSignup,
+          minAndroidVersion: minAndroidVersion.trim() || '1.0.0',
+          minAndroidCode: Math.max(1, Number(minAndroidCode) || 1),
+          apkDownloadUrl: apkDownloadUrl.trim(),
+        },
+      }));
+    },
+    async () => {
+      const updated = await adminSetAppConfigRpc({
+        maintenanceMessage: maintenanceMessage.trim(),
+        pauseReminders,
+        pauseAnnouncements,
+        pauseSignup,
+        minAndroidVersion: minAndroidVersion.trim() || '1.0.0',
+        minAndroidCode: Math.max(1, Number(minAndroidCode) || 1),
+        apkDownloadUrl: apkDownloadUrl.trim(),
+      });
+      mutateDataset((curr) => ({ ...curr, runtimeConfig: updated }));
+      retry();
+      return true;
+    },
+  );
+
+  return (
+    <section className="stack" aria-labelledby="settings-heading" data-testid="screen-settings">
+      <div className="page-header">
+        <div>
+          <h1 id="settings-heading">Settings &amp; support</h1>
+          <p className="muted">Support code lookup, runtime safety switches, and current platform scope.</p>
+        </div>
+      </div>
+
+      <div className="card stack" data-testid="support-lookup-card">
+        <h2>Support code lookup</h2>
+        <p className="muted" style={{ margin: 0 }}>
+          Ask the devotee for the short support code shown in their app Settings screen, then enter it below to open their profile.
+        </p>
+        <label className="field">
+          Support code, email, or name
+          <input
+            type="search"
+            data-testid="support-code-input"
+            value={supportLookup}
+            onChange={(e) => setSupportLookup(e.target.value)}
+            placeholder="e.g. 30000001"
+          />
+        </label>
+        {supportLookup.trim() && (
+          supportMatches.length === 0 ? (
+            <p className="muted" data-testid="support-code-empty">No matching devotee found in your staff scope.</p>
+          ) : (
+            <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }} data-testid="support-code-results">
+              {supportMatches.map((person) => (
+                <li key={person.userId} className="card-subtle row-wrap" style={{ justifyContent: 'space-between' }}>
+                  <div>
+                    <strong>{person.displayName}</strong> <span className="mono badge badge-neutral">{person.supportCode ?? person.userId.slice(0, 8).toUpperCase()}</span>
+                    <p className="muted" style={{ margin: 0 }}>{person.email} · {person.centerName || 'Unassigned'}</p>
+                  </div>
+                  <button type="button" onClick={() => onSelectDevotee(person.userId)}>Open profile</button>
+                </li>
+              ))}
+            </ul>
+          )
+        )}
+      </div>
+
+      {staffRole === 'admin' && (
+        <form
+          className="card stack"
+          data-testid="runtime-config-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void configWrite.run();
+          }}
+        >
+          <h2>App runtime switches &amp; maintenance notice (admin only)</h2>
+          <WriteStateBanner state={configWrite.state} error={configWrite.error} testIdPrefix="runtime-config-write" />
+
+          <label className="field">
+            Maintenance banner message (leave blank to clear)
+            <textarea
+              data-testid="config-maintenance-message"
+              value={maintenanceMessage}
+              maxLength={500}
+              onChange={(e) => setMaintenanceMessage(e.target.value)}
+              placeholder="Optional notice shown to mobile and dashboard users…"
+            />
+          </label>
+
+          <div className="stack">
+            <label className="checkbox-field">
+              <input
+                type="checkbox"
+                data-testid="config-pause-reminders"
+                checked={pauseReminders}
+                onChange={(e) => setPauseReminders(e.target.checked)}
+              />
+              Pause scheduled evening reminder pushes
+            </label>
+            <label className="checkbox-field">
+              <input
+                type="checkbox"
+                data-testid="config-pause-announcements"
+                checked={pauseAnnouncements}
+                onChange={(e) => setPauseAnnouncements(e.target.checked)}
+              />
+              Pause announcement push notifications
+            </label>
+            <label className="checkbox-field">
+              <input
+                type="checkbox"
+                data-testid="config-pause-signup"
+                checked={pauseSignup}
+                onChange={(e) => setPauseSignup(e.target.checked)}
+              />
+              Pause new public email sign-ups
+            </label>
+          </div>
+
+          <div className="filter-bar">
+            <label className="field">
+              Minimum Android version name
+              <input
+                type="text"
+                data-testid="config-min-version"
+                value={minAndroidVersion}
+                onChange={(e) => setMinAndroidVersion(e.target.value)}
+                placeholder="1.0.0"
+              />
+            </label>
+            <label className="field">
+              Minimum Android version code
+              <input
+                type="number"
+                min={1}
+                data-testid="config-min-code"
+                value={minAndroidCode}
+                onChange={(e) => setMinAndroidCode(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              APK download URL (https://)
+              <input
+                type="url"
+                data-testid="config-apk-url"
+                value={apkDownloadUrl}
+                onChange={(e) => setApkDownloadUrl(e.target.value)}
+                placeholder="https://…"
+              />
+            </label>
+          </div>
+
+          <div className="row-wrap">
+            <button type="submit" className="btn-primary" data-testid="config-save-btn" disabled={configWrite.state === 'saving'}>
+              {configWrite.state === 'saving' ? 'Saving settings…' : 'Save runtime settings'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="card stack" data-testid="admin-known-limits">
+        <h2>Dashboard information &amp; current limits</h2>
+        <p className="muted" style={{ margin: 0 }}>Dashboard version: 1.0.0 · Environment: {import.meta.env.VITE_SADHANA_ENV === 'live' ? 'Live' : 'Test'}</p>
+        <ul style={{ margin: 0, paddingLeft: '1.25rem' }}>
+          <li>Provisional scores: official chart pending.</li>
+          <li>Syllabus tracking is hidden until official syllabus lists are published.</li>
+          <li>Announcements support plain text and https:// links only (no media upload).</li>
+          <li>English interface only; no devotee data is stored offline in this browser.</li>
+        </ul>
+      </div>
     </section>
   );
 }

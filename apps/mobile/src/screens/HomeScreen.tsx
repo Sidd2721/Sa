@@ -4,7 +4,6 @@ import {
   Award,
   Bell,
   BookOpen,
-  BookOpenCheck,
   CalendarDays,
   Check,
   Clock,
@@ -14,13 +13,13 @@ import {
   NotebookPen,
   TrendingUp,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { useMyProgress, useSession, useToday } from '../data/hooks';
+import { useEffect, useMemo } from 'react';
+import { useAnnouncements, useMyProgress, useQueuedCards, useSession, useToday } from '../data/hooks';
 import { AppShell } from '../ui/AppShell';
 import { QuarterBar, ScoreRing } from '../ui/BentoVisuals';
 import { StatePanel } from '../ui/StatePanel';
-import { readCachedAnnouncements, readQueuedCardsForUser } from '../ui/cardModel';
 import { navigateTo } from '../ui/navigation';
+import { SafeTextWithLinks } from '../ui/safeLinks';
 
 const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
@@ -33,28 +32,26 @@ function istGreeting(): string {
   return 'Good evening';
 }
 
-export function HomeScreen() {
+export function HomeScreen({ maintenanceMessage = null }: { maintenanceMessage?: string | null }) {
   const session = useSession();
   const todayHook = useToday();
   const todayIst = (todayHook.data?.date as DateString | undefined) ?? (indiaDate(new Date()) as DateString);
   const currentWeekStart = weekStart(todayIst);
   const progress = useMyProgress(currentWeekStart);
+  const queuedCardsHook = useQueuedCards();
+  const announcements = useAnnouncements();
 
-  const [queuedDates, setQueuedDates] = useState<Set<string>>(new Set());
-  const userId = session.data?.userId ?? null;
+  const queuedDates = useMemo(
+    () => new Set((queuedCardsHook.data ?? []).map((item) => item.payload.cardDate)),
+    [queuedCardsHook.data],
+  );
   const isOffline =
     session.status === 'offline' || todayHook.status === 'offline' || progress.status === 'offline' || !navigator.onLine;
 
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      const items = await readQueuedCardsForUser(userId);
-      if (active) setQueuedDates(new Set(items.map((i) => i.payload.cardDate)));
-    })();
-    return () => { active = false; };
-  }, [userId]);
-
-  const cachedPosts = useMemo(() => readCachedAnnouncements().filter((post) => !post.deleted), []);
+  const cachedPosts = useMemo(
+    () => (announcements.data ?? []).filter((post) => !post.deleted),
+    [announcements.data],
+  );
   const latestPost = cachedPosts[cachedPosts.length - 1] ?? null;
 
   const weekDates = useMemo(
@@ -82,6 +79,7 @@ export function HomeScreen() {
       showNav
       activeTab="today"
       isOffline={isOffline}
+      maintenanceMessage={maintenanceMessage}
       mainTestId="screen-today"
     >
       {isOffline ? (
@@ -227,7 +225,7 @@ export function HomeScreen() {
             </div>
             <QuarterBar quartersFilled={null} tone="teal" label="Reading this week" />
             <p className="caption">
-              Pending quota: <span className="tabular-nums">{progress.data ? `${progress.data.filled} of ${progress.data.expected}` : '— of —'}</span> days · Target pending official chart
+              Pending quota: <span className="tabular-nums">{progress.data ? `${progress.data.filled} of ${progress.data.expected}` : '— of —'}</span> days · Official chart pending
             </p>
           </section>
 
@@ -235,10 +233,10 @@ export function HomeScreen() {
           <section className="card card--accent card--pair-desktop" aria-label="Soul percentage">
             <div className="row-between">
               <ScoreRing percentage={progress.data?.percentage ?? null} label="Soul" />
-              <span className="badge badge--blocked" data-testid="scoring-blocked-banner">BLOCKED / TEST_ONLY</span>
+              <span className="badge badge--gold" data-testid="scoring-blocked-banner">Provisional</span>
             </div>
             <p className="caption">
-              Official batch charts are not loaded yet. Percentages display — instead of 0%.
+              Provisional scores: official chart pending. Percentages display — until the official chart is published.
             </p>
           </section>
 
@@ -279,10 +277,12 @@ export function HomeScreen() {
             {latestPost ? (
               <div className="stack-sm">
                 <strong>{latestPost.title}</strong>
-                <p className="muted">{latestPost.body.slice(0, 120)}{latestPost.body.length > 120 ? '…' : ''}</p>
+                <p className="muted">
+                  <SafeTextWithLinks text={`${latestPost.body.slice(0, 120)}${latestPost.body.length > 120 ? '…' : ''}`} />
+                </p>
               </div>
             ) : (
-              <p className="muted">No announcements cached on this phone yet. Open Updates to view announcements.</p>
+              <p className="muted">No announcements cached on this phone yet. Open Updates to check for center messages.</p>
             )}
           </section>
 
@@ -316,15 +316,6 @@ export function HomeScreen() {
               >
                 <Award size={20} strokeWidth={1.75} aria-hidden="true" />
                 <span>Center scores</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn--secondary"
-                data-testid="nav-syllabus"
-                onClick={() => navigateTo('/syllabus')}
-              >
-                <BookOpenCheck size={20} strokeWidth={1.75} aria-hidden="true" />
-                <span>Syllabus</span>
               </button>
             </div>
           </section>

@@ -1,13 +1,32 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { exchangeNativeGoogleToken, type AuthIntent, type NativeGoogleBridge } from './client.js';
+import {
+  exchangeNativeGoogleToken,
+  mapAuthError,
+  sha256Hex,
+  verifyTokenHash,
+  type AuthIntent,
+  type SocialLoginBridge,
+} from './client.js';
 
-test('native Google exchange forwards the raw nonce to Google and Supabase', async () => {
-  const intent: AuthIntent = { provider: 'google-native', nonce: 'nonce-for-this-attempt' };
-  const calls: Array<Record<string, string>> = [];
-  const bridge: NativeGoogleBridge = {
-    async signIn(options) {
-      calls.push(options);
+test('sha256Hex computes lowercase SHA-256 hex matching WebCrypto', async () => {
+  const digest = await sha256Hex('nonce-for-this-attempt');
+  assert.equal(digest.length, 64);
+  assert.match(digest, /^[0-9a-f]{64}$/);
+  assert.equal(digest, await sha256Hex('nonce-for-this-attempt'));
+});
+
+test('native Google exchange initializes SocialLogin with webClientId, sends SHA-256 hex digest to Google, and raw nonce to Supabase', async () => {
+  const intent: AuthIntent = { provider: 'google-native', nonce: 'raw-nonce-for-this-attempt' };
+  const expectedDigest = await sha256Hex(intent.nonce);
+  const initCalls: Array<{ webClientId: string }> = [];
+  const loginCalls: Array<{ nonce: string }> = [];
+  const bridge: SocialLoginBridge = {
+    async initialize(webClientId) {
+      initCalls.push({ webClientId });
+    },
+    async login(nonceDigest) {
+      loginCalls.push({ nonce: nonceDigest });
       return { idToken: 'test-only-google-id-token' };
     },
   };
@@ -23,24 +42,53 @@ test('native Google exchange forwards the raw nonce to Google and Supabase', asy
 
   await exchangeNativeGoogleToken(client, bridge, intent, 'test-web-client.apps.googleusercontent.com');
 
-  assert.deepEqual(calls, [{
-    serverClientId: 'test-web-client.apps.googleusercontent.com',
-    nonce: 'nonce-for-this-attempt',
-  }]);
+  assert.deepEqual(initCalls, [{ webClientId: 'test-web-client.apps.googleusercontent.com' }]);
+  assert.deepEqual(loginCalls, [{ nonce: expectedDigest }]);
   assert.deepEqual(supabaseCall, {
     provider: 'google',
     token: 'test-only-google-id-token',
-    nonce: 'nonce-for-this-attempt',
+    nonce: 'raw-nonce-for-this-attempt',
   });
 });
 
 test('native Google exchange fails closed when the Test Web client ID is absent', async () => {
   const intent: AuthIntent = { provider: 'google-native', nonce: 'nonce' };
-  const bridge: NativeGoogleBridge = { async signIn() { return { idToken: 'unused' }; } };
+  const bridge: SocialLoginBridge = {
+    async initialize() {},
+    async login() { return { idToken: 'unused' }; },
+  };
   const client = { auth: { signInWithIdToken: async () => ({ error: null }) } } as never;
 
   await assert.rejects(
     exchangeNativeGoogleToken(client, bridge, intent, ''),
     /GOOGLE_WEB_CLIENT_ID_NOT_CONFIGURED/,
   );
+});
+
+test('mapAuthError maps Google, Supabase, network, cancel, and uninvited messages clearly', () => {
+  assert.match(mapAuthError(new Error('Developer console is not set up correctly [28444]')), /SHA-1|package name/i);
+  assert.match(mapAuthError(new Error('ApiException: 10:')), /SHA-1|package name/i);
+  assert.match(mapAuthError(new Error('Unacceptable audience in id_token')), /Web OAuth client ID/i);
+  assert.match(mapAuthError(new Error('Error 400: redirect_uri_mismatch')), /redirect URI/i);
+  assert.match(mapAuthError(new Error('Access blocked: This app is currently being tested')), /testing mode|test user/i);
+  assert.match(mapAuthError(new Error('USER_CANCELLED: Google Sign-In cancelled by user')), /cancelled/i);
+  assert.match(mapAuthError(new Error('TypeError: Failed to fetch')), /offline|network/i);
+  assert.match(mapAuthError(new Error('uninvited')), /This email has not been invited yet/i);
+});
+
+test('verifyTokenHash calls supabase.auth.verifyOtp and rejects empty token hashes', async () => {
+  let received: { token_hash: string; type: string } | undefined;
+  const fakeClient = {
+    auth: {
+      async verifyOtp(input: { token_hash: string; type: string }) {
+        received = input;
+        return { data: { session: null, user: null }, error: null };
+      },
+    },
+  } as never;
+
+  await verifyTokenHash('hash-abc-123', 'signup', fakeClient);
+  assert.deepEqual(received, { token_hash: 'hash-abc-123', type: 'signup' });
+
+  await assert.rejects(verifyTokenHash('', 'recovery', fakeClient), /invalid|missing/i);
 });

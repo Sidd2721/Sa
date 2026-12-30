@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { buildCorsHeaders, denoEnvObject } from '../_shared/cors.ts';
 
 type SaveRequest = {
   cardDate: string;
@@ -7,26 +8,8 @@ type SaveRequest = {
   clientVersion?: unknown;
 };
 
-function corsHeaders(request: Request): Record<string, string> {
-  const origin = request.headers.get('Origin') ?? '';
-  const configured = (Deno.env.get('ALLOWED_ORIGINS') ?? '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const isAllowed =
-    Boolean(origin) &&
-    (configured.includes(origin) ||
-      origin === 'capacitor://localhost' ||
-      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin) ||
-      (configured.length === 0 && /^https:\/\/[a-z0-9.-]+\.workers\.dev$/i.test(origin)));
-  const headers: Record<string, string> = {
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-    'Vary': 'Origin',
-  };
-  if (isAllowed) headers['Access-Control-Allow-Origin'] = origin;
-  return headers;
-}
+const MAX_REQUEST_BYTES = 24576;
+const MAX_PAYLOAD_BYTES = 16384;
 
 function mapLockedReason(message: string): string | undefined {
   if (message.includes('date_locked')) {
@@ -45,19 +28,20 @@ function mapLockedReason(message: string): string | undefined {
 }
 
 Deno.serve(async (request) => {
-  const cors = corsHeaders(request);
-  const json = (body: unknown, status = 200) => Response.json(body, { status, headers: cors });
+  const cors = buildCorsHeaders(request, denoEnvObject());
+  const json = (body: unknown, status = 200) => Response.json(body, { status, headers: cors.headers });
 
+  if (!cors.allowed) {
+    return json({ error: 'origin_not_allowed' }, 403);
+  }
   if (request.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: cors });
+    return new Response(null, { status: 204, headers: cors.headers });
   }
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
 
   const authorization = request.headers.get('Authorization');
   if (!authorization?.startsWith('Bearer ')) return json({ error: 'not_authenticated' }, 401);
   const url = Deno.env.get('SUPABASE_URL');
-  // The publishable key identifies this caller-facing function. It is not a
-  // secret and must never be replaced with the server secret key.
   const key = Deno.env.get('SUPABASE_PUBLISHABLE_KEY') ?? Deno.env.get('SUPABASE_ANON_KEY');
   if (!url || !key) return json({ error: 'server_not_configured' }, 500);
 
@@ -65,9 +49,14 @@ Deno.serve(async (request) => {
   const { data: user, error: userError } = await client.auth.getUser();
   if (userError || !user.user) return json({ error: 'not_authenticated' }, 401);
 
+  const rawBody = await request.text();
+  if (new TextEncoder().encode(rawBody).length > MAX_REQUEST_BYTES) {
+    return json({ error: 'payload_too_large' }, 413);
+  }
+
   let body: SaveRequest;
   try {
-    body = await request.json() as SaveRequest;
+    body = JSON.parse(rawBody) as SaveRequest;
   } catch {
     return json({ error: 'invalid_json' }, 400);
   }
@@ -79,7 +68,8 @@ Deno.serve(async (request) => {
     !body.payload ||
     typeof body.payload !== 'object' ||
     Array.isArray(body.payload) ||
-    Object.keys(body.payload).length > 40
+    Object.keys(body.payload).length > 40 ||
+    new TextEncoder().encode(JSON.stringify(body.payload)).length > MAX_PAYLOAD_BYTES
   ) {
     return json({ error: 'invalid_payload' }, 400);
   }
@@ -104,6 +94,9 @@ Deno.serve(async (request) => {
   });
 
   if (error) {
+    if (error.code === 'P0429' || error.message.includes('rate_limit_exceeded')) {
+      return json({ error: 'rate_limit_exceeded' }, 429);
+    }
     const lockedReason = mapLockedReason(error.message);
     if (error.code === '40001' || error.message.includes('stale_card')) {
       return json({ error: 'conflict', ...(lockedReason ? { lockedReason } : {}) }, 409);

@@ -1,15 +1,17 @@
-import { useMemo, useState } from 'react';
-import { Bell, CheckCircle2, Edit3, Plus, Send, Trash2, Upload } from 'lucide-react';
-import { BlockedBanner } from '../ui/BlockedBanner';
+import { useEffect, useMemo, useState } from 'react';
+import { Bell, CheckCircle2, ExternalLink, Plus, Send, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { StatePanel, WriteStateBanner } from '../ui/StatePanel';
 import {
   currentIstDateTimeLocal,
+  deleteAnnouncementRpc,
+  findDisallowedBodyLinks,
   formatIstDateTime,
   istDateTimeLocalToIso,
   publishAnnouncementRpc,
   useAdminWriteAction,
   useOnlineStatus,
+  validateHttpsLink,
   type AdminAnnouncementRow,
   type AdminSection,
   type AdminWorkspaceData,
@@ -27,26 +29,17 @@ export function UpdatesFeedScreen({
   const { readStatus, readError, lockedReason, retry, dataset, previewMode, mutateDataset } = workspace;
   const online = useOnlineStatus();
   const [filter, setFilter] = useState<'all' | 'active' | 'deleted'>('all');
-  const [editingPost, setEditingPost] = useState<AdminAnnouncementRow | null>(null);
-  const [editTitle, setEditTitle] = useState('');
-  const [editBody, setEditBody] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<AdminAnnouncementRow | null>(null);
 
-  const feedWrite = useAdminWriteAction<{ type: 'edit' | 'delete' }>(previewMode, online, (input) => {
-    if (input.type === 'edit' && editingPost) {
+  const feedWrite = useAdminWriteAction<{ postId: string }>(
+    previewMode,
+    online,
+    ({ postId }) => {
       mutateDataset((curr) => ({
         ...curr,
         announcements: curr.announcements.map((a) =>
-          a.id === editingPost.id ? { ...a, title: editTitle.trim(), body: editBody } : a,
-        ),
-      }));
-      setEditingPost(null);
-    } else if (input.type === 'delete' && deleteTarget) {
-      mutateDataset((curr) => ({
-        ...curr,
-        announcements: curr.announcements.map((a) =>
-          a.id === deleteTarget.id
-            ? { ...a, title: '[deleted]', body: '', deletedAt: new Date().toISOString() }
+          a.id === postId
+            ? { ...a, title: '[deleted]', body: '', linkUrl: null, deletedAt: new Date().toISOString() }
             : a,
         ),
         auditLog: [
@@ -55,15 +48,28 @@ export function UpdatesFeedScreen({
             createdAt: new Date().toISOString(),
             actorLabel: 'staff@sadhana',
             action: 'delete_announcement',
-            targetLabel: deleteTarget.title,
-            detailSummary: `post_id=${deleteTarget.id} (content cleared)`,
+            targetLabel: deleteTarget?.title ?? postId,
+            detailSummary: `post_id=${postId} (content cleared)`,
           },
           ...curr.auditLog,
         ],
       }));
       setDeleteTarget(null);
-    }
-  });
+    },
+    async ({ postId }) => {
+      await deleteAnnouncementRpc(postId);
+      mutateDataset((curr) => ({
+        ...curr,
+        announcements: curr.announcements.map((a) =>
+          a.id === postId
+            ? { ...a, title: '[deleted]', body: '', linkUrl: null, deletedAt: new Date().toISOString() }
+            : a,
+        ),
+      }));
+      setDeleteTarget(null);
+      return true;
+    },
+  );
 
   const rows = useMemo(() => {
     return dataset.announcements.filter((post) => {
@@ -94,7 +100,7 @@ export function UpdatesFeedScreen({
           <select data-testid="updates-filter" value={filter} onChange={(e) => setFilter(e.target.value as 'all' | 'active' | 'deleted')}>
             <option value="all">All announcements</option>
             <option value="active">Active &amp; scheduled</option>
-            <option value="deleted">Deleted ([deleted])</option>
+            <option value="deleted">Deleted</option>
           </select>
         </label>
       </div>
@@ -105,7 +111,7 @@ export function UpdatesFeedScreen({
         lockedReason={lockedReason}
         retry={retry}
         emptyTitle="No announcements yet"
-        emptyMessage="Create an announcement in Compose or connect staff updates hooks."
+        emptyMessage="Create an announcement in Compose to reach devotees in your scope."
       >
         {rows.length === 0 ? (
           <div className="card-subtle"><p>No announcements match the selected filter.</p></div>
@@ -127,9 +133,19 @@ export function UpdatesFeedScreen({
                 </div>
 
                 {post.deletedAt ? (
-                  <p className="muted">Content and media keys were cleared on deletion.</p>
+                  <p className="muted">Content was cleared on deletion.</p>
                 ) : (
-                  <p>{post.body}</p>
+                  <>
+                    <p style={{ whiteSpace: 'pre-wrap' }}>{post.body}</p>
+                    {post.linkUrl && (
+                      <p>
+                        <a href={post.linkUrl} target="_blank" rel="noopener noreferrer" className="row-wrap" style={{ display: 'inline-flex', gap: '0.35rem' }}>
+                          <ExternalLink size={16} strokeWidth={1.75} aria-hidden="true" />
+                          <span>{post.linkUrl}</span>
+                        </a>
+                      </p>
+                    )}
+                  </>
                 )}
 
                 <dl className="stats-grid" aria-label="Delivery evidence">
@@ -142,18 +158,6 @@ export function UpdatesFeedScreen({
 
                 {!post.deletedAt && (
                   <div className="row-wrap">
-                    <button
-                      type="button"
-                      data-testid={`edit-post-${post.id}`}
-                      onClick={() => {
-                        setEditingPost(post);
-                        setEditTitle(post.title);
-                        setEditBody(post.body);
-                      }}
-                    >
-                      <Edit3 size={16} strokeWidth={1.75} aria-hidden="true" />
-                      Edit
-                    </button>
                     <button
                       type="button"
                       className="btn-danger"
@@ -171,31 +175,6 @@ export function UpdatesFeedScreen({
         )}
       </StatePanel>
 
-      {editingPost && (
-        <form
-          className="card stack"
-          data-testid="edit-post-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void feedWrite.run({ type: 'edit' });
-          }}
-        >
-          <h2>Edit announcement</h2>
-          <label className="field">
-            Title
-            <input required maxLength={200} value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
-          </label>
-          <label className="field">
-            Message
-            <textarea required maxLength={10000} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
-          </label>
-          <div className="row-wrap">
-            <button type="submit" className="btn-primary">Save changes</button>
-            <button type="button" onClick={() => setEditingPost(null)}>Cancel</button>
-          </div>
-        </form>
-      )}
-
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title="Confirm post deletion"
@@ -204,8 +183,8 @@ export function UpdatesFeedScreen({
           deleteTarget
             ? [
                 `Title "${deleteTarget.title}" is permanently replaced with "[deleted]".`,
-                'Message body and any attached media key are cleared and become unreadable.',
-                'Devotee devices syncing after deletion will receive the redacted tombstone.',
+                'Message body and any attached link are cleared and become unreadable.',
+                'Devotee devices syncing after deletion will receive the redacted notice.',
               ]
             : []
         }
@@ -213,27 +192,44 @@ export function UpdatesFeedScreen({
         testId="confirm-delete-post"
         busy={feedWrite.state === 'saving'}
         onCancel={() => setDeleteTarget(null)}
-        onConfirm={() => void feedWrite.run({ type: 'delete' })}
+        onConfirm={() => {
+          if (deleteTarget) void feedWrite.run({ postId: deleteTarget.id });
+        }}
       />
     </section>
   );
 }
 
-export function ComposeScreen({ workspace }: { workspace: AdminWorkspaceData }) {
+export function ComposeScreen({
+  workspace,
+  staffRole = 'admin',
+  staffCenterId = null,
+}: {
+  workspace: AdminWorkspaceData;
+  staffRole?: 'in_charge' | 'admin';
+  staffCenterId?: string | null;
+}) {
   const { dataset, previewMode, mutateDataset } = workspace;
   const online = useOnlineStatus();
 
-  const [audience, setAudience] = useState('all');
+  const defaultAudience = staffRole === 'in_charge' && staffCenterId ? `center:${staffCenterId}` : 'all';
+  const [audience, setAudience] = useState(defaultAudience);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+  const [linkUrl, setLinkUrl] = useState('');
   const [publishAtLocal, setPublishAtLocal] = useState(() => currentIstDateTimeLocal());
   const [previewOpen, setPreviewOpen] = useState(true);
-  const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
-  const [uploadProgress, setUploadProgress] = useState<number>(0);
-  const [uploadNote, setUploadNote] = useState<string | null>(null);
-  const [uploadFailed, setUploadFailed] = useState(false);
   const [lastStats, setLastStats] = useState<{ sent: number; reached: number; failed: number; seen: number; acknowledged: number } | null>(null);
   const [pushNote, setPushNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (staffRole === 'in_charge') {
+      const targetCenter = staffCenterId ?? dataset.centers[0]?.id ?? '';
+      if (targetCenter && audience !== `center:${targetCenter}`) {
+        setAudience(`center:${targetCenter}`);
+      }
+    }
+  }, [staffRole, staffCenterId, dataset.centers, audience]);
 
   const audienceLabel = useMemo(() => {
     if (audience === 'all') return 'All active devotees (Admin only)';
@@ -249,6 +245,17 @@ export function ComposeScreen({ workspace }: { workspace: AdminWorkspaceData }) 
   }, [audience, dataset.centers, dataset.batches]);
 
   const personalContentBlocked = PERSONAL_CONTENT_PATTERN.test(`${title} ${body}`);
+  const bodyLinkIssue = useMemo(() => findDisallowedBodyLinks(body), [body]);
+  const linkFieldIssue = useMemo(() => {
+    if (!linkUrl.trim()) return null;
+    try {
+      validateHttpsLink(linkUrl);
+      return null;
+    } catch (cause) {
+      return cause instanceof Error ? cause.message : 'Invalid https:// URL.';
+    }
+  }, [linkUrl]);
+
   const publishIso = useMemo(() => istDateTimeLocalToIso(publishAtLocal), [publishAtLocal]);
 
   const publishHook = useAdminWriteAction<void>(
@@ -258,6 +265,7 @@ export function ComposeScreen({ workspace }: { workspace: AdminWorkspaceData }) 
       const selectedCenter = audience.startsWith('center:') ? audience.slice('center:'.length) : null;
       const selectedBatch = audience.startsWith('batch:') ? audience.slice('batch:'.length) : null;
       const stats = { sent: 0, reached: 0, failed: 0, seen: 0, acknowledged: 0 };
+      const safeLink = linkUrl.trim() ? validateHttpsLink(linkUrl) : null;
       mutateDataset((curr) => ({
         ...curr,
         announcements: [
@@ -268,6 +276,7 @@ export function ComposeScreen({ workspace }: { workspace: AdminWorkspaceData }) 
             batchId: selectedBatch,
             title: title.trim(),
             body: body.trim(),
+            linkUrl: safeLink,
             publishAt: publishIso,
             deletedAt: null,
             stats,
@@ -289,6 +298,7 @@ export function ComposeScreen({ workspace }: { workspace: AdminWorkspaceData }) 
       setLastStats(stats);
       setTitle('');
       setBody('');
+      setLinkUrl('');
       setPushNote(null);
     },
     async () => {
@@ -300,6 +310,7 @@ export function ComposeScreen({ workspace }: { workspace: AdminWorkspaceData }) 
         centerId: selectedCenter,
         batchId: selectedBatch,
         publishIso,
+        linkUrl: linkUrl.trim() || null,
       });
       setPushNote(res.pushNote);
       setLastStats(res.stats);
@@ -313,6 +324,7 @@ export function ComposeScreen({ workspace }: { workspace: AdminWorkspaceData }) 
             batchId: selectedBatch,
             title: title.trim(),
             body: body.trim(),
+            linkUrl: linkUrl.trim() || null,
             publishAt: publishIso,
             deletedAt: null,
             stats: res.stats,
@@ -322,36 +334,21 @@ export function ComposeScreen({ workspace }: { workspace: AdminWorkspaceData }) 
       }));
       setTitle('');
       setBody('');
+      setLinkUrl('');
       return true;
     },
   );
 
-  const handleFilePick = (file: File | null) => {
-    setUploadFailed(false);
-    if (!file) {
-      setSelectedFileName(null);
-      setUploadProgress(0);
-      setUploadNote(null);
-      return;
-    }
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setUploadFailed(true);
-      setSelectedFileName(file.name);
-      setUploadNote('Upload blocked: only JPEG, PNG, or WebP images are permitted (SVG/HTML blocked).');
-      setUploadProgress(0);
-      return;
-    }
-    setSelectedFileName(file.name);
-    setUploadProgress(100);
-    setUploadNote('Local image validated (~200 KB target). Server upload remains BLOCKED until R2/sign-media is enabled.');
-  };
+  const hasValidationError = personalContentBlocked || Boolean(bodyLinkIssue) || Boolean(linkFieldIssue);
 
   return (
     <section className="stack" aria-labelledby="compose-heading" data-testid="announcement-composer">
       <div className="page-header">
         <div>
           <h1 id="compose-heading">Compose announcement</h1>
-          <p className="muted">All schedules use India Standard Time (IST / Asia/Kolkata). Never include personal names, scores, emails, or phone numbers.</p>
+          <p className="muted">
+            Plain text and secure https:// links only. All schedules use India Standard Time (IST / Asia/Kolkata).
+          </p>
         </div>
         <span className="badge badge-neutral" data-testid="compose-audience-badge">
           <Bell size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -359,26 +356,42 @@ export function ComposeScreen({ workspace }: { workspace: AdminWorkspaceData }) 
         </span>
       </div>
 
-      <BlockedBanner area="media" testId="compose-media-blocked" />
+      {dataset.runtimeConfig.pauseAnnouncements && (
+        <aside className="banner banner-warn" data-testid="compose-paused-notice" role="status">
+          <strong>Announcements push delivery is currently paused</strong>
+          <p style={{ margin: 0 }}>New posts will still save to the feed, while push delivery remains paused in Settings &amp; support.</p>
+        </aside>
+      )}
+
       <WriteStateBanner state={publishHook.state} error={publishHook.error} testIdPrefix="compose-write" />
-      {pushNote && <div className="banner banner-warn" role="status" data-testid="compose-push-note"><p style={{ margin: 0 }}>{pushNote}</p></div>}
+      {pushNote && <div className="banner banner-neutral" role="status" data-testid="compose-push-note"><p style={{ margin: 0 }}>{pushNote}</p></div>}
 
       <div className="grid-two">
         <form
           className="card stack"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!personalContentBlocked) void publishHook.run();
+            if (!hasValidationError) void publishHook.run();
           }}
         >
           <label className="field">
             Audience
-            <select data-testid="compose-audience" value={audience} onChange={(e) => setAudience(e.target.value)}>
-              <option value="all">All active consumers (Admin only)</option>
-              {dataset.centers.map((c) => <option key={c.id} value={`center:${c.id}`}>Center: {c.name}</option>)}
-              {dataset.batches.map((b) => <option key={b.id} value={`batch:${b.id}`}>Batch: {b.name}</option>)}
+            <select data-testid="compose-audience" value={audience} onChange={(e) => setAudience(e.target.value)} disabled={staffRole === 'in_charge'}>
+              {staffRole === 'admin' && <option value="all">All active devotees (Admin only)</option>}
+              {(staffRole === 'admin'
+                ? dataset.centers
+                : dataset.centers.filter((c) => !staffCenterId || c.id === staffCenterId)
+              ).map((c) => (
+                <option key={c.id} value={`center:${c.id}`}>Center: {c.name}</option>
+              ))}
+              {staffRole === 'admin' && dataset.batches.map((b) => (
+                <option key={b.id} value={`batch:${b.id}`}>Batch: {b.name}</option>
+              ))}
             </select>
           </label>
+          {staffRole === 'in_charge' && (
+            <p className="muted" style={{ margin: 0 }}>Center in-charges can post announcements to their own center channel only.</p>
+          )}
 
           <label className="field">
             Title (max 200 characters)
@@ -393,7 +406,7 @@ export function ComposeScreen({ workspace }: { workspace: AdminWorkspaceData }) 
           </label>
 
           <label className="field">
-            Message (max 10,000 characters)
+            Message (plain text, max 10,000 characters)
             <textarea
               data-testid="compose-body"
               value={body}
@@ -404,10 +417,28 @@ export function ComposeScreen({ workspace }: { workspace: AdminWorkspaceData }) 
             />
           </label>
 
+          <label className="field">
+            Optional secure link (https:// only)
+            <input
+              type="url"
+              data-testid="compose-link-url"
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.target.value)}
+              placeholder="https://example.org/schedule"
+            />
+          </label>
+
           {personalContentBlocked && (
             <div className="banner banner-danger" role="alert" data-testid="compose-privacy-guard">
               <strong>Personal or score words detected</strong>
-              <p style={{ margin: 0 }}>Push notifications and announcements must not mention scores, marks, percentages, names, emails, phones, or birth dates.</p>
+              <p style={{ margin: 0 }}>Announcements must not mention scores, marks, percentages, names, emails, phones, or birth dates.</p>
+            </div>
+          )}
+
+          {(bodyLinkIssue || linkFieldIssue) && (
+            <div className="banner banner-danger" role="alert" data-testid="compose-link-guard">
+              <strong>Invalid link or formatting</strong>
+              <p style={{ margin: 0 }}>{bodyLinkIssue ?? linkFieldIssue}</p>
             </div>
           )}
 
@@ -422,30 +453,6 @@ export function ComposeScreen({ workspace }: { workspace: AdminWorkspaceData }) 
           </label>
           <p className="muted" data-testid="compose-ist-display">Scheduled IST: {formatIstDateTime(publishIso)}</p>
 
-          <div className="card-subtle stack">
-            <label className="field">
-              <span className="row-wrap">
-                <Upload size={16} strokeWidth={1.75} aria-hidden="true" />
-                Optional image attachment (JPEG/PNG/WebP)
-              </span>
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                data-testid="compose-media-input"
-                onChange={(e) => handleFilePick(e.target.files?.[0] ?? null)}
-              />
-            </label>
-            <div className="progress-track" role="progressbar" aria-valuenow={uploadProgress} aria-valuemin={0} aria-valuemax={100} aria-label="Media upload progress" data-testid="compose-upload-progress">
-              <div className="progress-fill" style={{ width: `${uploadProgress}%`, background: uploadFailed ? '#A3261B' : undefined }} />
-            </div>
-            <p className="muted" style={{ margin: 0 }}>{selectedFileName ? `${selectedFileName} (${uploadProgress}%)` : 'No file selected (0%)'}</p>
-            {uploadNote && (
-              <p className={uploadFailed ? 'badge badge-danger' : 'muted'} style={{ margin: 0 }} role={uploadFailed ? 'alert' : undefined}>
-                {uploadNote}
-              </p>
-            )}
-          </div>
-
           <div className="row-wrap">
             <button type="button" data-testid="compose-preview-toggle" onClick={() => setPreviewOpen((v) => !v)}>
               {previewOpen ? 'Hide preview' : 'Show preview'}
@@ -454,10 +461,10 @@ export function ComposeScreen({ workspace }: { workspace: AdminWorkspaceData }) 
               type="submit"
               className="button button--gold"
               data-testid="compose-publish-btn"
-              disabled={!title.trim() || !body.trim() || personalContentBlocked || publishHook.state === 'saving'}
+              disabled={!title.trim() || !body.trim() || hasValidationError || publishHook.state === 'saving'}
             >
               <Send size={18} strokeWidth={1.75} aria-hidden="true" />
-              Publish announcement
+              {publishHook.state === 'saving' ? 'Publishing…' : 'Publish announcement'}
             </button>
           </div>
         </form>
@@ -472,7 +479,10 @@ export function ComposeScreen({ workspace }: { workspace: AdminWorkspaceData }) 
               <div className="card-subtle stack">
                 <p className="muted" style={{ margin: 0 }}>Push &amp; feed preview · {formatIstDateTime(publishIso)}</p>
                 <h3>{title.trim() || 'Untitled announcement'}</h3>
-                <p style={{ margin: 0 }}>{body.trim() || 'Message preview appears here as you type.'}</p>
+                <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{body.trim() || 'Message preview appears here as you type.'}</p>
+                {linkUrl.trim() && !linkFieldIssue && (
+                  <p style={{ margin: 0 }} className="mono">{linkUrl.trim()}</p>
+                )}
               </div>
             </aside>
           )}
@@ -491,167 +501,6 @@ export function ComposeScreen({ workspace }: { workspace: AdminWorkspaceData }) 
           )}
         </div>
       </div>
-    </section>
-  );
-}
-
-export function SyllabusScreen({ workspace }: { workspace: AdminWorkspaceData }) {
-  const { readStatus, readError, lockedReason, retry, dataset, previewMode, mutateDataset } = workspace;
-  const online = useOnlineStatus();
-  const [kindFilter, setKindFilter] = useState<'all' | 'camp' | 'vani'>('all');
-  const [newKind, setNewKind] = useState<'camp' | 'vani'>('camp');
-  const [newTitle, setNewTitle] = useState('');
-  const [newCenter, setNewCenter] = useState('');
-
-  const syllabusWrite = useAdminWriteAction<{ kind: 'camp' | 'vani'; title: string; centerId: string | null }>(
-    previewMode,
-    online,
-    (input) => {
-      mutateDataset((curr) => ({
-        ...curr,
-        syllabusItems: [
-          ...curr.syllabusItems,
-          {
-            id: `syl-${Date.now()}`,
-            kind: input.kind,
-            title: input.title,
-            centerId: input.centerId,
-            centerName: input.centerId ? (curr.centers.find((c) => c.id === input.centerId)?.name ?? '') : 'All centers',
-            isTestOnly: true,
-            completedCount: 0,
-            totalCount: curr.devotees.length,
-          },
-        ],
-      }));
-      setNewTitle('');
-    },
-  );
-
-  const items = useMemo(
-    () => dataset.syllabusItems.filter((item) => (kindFilter === 'all' ? true : item.kind === kindFilter)),
-    [dataset.syllabusItems, kindFilter],
-  );
-
-  return (
-    <section className="stack" aria-labelledby="syllabus-heading" data-testid="screen-syllabus">
-      <div className="page-header">
-        <div>
-          <h1 id="syllabus-heading">Syllabus (Camp &amp; Vani)</h1>
-          <p className="muted">Syllabus items are admin-only; in-charges and admins mark progress for devotees.</p>
-        </div>
-        <span className="badge badge-warn">TEST_ONLY / BLOCKED</span>
-      </div>
-
-      <BlockedBanner area="syllabus" testId="syllabus-blocked" />
-      <WriteStateBanner state={syllabusWrite.state} error={syllabusWrite.error} testIdPrefix="syllabus-write" />
-
-      <div className="tabs-bar" role="tablist" aria-label="Syllabus kind">
-        {(['all', 'camp', 'vani'] as const).map((kind) => (
-          <button
-            key={kind}
-            type="button"
-            role="tab"
-            className="tab-btn"
-            aria-selected={kindFilter === kind}
-            data-testid={`syllabus-tab-${kind}`}
-            onClick={() => setKindFilter(kind)}
-          >
-            {kind === 'all' ? 'All items' : kind === 'camp' ? 'Camp' : 'Vani'}
-          </button>
-        ))}
-      </div>
-
-      <StatePanel
-        status={readStatus}
-        error={readError}
-        lockedReason={lockedReason}
-        retry={retry}
-        emptyTitle="No official syllabus items"
-        emptyMessage="Camp and Vani syllabus lists have not been supplied in docs/inputs/ yet."
-      >
-        {items.length === 0 ? (
-          <div className="card-subtle" data-testid="syllabus-empty">
-            <p><strong>No syllabus items configured</strong></p>
-            <p className="muted" style={{ margin: 0 }}>Official Camp and Vani lists are missing under docs/inputs/. No placeholder syllabus items are invented.</p>
-          </div>
-        ) : (
-          <div className="card">
-            <div className="table-wrap desktop-only-table">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Kind</th>
-                    <th>Title</th>
-                    <th>Scope</th>
-                    <th>Progress</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((item) => (
-                    <tr key={item.id}>
-                      <td><span className="badge badge-neutral">{item.kind === 'camp' ? 'Camp' : 'Vani'}</span></td>
-                      <td>{item.title}</td>
-                      <td>{item.centerName}</td>
-                      <td className="mono">{item.completedCount} / {item.totalCount}</td>
-                      <td><span className="badge badge-warn">{item.isTestOnly ? 'TEST_ONLY' : 'Official'}</span></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="mobile-list">
-              {items.map((item) => (
-                <article className="card-subtle stack" key={item.id}>
-                  <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
-                    <strong>{item.title}</strong>
-                    <span className="badge badge-neutral">{item.kind === 'camp' ? 'Camp' : 'Vani'}</span>
-                  </div>
-                  <p className="muted" style={{ margin: 0 }}>{item.centerName} · {item.completedCount} / {item.totalCount}</p>
-                </article>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <form
-          className="card filter-bar"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!newTitle.trim()) return;
-            void syllabusWrite.run({ kind: newKind, title: `TEST_ONLY: ${newTitle.trim()}`, centerId: newCenter || null });
-          }}
-        >
-          <label className="field">
-            Kind
-            <select value={newKind} onChange={(e) => setNewKind(e.target.value as 'camp' | 'vani')}>
-              <option value="camp">Camp</option>
-              <option value="vani">Vani</option>
-            </select>
-          </label>
-          <label className="field">
-            TEST_ONLY item title (blocked for production)
-            <input
-              data-testid="syllabus-new-title"
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="Disabled until official docs/inputs/ exist"
-              disabled={!previewMode}
-            />
-          </label>
-          <label className="field">
-            Center scope
-            <select value={newCenter} onChange={(e) => setNewCenter(e.target.value)} disabled={!previewMode}>
-              <option value="">All centers</option>
-              {dataset.centers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </label>
-          <button type="submit" data-testid="syllabus-add-btn" disabled={!previewMode || !newTitle.trim()}>
-            Add TEST_ONLY item
-          </button>
-        </form>
-      </StatePanel>
     </section>
   );
 }
