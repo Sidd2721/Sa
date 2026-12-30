@@ -1,5 +1,6 @@
 const baseUrl = (process.env.SUPABASE_TEST_URL ?? process.env.VITE_SUPABASE_URL ?? '').replace(/\/$/, '');
 const publishableKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? process.env.SUPABASE_PUBLISHABLE_KEY ?? '';
+const serverKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY ?? process.env.SUPABASE_SECRET_KEY ?? '';
 const projectRef = process.env.SUPABASE_PROJECT_REF_TEST ?? '';
 
 if (!baseUrl || !publishableKey) {
@@ -21,7 +22,14 @@ if (!settings.ok) {
   process.exit(1);
 }
 
-const centers = await fetch(`${baseUrl}/rest/v1/centers?select=id&limit=1`, { headers });
+// `centers` is intentionally not public. Use a server-only Test key when the
+// caller wants a schema probe; never put this key in VITE_* or a client bundle.
+const schemaHeaders = serverKey.trim() ? { apikey: serverKey.trim() } : null;
+if (!schemaHeaders) {
+  console.error('BLOCKED: Auth is reachable, but centers is protected. Set SUPABASE_TEST_SERVICE_ROLE_KEY for a server-only schema probe or use migration list with the Test pooler URL.');
+  process.exit(2);
+}
+const centers = await fetch(`${baseUrl}/rest/v1/centers?select=id&limit=1`, { headers: schemaHeaders });
 if (centers.status === 404) {
   console.error('BLOCKED: Supabase Test is reachable, but the public schema is not deployed (centers returned HTTP 404).');
   process.exit(2);

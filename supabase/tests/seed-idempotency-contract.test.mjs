@@ -14,6 +14,8 @@ test('hosted seed updates existing TEST_ONLY score rules without overlapping ran
 
 test('new publishable-key probes use the apikey header without a fake Bearer token', () => {
   assert.match(verifyProject, /const headers = \{ apikey: publishableKey \};/);
+  assert.match(verifyProject, /SUPABASE_TEST_SERVICE_ROLE_KEY/);
+  assert.match(verifyProject, /BLOCKED: Auth is reachable, but centers is protected/);
   assert.doesNotMatch(verifyProject, /Authorization:\s*`Bearer \$\{publishableKey\}`/);
   assert.doesNotMatch(hostedSettings, /Authorization:\s*`Bearer \$\{publishableKey\}`/);
 });
