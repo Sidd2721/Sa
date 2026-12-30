@@ -9,8 +9,8 @@
 
 | Artifact | Value | Status |
 |---|---|---|
-| Devotee Web App (Vercel) | `https://sadhana-mobile.vercel.app` | Existing hosted bundle returns HTTP `200` with CSP/HSTS/`DENY`/`no-cache`; redeploy is still required to publish the new password-only default |
-| Admin Dashboard (Vercel) | `https://sadhana-admin-delta.vercel.app` | Existing hosted bundle returns HTTP `200` with `X-Robots-Tag: noindex, nofollow`/CSP/`DENY`; redeploy is still required to publish the new Google opt-in default |
+| Devotee Web App (Vercel) | `https://sadhana-mobile.vercel.app` | Current production bundle returns HTTP `200` with CSP/HSTS/`DENY`/`no-cache`; hosted Google button is hidden by the v1 password-only default |
+| Admin Dashboard (Vercel) | `https://sadhana-admin-delta.vercel.app` | Current production bundle returns HTTP `200` with `X-Robots-Tag: noindex, nofollow`/CSP/`DENY`; hosted Google button is hidden by the v1 opt-in default |
 | Android Package ID | `org.sadhana.app` | Verified free on Google Play (HTTP 404); permanent once published |
 | Version | `versionName "1.0.3"`, `versionCode 4` | Set in `apps/mobile/src/config.ts` and `apps/mobile/android/app/build.gradle` |
 | Android SDK Targets | `minSdk 26`, `targetSdk 36` | Configured in `apps/mobile/android/variables.gradle` |

@@ -53,6 +53,10 @@
   opt-in (`VITE_GOOGLE_AUTH_ENABLED=true` / `VITE_ENABLE_GOOGLE_AUTH=true`),
   while the default build is password-only. FCM registration remains disabled
   and local reminders remain the v1 fallback.
+- Vercel production deployments completed for both Test apps: mobile deployment
+  `7tgEyfX31kFNtVwKqTU9GwncSuAn` and admin deployment
+  `6VmiGkSXca6rJEe2TxveX1i5NiUo`; both are READY and aliased to the intended
+  production URLs. The hosted v1 Google buttons are hidden.
 
 ### COMMANDS RUN
 
@@ -88,6 +92,13 @@
   signed Test APK rebuilt, copied to `release-pack/sadhana-v1.0.3-code4.apk`,
   and verified with APK Signature Scheme v2 and `aapt2` (`org.sadhana.app`,
   `versionCode=4`, `versionName=1.0.3`, `minSdk=26`, `targetSdk=36`).
+- `vercel deploy --prod --yes --project sadhana-mobile` — PASS, READY and
+  aliased to `https://sadhana-mobile.vercel.app`; `vercel deploy --prod --yes
+  --project sadhana-admin --archive=tgz` — PASS, READY and aliased to
+  `https://sadhana-admin-delta.vercel.app`.
+- `node scripts/qa-hosted-verify.mjs` — PASS, 13 public checks; mobile/admin
+  Google buttons are hidden in v1. Read-only HTTP checks for `/`, `/privacy`
+  and `/terms` — PASS, HTTP 200 with CSP, HSTS and `X-Frame-Options: DENY`.
 
 ### NOT DONE
 
@@ -99,9 +110,6 @@
   device sign-in still needs owner verification.
 - Physical-device checks, Vault cron equality, push delivery, and Google/native
   Android round-trip remain unverified as listed below.
-- The current source and APK use the password-only v1 default, but the two
-  already-hosted Vercel bundles have not yet been redeployed with this change:
-  `vercel whoami`/deployment was blocked by DNS resolution for `api.vercel.com`.
 
 ### BLOCKED
 
