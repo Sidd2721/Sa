@@ -12,9 +12,6 @@ jobs:
     env:
       # Deliberately fixed to TEST. Do not replace this with a Live ref.
       SUPABASE_PROJECT_REF: bejrmaqxujrtezgezqiw
-      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN || secrets.SUPABASE_TEST_ACCESS_TOKEN }}
-      SUPABASE_TEST_DB_PASSWORD: ${{ secrets.SUPABASE_TEST_DB_PASSWORD }}
-      CRON_SHARED_SECRET: ${{ secrets.CRON_SHARED_SECRET }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,16 +23,23 @@ jobs:
           version: latest
       - name: Require Test deployment secrets
         shell: bash
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN || secrets.SUPABASE_TEST_ACCESS_TOKEN }}
+          SUPABASE_TEST_DB_PASSWORD: ${{ secrets.SUPABASE_TEST_DB_PASSWORD }}
+          CRON_SHARED_SECRET: ${{ secrets.CRON_SHARED_SECRET }}
         run: |
           set -euo pipefail
           for name in SUPABASE_ACCESS_TOKEN SUPABASE_TEST_DB_PASSWORD CRON_SHARED_SECRET; do
             if [[ -z "${!name:-}" ]]; then
-              echo "::error::Missing GitHub environment secret: $name"
+              echo "::error::Missing GitHub secret: $name"
               exit 1
             fi
           done
       - name: Push Test migrations and seed
         shell: bash
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN || secrets.SUPABASE_TEST_ACCESS_TOKEN }}
+          SUPABASE_TEST_DB_PASSWORD: ${{ secrets.SUPABASE_TEST_DB_PASSWORD }}
         run: |
           set -euo pipefail
           supabase db push \
@@ -46,6 +50,9 @@ jobs:
             --yes
       - name: Configure Test cron secret
         shell: bash
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN || secrets.SUPABASE_TEST_ACCESS_TOKEN }}
+          CRON_SHARED_SECRET: ${{ secrets.CRON_SHARED_SECRET }}
         run: |
           set -euo pipefail
           supabase secrets set \
@@ -54,6 +61,8 @@ jobs:
             --yes
       - name: Deploy Test Edge Functions
         shell: bash
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN || secrets.SUPABASE_TEST_ACCESS_TOKEN }}
         run: |
           set -euo pipefail
           for function in save-entry send-push send-reminders delete-account; do
