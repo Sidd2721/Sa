@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.8';
 import { buildCorsHeaders, denoEnvObject } from '../_shared/cors.ts';
+import { reportFunctionError } from '../_shared/errorReport.ts';
 import { fetchAllPages, chunks } from '../_shared/pagination.ts';
 import { getFirebaseProjectId, sendFcmMessage } from '../_shared/fcm.ts';
 import { runPushDeliveryBatch, type PushDevice } from '../_shared/pushRunner.ts';
@@ -273,6 +274,7 @@ Deno.serve(async (request) => {
   try {
     return await main(request, json);
   } catch (error) {
+    await reportFunctionError('send-push', error);
     return json({ error: error instanceof Error ? error.message : 'push_failed' }, 403);
   }
 });

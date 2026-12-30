@@ -41,8 +41,8 @@ jobs:
         shell: bash
         env:
           TARGET_ENV: ${{ github.event_name == 'pull_request' && 'test' || inputs.target }}
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_TEST_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_TEST_PUBLISHABLE_KEY }}
         run: |
           set -euo pipefail
           TEST_HOST="bejrmaqxujrtezgezqiw.supabase.co"
@@ -62,8 +62,8 @@ jobs:
       - name: Verify source and build target environment
         env:
           VITE_SADHANA_ENV: ${{ github.event_name == 'pull_request' && 'test' || inputs.target }}
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_TEST_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_TEST_PUBLISHABLE_KEY }}
           VITE_TURNSTILE_SITE_KEY: ${{ secrets.VITE_TURNSTILE_SITE_KEY }}
         run: npm run verify
       - name: Install Wrangler
@@ -76,8 +76,8 @@ jobs:
           TARGET_ENV: ${{ github.event_name == 'pull_request' && 'test' || inputs.target }}
           IS_PREVIEW: ${{ (github.event_name == 'pull_request' || inputs.preview == true || ((github.event_name == 'pull_request' && 'test' || inputs.target) == 'test' && github.ref_name != 'main')) && 'true' || 'false' }}
           VITE_SADHANA_ENV: ${{ github.event_name == 'pull_request' && 'test' || inputs.target }}
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_TEST_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_TEST_PUBLISHABLE_KEY }}
           VITE_TURNSTILE_SITE_KEY: ${{ secrets.VITE_TURNSTILE_SITE_KEY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

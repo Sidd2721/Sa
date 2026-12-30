@@ -124,3 +124,72 @@ test('Security Attack 5: Backup & restore scripts exist, use AES-256-GCM from en
   assert.throws(() => assertSafeTestRestoreTarget('postgres://postgres:pw@db.rptexmtxuiujjyrksbkq.supabase.co:5432/postgres', 'rptexmtxuiujjyrksbkq'));
   delete process.env.ALLOW_RESTORE_INTO_TEST;
 });
+
+test('Security Attack 6: PII scrubber strips emails, phones, names, JWTs, Bearer tokens & UUIDs in Edge error reporting', async () => {
+  const { scrubPiiText, buildSanitizedErrorEvent } = await import('../../supabase/functions/_shared/errorReport.ts');
+
+  const raw = 'Failed for devotee@example.com phone +91 9876543210 uid 30000000-0000-0000-0000-000000000001 Bearer secret_tok eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.sig12345678';
+  const scrubbed = scrubPiiText(raw);
+  assert.doesNotMatch(scrubbed, /devotee@example\.com/);
+  assert.doesNotMatch(scrubbed, /9876543210/);
+  assert.doesNotMatch(scrubbed, /30000000-0000-0000-0000-000000000001/);
+  assert.doesNotMatch(scrubbed, /secret_tok/);
+  assert.doesNotMatch(scrubbed, /eyJhbGciOiJIUzI1NiJ9/);
+
+  const event = buildSanitizedErrorEvent('save-entry', new Error(raw), {
+    email: 'a@b.com',
+    full_name: 'Secret Name',
+    user_id: '30000000-0000-0000-0000-000000000001',
+    status: 500,
+  });
+  assert.equal(event.context.email, '[redacted]');
+  assert.equal(event.context.full_name, '[redacted]');
+  assert.equal(event.context.user_id, '[redacted]');
+  assert.equal(event.context.status, 500);
+
+  for (const fnFile of ['save-entry', 'delete-account', 'send-push', 'send-reminders']) {
+    const src = await readFile(new URL(`../../supabase/functions/${fnFile}/index.ts`, import.meta.url), 'utf8');
+    assert.match(src, /reportFunctionError/, `${fnFile} must use reportFunctionError`);
+  }
+});
+
+test('Security Attack 7: Hosted settings checker compares auth, redirect, TOTP, Turnstile & per-function verify_jwt read-only', async () => {
+  const checkerSrc = await readFile(new URL('../../scripts/check-hosted-settings.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(checkerSrc, /method:\s*['"](?:POST|PATCH|PUT|DELETE)['"]/i);
+
+  const { compareHostedSettings } = await import('../../scripts/check-hosted-settings.mjs');
+  const passing = compareHostedSettings(
+    {
+      mailer_autoconfirm: false,
+      disable_signup: true,
+      refresh_token_rotation_enabled: true,
+      site_url: 'https://sadhana-mobile.vercel.app',
+      uri_allow_list: 'https://sadhana-mobile.vercel.app/**,https://sadhana-admin-delta.vercel.app/**,https://localhost/**',
+      external_google_enabled: true,
+      external_google_client_id: '123-web.apps.googleusercontent.com,456-android.apps.googleusercontent.com',
+      mfa_totp_enroll_enabled: true,
+      mfa_totp_verify_enabled: true,
+      rate_limit_email_sent: 30,
+      rate_limit_verify: 30,
+      security_captcha_enabled: true,
+      security_captcha_provider: 'turnstile',
+    },
+    { mailer_autoconfirm: false },
+    [
+      { slug: 'save-entry', verify_jwt: true },
+      { slug: 'delete-account', verify_jwt: true },
+      { slug: 'send-push', verify_jwt: false },
+      { slug: 'send-reminders', verify_jwt: false },
+    ],
+    { expectedWebClientId: '123-web.apps.googleusercontent.com' },
+  );
+  assert.equal(passing.ok, true, `Expected all checks to pass: ${JSON.stringify(passing.checks.filter((c) => !c.ok))}`);
+
+  const failing = compareHostedSettings(
+    { mailer_autoconfirm: true, disable_signup: false, external_google_enabled: false },
+    { mailer_autoconfirm: true },
+    [{ slug: 'send-push', verify_jwt: true }],
+  );
+  assert.equal(failing.ok, false);
+  assert.ok(failing.mismatchedCount >= 5);
+});

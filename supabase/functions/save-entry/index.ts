@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildCorsHeaders, denoEnvObject } from '../_shared/cors.ts';
+import { reportFunctionError } from '../_shared/errorReport.ts';
 
 type SaveRequest = {
   cardDate: string;
@@ -102,6 +103,9 @@ Deno.serve(async (request) => {
       return json({ error: 'conflict', ...(lockedReason ? { lockedReason } : {}) }, 409);
     }
     const status = error.message.includes('account_not_active') ? 403 : 422;
+    if (status >= 500 || !lockedReason) {
+      await reportFunctionError('save-entry', error.message, { status, code: error.code });
+    }
     return json({ error: error.message, ...(lockedReason ? { lockedReason } : {}) }, status);
   }
 

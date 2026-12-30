@@ -188,3 +188,4 @@ export * from './auth';
 export * from './validation';
 export * from './dashboard';
 export * from './updates';
+export * from './errorReport';

@@ -66,6 +66,19 @@ export function App() {
   const pauseAnnouncements = runtimeConfig.data?.pauseAnnouncements ?? false;
 
   useEffect(() => {
+    try {
+      const code = session.data?.supportCode;
+      if (code) {
+        sessionStorage.setItem('sadhana.support-code', code);
+      } else {
+        sessionStorage.removeItem('sadhana.support-code');
+      }
+    } catch {
+      // Ignore storage access failures cleanly.
+    }
+  }, [session.data?.supportCode]);
+
+  useEffect(() => {
     const pending = consumePendingPushRoute();
     if (pending) {
       navigate(pending);

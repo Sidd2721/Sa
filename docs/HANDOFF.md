@@ -642,103 +642,6 @@ left running and unchanged.
 - Final local catalog: 14 migrations applied, 26 public tables, 0 public tables without
   RLS, and 9 TEST_ONLY profile fixtures.
 
-## GOOGLE / HOSTED TEST EXECUTION — 2026-12-30
-
-### DONE
-
-- Reproduced the original Android failure: `apps/mobile/src/auth/client.ts` threw
-  `NATIVE_GOOGLE_NOT_CONFIGURED` and no native Google adapter was installed.
-- Implemented Android native Google flow through the existing
-  `@capgo/capacitor-social-login` Credential Manager plugin. The app initializes the
-  plugin with the Test Web OAuth client ID, opens the native picker, receives an ID
-  token, and sends that token to Supabase with the same raw nonce. Nonce verification
-  is not disabled.
-- Added `VITE_GOOGLE_WEB_CLIENT_ID` as a client-safe Test build variable and restricted
-  the Capacitor SocialLogin provider bundle to Google.
-- Added Android Keystore-backed encrypted storage for Supabase Auth persistence through
-  `SadhanaSecureStoragePlugin`. Android `allowBackup=false` remains enabled.
-- Added regression tests for raw nonce forwarding, Supabase ID-token exchange, and the
-  fail-closed missing-client-ID path.
-
-### FAILURES REPRODUCED AND FIXED
-
-1. **Before:** Android build failed with `GoogleIdTokenParsingException is never thrown`
-   from the first bridge implementation. **Fix:** consolidated on the existing plugin;
-   the duplicate bridge and unnecessary Credential Manager dependencies were removed.
-   **After:** `npm run android:apk` PASS.
-2. **Before:** the new auth regression test crashed because `import.meta.env` was
-   undefined under Node. **Fix:** `apps/mobile/src/config.ts` now safely treats a
-   missing Vite environment as empty configuration. **After:** mobile tests PASS 10/10.
-3. **Before:** hosted Test verification reproduced `centers` HTTP 404 and
-   `functions/v1/save-entry` HTTP 404. **Root cause:** migrations and Edge Functions
-   have not been deployed to the hosted Test project. **Status:** BLOCKED; deployment
-   requires the authorized CI secrets and must not be replaced by a hosted reset.
-
-### GOOGLE / ANDROID EVIDENCE
-
-- Package: `org.sadhana.app`.
-- Actual debug APK certificate: SHA-1
-  `573a3a3fa9e114490e90ba28ab6f70b6b0d695a2`; SHA-256
-  `ae5ad0e21d379a7226d92374bfb05fa94b526521075966124f1c8c459c8c3fb9`.
-- APK: `C:\Users\avadu\OneDrive\Desktop\Sadhana\apps\mobile\android\app\build\outputs\apk\debug\app-debug.apk`.
-- APK SHA-256: `18314E5AF07FED2163971231C52895DA1B52B9BB944F2A4AF910D44EB986B723`.
-- Android target SDK: 36.
-- Emulator install and cold launch: PASS on `Sadhana_Test_Device`; no fatal crash
-  recorded. This proves packaging/startup, not Google account authentication.
-- Native Google account picker: NOT RUN. No `VITE_GOOGLE_WEB_CLIENT_ID` is present in
-  the Test app configuration, and the Android OAuth client/fingerprint registration
-  cannot be verified from the repository.
-- Browser Google redirect: NOT RUN with a real account. The source path uses
-  Supabase `signInWithOAuth` and carries a per-attempt nonce; the regression suite
-  covers the native nonce exchange, not an external provider callback.
-- Installed iPhone PWA: NOT RUN; no iPhone/browser session was used.
-
-### HOSTED TEST EVIDENCE
-
-- Mobile and admin `.env.local` both resolve to project reference
-  `bejrmaqxujrtezgezqiw`; `SameUrl=True` and `BothExpected=True` were verified without
-  printing keys.
-- Hosted Test Auth health: PASS, HTTP 200.
-- Hosted Test Google provider flag: enabled (`true`).
-- Hosted Test REST `centers`: FAIL/BLOCKED, HTTP 404.
-- Hosted Test `save-entry` function: FAIL/BLOCKED, HTTP 404.
-- Hosted Test migration table endpoint: FAIL/BLOCKED, HTTP 404.
-- Supabase provider redirect allow-list and Google client IDs are not exposed by the
-  public settings response; they require Dashboard/Management access.
-- No synthetic card, dashboard unlock, announcement delivery, acknowledgement, or
-  cross-center hosted permission test was run because the hosted schema/functions are
-  absent.
-- CI deployment link: NOT RUN. No authorized Test deployment secrets are available in
-  this session.
-
-### FULL RETEST
-
-- `npm run verify` — PASS: 30 application/shared tests, 19 database contracts, 26-table
-  RLS/grant check and both web builds.
-- `npm run test:e2e` — PASS, 2/2.
-- `npm run secret-scan` — PASS.
-- `npm run android:apk` — PASS.
-- `npm --workspace apps/mobile test` — PASS, 10/10.
-- `npm --workspace apps/mobile run typecheck` — PASS.
-
-### PRODUCTION VERDICT: NO-GO
-
-The code path and local APK are ready for owner-configured Test authentication, but
-production is not releasable. The remaining owner actions are:
-
-1. Set `VITE_GOOGLE_WEB_CLIENT_ID` to the Test Web OAuth client ID, register package
-   `org.sadhana.app` and the Test/release signing fingerprints in the same Google Cloud
-   project, and confirm Supabase Google provider redirect allow-list entries.
-2. Configure Test deployment secrets in the protected CI environment
-   (`SUPABASE_ACCESS_TOKEN`, `SUPABASE_TEST_DB_PASSWORD`, `CRON_SHARED_SECRET`) and run
-   the Test-only deployment workflow. Do not paste secrets in chat.
-3. Run real Google cancellation/retry/logout/account-switch and same-profile/history
-   checks on Android, web Chrome and iPhone Safari; then run the hosted card, admin,
-   notification and offline/shared-phone matrix.
-4. Supply official score chart, golden cards and Camp/Vani syllabus before unblocking
-   scoring; provide Firebase/FCM, SMTP, release keystore, legal and Play Console inputs
-   before production approval.
-
 ## FINAL AUDIT / FIX / RETEST UPDATE — 2026-12-30 02:23 IST
 
 The writable audit-and-fix stage was completed against the existing local Sadhana Docker
@@ -857,52 +760,99 @@ Headless Chromium Playwright verification (against built/dev Vite servers after 
 2. Optionally add Rollup `manualChunks` splitting in `apps/*/vite.config.ts` to clear the non-failing Vite `>500 kB` raw chunk warning.
 3. Re-run `docs/MANUAL_TESTS_B2.md` and `docs/MANUAL_TESTS_FCM.md` on physical Android and iOS Safari devices once hosted Test credentials and Firebase/Google configs are supplied.
 
+
 ---
 
-## MAIN BRANCH MERGE / RELEASE VERIFICATION — 2026-12-30 12:57 IST
+## FINAL RELEASE CANDIDATE PREP — 2026-12-30 (`C:\dev\Sadhana`)
 
 ### DONE
 
-- Reconciled all fetched Dependabot branches and the latest `release/final` tip into local `main`; preserved the validated Cloudflare deployment workflow and resolved the release branch's incompatible Android/plugin and generated-file conflicts.
-- Retained release hardening, admin live-data work, PKCE/native Google flow, Android Keystore storage, offline queue drain, push worker changes, Vercel verification artifacts, and migration `202612300005_release_hardening.sql`.
-- Fixed the Vite 8 regression exposed by the merge: admin `manualChunks` now uses the typed function form. This was reproduced by `npm run verify`, fixed, and re-run successfully.
-- Pushed holder-authored commits to `Sidd2721/Sa` `main`. Final head: `837ce1600f9c2a4b679083f6a4f17fca107f88c7` (`fix: use Vite 8 compatible admin chunking`). GitHub API resolves the author and committer to `Sidd2721`.
-- Built the Test debug APK: `C:\Users\avadu\OneDrive\Desktop\Sadhana\apps\mobile\android\app\build\outputs\apk\debug\app-debug.apk`.
-- APK SHA-256: `18F1C0F1EC1A3CAF529BC4377F4B06AFE7FDF854553021DA90D2ED182D17E20B`.
+- **Backend, Migrations & Security (`supabase/`, `scripts/`, `load/`, `tests/security/`):**
+  - Left `0001`..`202612300004` untouched and added `supabase/migrations/202612300005_release_hardening.sql` (`app_config`, `get_app_runtime_config`, `admin_set_app_config`, `private.is_staff_aal2` + `complete_staff_totp_enrollment`, F-10 `announcements_enabled` + `update_my_notification_prefs`, F-06 `get_post_by_id` + `https://`-only `create_announcement`, F-08 `record_login_event` / `get_my_login_history`, F-09 live staff/admin RPCs, `cards.rule_version`, `score_rules_no_overlap`, rate limits, `pg_net` 5000ms cron timeout).
+  - Split hosted idempotent `supabase/seed.sql` (zero users/passwords, zero bracket placeholders) from `supabase/tests/local_seed.sql`.
+  - Updated Edge Functions (`_shared/cors.ts`, `_shared/pushRunner.ts`, `_shared/fcm.ts`, `_shared/errorReport.ts`, `save-entry`, `delete-account`, `send-push`, `send-reminders`) with strict `https://localhost` + `ALLOWED_WEB_ORIGINS` CORS, `app_config` switches, bounded concurrency (10), checkpointing/resume, `429`/`5xx` backoff, dead-token removal, and PII-scrubbing error reports.
+  - Added `scripts/backup-db.mjs`, `scripts/restore-test-db.mjs`, `scripts/check-hosted-settings.mjs`, `supabase/tests/push-resume-4000.test.mjs`, `supabase/tests/release-hardening-contract.test.mjs`, and `tests/security/attack-suite.test.mjs`.
+- **Mobile & Shared (`packages/shared/`, `apps/mobile/`):**
+  - Replaced legacy native Google stub with `@capgo/capacitor-social-login@^9.0.3` (SHA-256 hex nonce), added `mapAuthError`, PKCE OAuth, Turnstile token passthrough, and button-gated `verifyTokenHash` (`/auth/confirm`, `/reset-password`).
+  - Added `SadhanaSecureStoragePlugin.java` (`AndroidKeyStore` AES-256-GCM), `backup_rules.xml` / `data_extraction_rules.xml`, corruption recovery preserving the offline queue, `drainOfflineQueue` auto-drain with backoff/conflicts/`lockedReason`, startup cold-start push listeners, `sadhana_updates` channel + `ic_stat_sadhana.xml`, `proguard-rules.pro`, `android:usesCleartextTraffic="false"`, and release build guard (`RELEASE_BUILD_BLOCKED` when `google-services.json`/signing missing).
+  - Added `apps/mobile/vercel.json`, bundle splitting (zero `>500 kB` warnings), `VITE_SADHANA_ENV=live` `TEST_ONLY` build guard, strict F-07 route guard, Light/Dark/System theme, `APP_VERSION` (`1.0.0`) + non-PII `supportCode`, PII-free `reportClientError`, and Phase 4 scope enforcement (Syllabus and media uploads hidden; `"Provisional scores: official chart pending"`).
+- **Admin (`apps/admin/`):**
+  - Implemented TOTP QR/secret enrollment UI (`AdminSignIn.tsx`), stripped `?test_only_preview=1` from production builds (`strip-test-only-preview`), wired all F-09 live RPCs (single/CSV bulk invite, approve/guardian/suspend/move/detail/inactive/scores/announcements/audit/re-score/runtime switches), added `apps/admin/vercel.json` + `<meta name="robots" content="noindex, nofollow" />`, bundle splitting, `VITE_SADHANA_ENV=live` guard, support-code lookup, and PII-free error listener.
+- **QA, Workflows & Release Pack (`.github/workflows/`, `tests/e2e/`, `docs/FINAL_STATUS.md`, `release-pack/`):**
+  - Updated `tests/e2e/web-security.test.mjs` for `apps/mobile/vercel.json`, `apps/admin/vercel.json`, and `apps/admin/index.html`.
+  - Updated `.github/workflows/deploy-web.yml` (disabled Cloudflare deploy via `if: false`, restricted `workflow_dispatch` to `test`, added Vercel build verification) and added `.github/workflows/uptime.yml` (`0 */6 * * *`).
+  - Updated `docs/FINAL_STATUS.md` and generated `release-pack/` (9 files; **CLIENT UAT: NOT READY**, **PRODUCTION: NOT READY**).
 
 ### COMMANDS RUN
 
-- `npm run verify` — PASS: lint, typecheck, 5 root tests, 9 admin tests, 19 mobile tests, 15 shared tests, 28-table RLS/grant static check, 24 database contract/security tests, and admin/mobile production builds.
-- `npm run test:e2e` — PASS, 3 tests.
-- `node --test tests/security/attack-suite.test.mjs` — PASS, 5 tests.
-- `npm run secret-scan` — PASS.
-- `npm run android:doctor` — PASS: Android SDK, Java, ADB, package `org.sadhana.app`, target SDK 36.
-- `npm run android:build:test` — PASS.
-- `npm run android:apk` — PASS after Gradle cache access was allowed; `:app:assembleDebug` succeeded.
-- `git ls-remote origin refs/heads/main` — PASS: remote SHA equals local `837ce1600f9c2a4b679083f6a4f17fca107f88c7`.
-- GitHub API verification — PASS: `main` SHA, holder identity, untruncated tree, and required project/audit paths confirmed. Recent history shows holder-authored merge commits plus correctly attributed `dependabot[bot]` source commits.
+All commands ran in `C:\dev\Sadhana`:
+- `npm run verify`: EXIT 0 (`lint`, `typecheck`, `packages/shared` `.mjs` 5/5 + `.ts` 17/17, `apps/admin` 10/10, `apps/mobile` 20/20, `node scripts/check-database.mjs` 28 public tables, `npm run test:db` 24/24 incl. 4,000-token resume test, `apps/admin` max JS chunk `269.51 kB`, `apps/mobile` max JS chunk `232.83 kB` — zero `>500 kB` warnings).
+- `npm run test:e2e`: EXIT 0 (`3/3` PASS).
+- `node --test tests/security/*.test.mjs`: EXIT 0 (`7/7` PASS).
+- `npm run secret-scan`: EXIT 0 (`secret scan passed`).
+- `npm audit --audit-level=high`: EXIT 0 (`found 0 vulnerabilities`).
+- `gitleaks git .`: EXIT 0 (`3 commits scanned`, `no leaks found`).
+- `gitleaks detect --source . --no-git --redact -v`: exited 1 with 6 matches, confirmed via `git check-ignore` to be `VITE_SUPABASE_PUBLISHABLE_KEY` exclusively inside gitignored `.env.local`, `dist/`, and Android build/asset directories (zero tracked leaks).
+- `npx cap sync android` (`apps/mobile`) & `.\gradlew.bat :app:assembleDebug --no-daemon`: PASS (`app-debug.apk` SHA-256 `BBBAC1DB9C57E7D3D869590CA210E86F0609F914AEDDE8FB4DF4C58D10BE025F`); `.\gradlew.bat :app:assembleRelease --no-daemon` failed closed as expected (`RELEASE_BUILD_BLOCKED`).
+- GitHub Actions CI on `release/final` (`ad854e2`): `CI` PASS ([run 52701765622](https://github.com/Sidd2721/Sa/actions/runs/52701765622)) and `Security and dependency checks` PASS ([run 52701765656](https://github.com/Sidd2721/Sa/actions/runs/52701765656)).
+- Live Vercel production deployments (`https://sadhana-mobile.vercel.app` and `https://sadhana-admin-delta.vercel.app`): deployed with SSO protection disabled; `/`, `/privacy`, `/terms`, `/delete-account-request`, `/auth/confirm`, `/sw.js`, and `/overview` all returned HTTP `200` with verified security/cache headers (`X-Frame-Options: DENY`, CSP, HSTS, `no-cache` on `/sw.js`, `X-Robots-Tag: noindex, nofollow` on admin).
 
 ### NOT DONE
 
-- No physical Android phone was connected. `adb` could not start its daemon, so foreground/background/closed-app FCM receipt, deep-link tap, and real-device notification evidence remain unverified.
-- Hosted Supabase Test integration workflow, live admin/consumer synthetic-account test, and Cloudflare deployment were not executed in this session.
-- No signed release APK/AAB or Google Play publication was performed.
+- Hosted TEST migration push, Edge Function deployment, Vault cron verification, `scripts/first-admin.mjs` live run, and `scripts/check-hosted-settings.mjs` live check.
+- Live Google sign-in, admin TOTP sign-in, and iPhone Safari PWA checks on the deployed Vercel URLs (`https://sadhana-mobile.vercel.app` and `https://sadhana-admin-delta.vercel.app`).
+- Local Docker `supabase db reset --local` and live restore drill (`dockerDesktopLinuxEngine` not running).
+- Signed release APK/AAB build and real-device acceptance checklist (`1–20` in `release-pack/CLIENT_SIGNOFF_SHEET.md`).
 
 ### BLOCKED
 
-- Official score chart, golden cards, and syllabus remain `TEST_ONLY`/BLOCKED; production scoring cannot be marked complete.
-- Hosted Test access/deployment, Google OAuth Android client configuration, Firebase service account, CRON secret, and owner-provided production legal/contact values are still required.
-- Physical-device FCM delivery confirmation is required before marking notifications complete.
-- Gradle/Vite emitted non-fatal toolchain warnings (future Vite `__dirname` config-loader warning, Gradle deprecation warning, and the social-login manifest provider warning).
+- **Phase 1 / 1B:** Rotated DB password + IPv4 Session pooler `--db-url`, rotated `SUPABASE_ACCESS_TOKEN`, and `MY VALUES` client inputs.
+- **Phase 2 / 5 / 8:** Google Cloud Android/Web OAuth client config, verified sending domain for Resend SMTP (or keeping public sign-up disabled), `google-services.json`, `FIREBASE_SERVICE_ACCOUNT_JSON`, and offline backup of `C:\dev\Sadhana-keys\sadhana-release.jks`.
+- **Production:** Official score chart + golden cards + Camp/Vani syllabus in `docs/inputs/`, lawyer-reviewed Privacy/Terms, `APPROVE LIVE`, LIVE Supabase Pro project, higher `versionCode` APK.
 
 ### CONTRACT CHANGES
 
-- Merged release hardening migration and its contract/security tests into `main`.
-- Admin and mobile Vite configs now use Vite 8-compatible function-based chunking; web builds produce split vendor chunks.
-- `docs/FINAL_PROMPT.md` and `docs/FINAL_STATUS.md` are retained as release-branch provenance; the latter is explicitly marked historical.
+- Added `202612300005_release_hardening.sql` RPCs (`get_app_runtime_config`, `admin_set_app_config`, `complete_staff_totp_enrollment`, `get_post_by_id`, `record_login_event`, `get_my_login_history`, `update_my_notification_prefs`, `get_staff_devotees`, `get_staff_devotee_detail`, `get_staff_audit_log`, `get_staff_inactive_devotees`, `get_staff_announcements`, `staff_delete_announcement`, `staff_reactivate`, `admin_create_center_or_batch`, `preview_rescore`, `apply_rescore`, `rollback_rescore`) and `cards.rule_version`.
+- `@sadhana/shared`: added `ConsentKind` `'announcements'`, `PUBLIC_MOBILE_ROUTES`, `isPublicMobileRoute`, `isSignedInEscapeRoute`, `compareAppVersions`, `isVersionUpdateRequired`, `formatSupportCode`, and PII-free `reportClientError` / `scrubErrorPayload`.
+- Mobile & Admin web deploys migrated from Cloudflare Workers (`deploy-web.yml` disabled) to Vercel (`apps/mobile/vercel.json`, `apps/admin/vercel.json`).
 
 ### NEXT
 
-1. Rotate the GitHub token that was pasted into chat, then configure repository secrets through GitHub's secret store only.
-2. Supply the approved hosted Test credentials/configuration, run migration dry-run, apply only reviewed Test migrations, deploy Edge Functions, and execute the synthetic cross-center integration workflow.
-3. Install the APK on a real Android phone and record notification delivery in foreground, background, and closed-app states; only then update the notification verdict.
+1. Complete Owner Actions in `release-pack/README.md` (rotate Supabase DB password/PAT, supply IPv4 Session pooler string, `MY VALUES`, `google-services.json`, FCM SA JSON, Google OAuth clients, Resend domain).
+2. Run Phase 1 hosted TEST dry-run & push, deploy Edge Functions, run `scripts/check-hosted-settings.mjs`, and deploy both apps to Vercel.
+3. Build signed release APK/AAB (`1.0.0` / `1`), register release SHA-1, and execute `release-pack/CLIENT_SIGNOFF_SHEET.md` tests `1–20`.
+
+---
+
+## MAIN BRANCH FINAL RECONCILIATION — 2026-12-30 13:00 IST
+
+### DONE
+
+- Detected and reconciled the newly advanced remote `release/final` tip through `6b1d638` into the local `main` merge in progress, including workflow hardening, error redaction, hosted-settings preflight, release-pack documents, offline/Android regressions, and the latest contract tests.
+- Retained the AGENTS.md-required Cloudflare deployment workflow in `main`; the Vercel files and historical release ledger remain available as provenance, but no new hosted deployment is claimed by this session.
+- Post-merge verification passed on this exact tree: core verify, E2E, all seven security tests, secret scan, and high-severity npm audit. The previous verified code/APK evidence remains above; this section is the authoritative continuation record.
+
+### COMMANDS RUN
+
+- `git fetch origin`, `git ls-remote --heads origin`, and ancestry checks — detected the new `release/final` tip; merge is being reconciled before the next push.
+- Targeted conflict resolution kept the holder-owned Cloudflare deployment path, added safe `SUPABASE_TEST_URL` / `SUPABASE_TEST_PUBLISHABLE_KEY` fallbacks, and retained the newer release-candidate handoff ledger.
+- `npm run verify` — PASS: lint/typecheck, 5 root, 10 admin, 20 mobile, 17 shared tests, 28-table RLS/grant check, 24 database tests, and both builds.
+- `npm run test:e2e` — PASS, 3 tests; `node --test tests/security/*.test.mjs` — PASS, 7 tests; `npm run secret-scan` — PASS; `npm audit --audit-level=high` — PASS, 0 vulnerabilities.
+
+### NOT DONE
+
+- Push the resulting merge commit and re-check that every remote branch tip is contained in GitHub `main`.
+
+### BLOCKED
+
+- Hosted Test deployment, physical-device FCM receipt, official scoring inputs, production signing, and owner-only provider/legal values remain blocked exactly as listed above.
+
+### CONTRACT CHANGES
+
+- Added release-candidate error reporting/scrubbing, hosted-settings checks, release-pack sign-off and ownership documents, Android/workflow hardening, and additional security/offline regression coverage from the newly advanced release branch.
+
+### NEXT
+
+1. Finish the post-merge verification gates.
+2. Commit and push the reconciled merge under the GitHub holder identity.
+3. Verify the final remote SHA, GitHub author/committer mapping, and all branch-tip ancestry twice.

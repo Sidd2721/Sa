@@ -85,4 +85,42 @@ describe('persistent offline queue', () => {
     assert.equal((await queue.forUser('user-b')).length, 1);
     assert.ok(computeBackoffMs(1) < computeBackoffMs(3));
   });
+
+  it('preserves both local and server versions when one account edits on two phones (409 conflict)', async () => {
+    const phoneAStorage = memoryStorage();
+    const phoneBStorage = memoryStorage();
+    const phoneAQueue = new PersistentOfflineQueue<{ cardDate: string; entry: Record<string, unknown>; markComplete: boolean; clientVersion: number; savedAtIso: string }>(phoneAStorage);
+    const phoneBQueue = new PersistentOfflineQueue<{ cardDate: string; entry: Record<string, unknown>; markComplete: boolean; clientVersion: number; savedAtIso: string }>(phoneBStorage);
+
+    let serverState = { version: 1, entry: { chanting: 8 } as Record<string, unknown> };
+    await phoneAQueue.enqueue('shared-user', { cardDate: '2026-12-30', entry: { chanting: 16 }, markComplete: true, clientVersion: 1, savedAtIso: '2026-12-30T10:00:00Z' }, 'card-2026-12-30');
+    await phoneBQueue.enqueue('shared-user', { cardDate: '2026-12-30', entry: { chanting: 12 }, markComplete: false, clientVersion: 1, savedAtIso: '2026-12-30T10:05:00Z' }, 'card-2026-12-30');
+
+    const saveCard = async (payload: { cardDate: string; entry: Record<string, unknown>; clientVersion: number }) => {
+      if (payload.clientVersion !== serverState.version) {
+        return {
+          ok: false,
+          conflict: true,
+          serverVersion: serverState.version,
+          serverEntry: serverState.entry,
+          error: 'Another phone saved a newer version.',
+        };
+      }
+      serverState = { version: serverState.version + 1, entry: payload.entry };
+      return { ok: true, version: serverState.version };
+    };
+
+    const summaryA = await drainOfflineQueue({ userId: 'shared-user', queue: phoneAQueue, saveCard });
+    assert.equal(summaryA.synced, 1);
+    assert.equal(serverState.version, 2);
+
+    const summaryB = await drainOfflineQueue({ userId: 'shared-user', queue: phoneBQueue, saveCard });
+    assert.equal(summaryB.conflicted, 1);
+    assert.equal(summaryB.remaining, 1);
+
+    const phoneBItems = await phoneBQueue.forUser('shared-user');
+    assert.equal(phoneBItems[0]?.payload.entry.chanting, 12);
+    assert.equal(phoneBItems[0]?.conflict?.serverVersion, 2);
+    assert.equal(phoneBItems[0]?.conflict?.serverEntry?.chanting, 16);
+  });
 });
