@@ -26,6 +26,11 @@
   temporary users.
 - Read-only HTTP checks for both deployed Vercel apps and `/privacy`/`/terms`
   returned HTTP 200 with CSP, HSTS and `X-Frame-Options: DENY`.
+- Current Test APK `release-pack/sadhana-v1.0.3-code4.apk` is present and
+  verified: SHA-256
+  `9428DC4D8D34E0264123C957DD1E3A3B894C45495B860B8F4A3A129FA2AEF89E`,
+  APK Signature Scheme v2, one signer, package `org.sadhana.app`,
+  `versionCode=4`, `versionName=1.0.3`, `minSdk=26`, `targetSdk=36`.
 - Test Auth URL Configuration was updated in the Test dashboard only: Site URL is
   `https://sadhana-mobile.vercel.app`; mobile and admin `/auth/callback` URLs were
   added and the dashboard reported both entries saved.
