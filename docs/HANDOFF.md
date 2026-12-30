@@ -1,5 +1,92 @@
 # Handoff — builder session b2 → b4 continuation
 
+## CURRENT TEST FOLLOW-UP — 2026-12-30 20:06 IST
+
+### DONE
+
+- Scope remained `C:\dev\Sadhana` and Supabase Test ref
+  `bejrmaqxujrtezgezqiw`; no Live database or Live dashboard setting was changed.
+- Direct `supabase migration list --db-url` reconciliation passed: all 18 local
+  migration versions (`0001` through `202612300007`) match the remote Test history.
+- `supabase db push --db-url ... --include-all --include-seed --dry-run` reported
+  no pending migrations; only `supabase/seed.sql` was pending for the repeatable
+  seed phase.
+- The first seed attempt exposed a real repeat-run defect (`score_rule_date_overlap`).
+  Fixed `supabase/seed.sql` to update an existing TEST_ONLY rule before inserting,
+  then reran the Test-only seed successfully. No users or passwords are in the seed.
+- Hosted unauthenticated `save-entry` POST returned HTTP `401` (not `404`).
+- `node scripts/qa-hosted-permissions.mjs` passed **18/18** against Test using
+  five random temporary users; its `finally` cleanup deleted all five users.
+- An isolated hosted Test loop passed with two additional random users: staff
+  TOTP enrollment/verification reached `current_staff_context` at AAL2,
+  `create-account` returned a one-time temporary password and
+  `must_change_password=true`, first login saw the forced change, password
+  change + privacy/terms consent + profile update completed, `save-entry`
+  succeeded, and the AAL2 staff client read the saved card. Cleanup deleted both
+  temporary users.
+- Read-only HTTP checks for both deployed Vercel apps and `/privacy`/`/terms`
+  returned HTTP 200 with CSP, HSTS and `X-Frame-Options: DENY`.
+- Test Auth URL Configuration was updated in the Test dashboard only: Site URL is
+  `https://sadhana-mobile.vercel.app`; mobile and admin `/auth/callback` URLs were
+  added and the dashboard reported both entries saved.
+- Updated hosted verification scripts to send new `sb_publishable_*` and
+  `sb_secret_*` values through the `apikey` header only; they no longer send a
+  publishable/secret key as a fake Bearer token. Added a contract test for this
+  boundary and for repeatable score-rule seeding.
+
+### COMMANDS RUN
+
+- `supabase migration list --db-url <Test pooler URL>` — PASS, 18/18 local = remote.
+- `supabase db push --db-url <Test pooler URL> --include-all --include-seed --dry-run`
+  — PASS, no migrations pending; seed listed.
+- `supabase db push --db-url <Test pooler URL> --include-all --include-seed --yes`
+  — first run exposed `score_rule_date_overlap`; after the seed fix, rerun EXIT 0.
+- `npm run test:db` — PASS, 38/38; `node scripts/check-database.mjs` — PASS,
+  28 public tables with RLS and explicit grants. The current full run is
+  `npm run verify` EXIT 0 with unit suites `5 + 25 + 34 + 18`, database
+  contracts `38/38`, and both Vite builds.
+- Hosted `save-entry` unauthenticated POST — PASS, HTTP 401.
+- `node scripts/qa-hosted-permissions.mjs` — PASS, 18/18.
+- Hosted temporary-account loop — PASS, all seven loop assertions and cleanup.
+- `npm run test:e2e` — PASS, 6/6; `node --test tests/security/*.test.mjs` — PASS,
+  11/11; `npm run secret-scan` — PASS; `npm audit --audit-level=high` — PASS,
+  0 vulnerabilities.
+
+### NOT DONE
+
+- The Test Auth public-signup switch is still not verified as disabled. The public
+  Auth settings endpoint currently reports `disable_signup=false`; the Test
+  provider setting must be changed/verified before invite-only UAT is claimed.
+- Two owner-selected, persistent admin accounts and their real-device TOTP
+  enrollment remain owner actions; the temporary hosted TOTP loop is proven.
+- Physical-device checks, Vault cron equality, push delivery, and Google/native
+  Android round-trip remain unverified as listed below.
+
+### BLOCKED
+
+- The supplied `sbp_...` access token lists only the Live project and returned
+  HTTP 403 for Test Management API configuration. It was not used to change Live.
+  Test database reconciliation used the owner-provided Test pooler password instead.
+- Test public REST reads without a user are correctly protected (`42501` through
+  the Supabase JS client); migration proof therefore uses the database migration
+  list, not an anonymous `centers` read.
+
+### CONTRACT CHANGES
+
+- `supabase/seed.sql`: repeatable TEST_ONLY score-rule update/insert logic.
+- Hosted verification scripts: new API keys are sent only in `apikey`; user JWTs
+  remain separate `Authorization: Bearer` headers.
+
+### NEXT
+
+1. In Test only, set **Authentication → Sign In / Providers → Email → Allow new
+   users to sign up** off, save, and verify the public setting becomes
+   `disable_signup=true`.
+2. Run the full Test permission harness with a valid Test secret/service key, then
+   enroll TOTP on both owner-selected admin accounts and exercise the hosted loop.
+3. Keep scheduled push/Vault, real-device, release signing and official scoring
+   inputs as explicit blockers until their evidence exists.
+
 ## BUILDER REFERENCE
 
 - Read the complete owner setup reference at

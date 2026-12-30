@@ -172,7 +172,7 @@ async function main() {
     fetchJson(`https://api.supabase.com/v1/projects/${encodeURIComponent(projectRef)}/config/auth`, mgmtHeaders),
     fetchJson(`https://api.supabase.com/v1/projects/${encodeURIComponent(projectRef)}/functions`, mgmtHeaders),
     supabaseUrl && publishableKey
-      ? fetchJson(`${supabaseUrl}/auth/v1/settings`, { apikey: publishableKey, Authorization: `Bearer ${publishableKey}` })
+      ? fetchJson(`${supabaseUrl}/auth/v1/settings`, { apikey: publishableKey })
       : Promise.resolve({}),
   ]);
 

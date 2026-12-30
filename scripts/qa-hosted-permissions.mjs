@@ -54,12 +54,10 @@ async function main() {
   const baseUrl = assertHostedTestTarget(rawUrl);
   const serviceHeaders = {
     apikey: serviceKey,
-    Authorization: `Bearer ${serviceKey}`,
     'Content-Type': 'application/json',
   };
   const anonHeaders = {
     apikey: anonKey,
-    Authorization: `Bearer ${anonKey}`,
     'Content-Type': 'application/json',
   };
 

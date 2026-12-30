@@ -18,7 +18,6 @@ if (!supabaseUrl || !secretKey || (!userIdArg && !emailArg)) {
 
 const headers = {
   apikey: secretKey,
-  Authorization: `Bearer ${secretKey}`,
   'Content-Type': 'application/json',
 };
 
