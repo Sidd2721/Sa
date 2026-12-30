@@ -1,0 +1,7 @@
+name = "sadhana-admin-web"
+main = "sadhana-web-worker.ts"
+compatibility_date = "2026-12-29"
+
+[assets]
+directory = "../apps/admin/dist"
+not_found_handling = "single-page-application"

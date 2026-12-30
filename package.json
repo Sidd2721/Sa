@@ -1,0 +1,35 @@
+{
+  "name": "sadhana",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev:mobile": "npm --workspace apps/mobile run dev",
+    "dev:admin": "npm --workspace apps/admin run dev",
+    "build": "npm run build --workspaces --if-present",
+    "android:doctor": "node scripts/android-doctor.mjs",
+    "android:build:test": "npm --workspace apps/mobile run build:phone",
+    "android:sync": "npm run android:build:test && npm exec --workspace apps/mobile -- cap sync android",
+    "android:open": "npm exec --workspace apps/mobile -- cap open android",
+    "android:apk": "npm run android:sync && node scripts/android-build.mjs",
+    "android:install": "npm run android:sync && node scripts/android-build.mjs --install",
+    "lint": "npm run lint --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "node --test packages/shared/test/*.test.mjs && npm run test --workspaces --if-present",
+    "test:db": "node --test supabase/tests/*.test.mjs",
+    "test:e2e": "node --test tests/e2e/*.test.mjs",
+    "db:static-check": "node scripts/check-database.mjs",
+    "secret-scan": "node scripts/secret-scan.mjs",
+    "verify:test": "node scripts/verify-test-project.mjs",
+    "uptime-check": "node scripts/uptime-check.mjs",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run db:static-check && npm run test:db && npm run build"
+  },
+  "engines": { "node": ">=20" },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.2",
+    "@types/react-dom": "^19.0.2",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3"
+  }
+}

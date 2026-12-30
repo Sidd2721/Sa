@@ -1,0 +1,6 @@
+*.png
+*.jpg
+*.log
+*.txt
+*.json
+!TEST_REPORT.md

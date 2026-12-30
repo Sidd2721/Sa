@@ -1,0 +1,147 @@
+/* Sadhana Mobile Design Tokens — Peacock Dawn v4 (Light Theme Only)
+ * Self-hosted font subsets (<150 KB total), WCAG AA contrast, tabular figures, sentence case.
+ */
+
+@font-face {
+  font-family: 'Source Serif 4';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./fonts/source-serif-4-latin-600-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Source Sans 3';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/source-sans-3-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Source Sans 3';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./fonts/source-sans-3-latin-600-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Source Sans 3';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./fonts/source-sans-3-latin-700-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Noto Serif Devanagari';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/noto-serif-devanagari-devanagari-400-normal.woff2') format('woff2');
+}
+
+:root {
+  color-scheme: light;
+
+  /* Font families */
+  --font-sans: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: 'Source Serif 4', Georgia, serif;
+  --font-devanagari: 'Noto Serif Devanagari', 'Source Serif 4', serif;
+
+  /* Type Scale (clamp, survives 200% font size) */
+  --text-display: clamp(2.5rem, 2.1rem + 1.8vw, 3.5rem);
+  --leading-display: clamp(2.75rem, 2.35rem + 1.8vw, 3.75rem);
+  --text-h1: clamp(1.75rem, 1.625rem + 0.5vw, 2rem);
+  --leading-h1: clamp(2.125rem, 1.975rem + 0.65vw, 2.5rem);
+  --text-h2: clamp(1.25rem, 1.1875rem + 0.25vw, 1.375rem);
+  --leading-h2: clamp(1.625rem, 1.5625rem + 0.25vw, 1.75rem);
+  --text-base: 1rem;
+  --leading-base: 1.5rem;
+  --text-label: 0.875rem;
+  --leading-label: 1.25rem;
+  --text-caption: 0.8125rem;
+  --leading-caption: 1.125rem;
+
+  /* Spacing Scale (4, 8, 12, 16, 24, 32) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Shape & Elevation */
+  --radius-control: 14px;
+  --radius-tile: 24px;
+  --radius-hero: 28px;
+  --radius-pill: 9999px;
+  --tap-min: 48px;
+  --shadow-tile: 0 8px 24px rgba(58, 42, 16, 0.10);
+  --shadow-nav: 0 10px 28px rgba(58, 42, 16, 0.14);
+
+  /* Motion */
+  --motion-fast: 120ms;
+  --motion-mid: 200ms;
+  --motion-slow: 320ms;
+  --ease-dawn: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Peacock Dawn v4 Color Palette — Crisp Alabaster White-Gold + Frosted Glass */
+  --bg-canvas-top: #FFFFFF;
+  --bg-canvas-bottom: #FFFEFA;
+  --bg-surface: #FFFFFF;
+  --bg-surface-glass: rgba(255, 255, 255, 0.78);
+  --bg-surface-glass-strong: rgba(255, 255, 255, 0.90);
+  --bg-surface-subtle: #FBF9F2;
+  --bg-nav: rgba(255, 255, 255, 0.86);
+  --glass-border: rgba(255, 255, 255, 0.92);
+  --glass-hairline-gold: rgba(212, 179, 98, 0.35);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --glass-shadow: 0 10px 28px rgba(58, 42, 16, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+
+  --hero-start: #FFFDF6;
+  --hero-end: #FBF4DF;
+  --kumkum: #B3362B;
+  --kumkum-soft: #FCEBE7;
+
+  --gold-start: #FDF9EC;
+  --gold-end: #F1DFAA;
+  --gold-ring: #E2CB8A;
+  --gold-ink: #2B2006;
+  --gold-soft: #FDFBF4;
+  --gold-text: #7A5300;
+
+  --teal: #115E67;
+  --teal-hover: #0D4B52;
+  --teal-ink: #FFFFFF;
+  --teal-soft: #E3F1F0;
+
+  --sky-soft: #E7F3FB;
+  --sky-text: #1F628E;
+
+  --leaf-soft: #EBF5E6;
+  --leaf-text: #3E6B2F;
+
+  --danger: #A3261B;
+  --danger-soft: #FCEBE7;
+
+  --ink: #1F3A3D;
+  --muted: #5A6360;
+  --missed-bg: #ECEAE3;
+  --missed-text: #4B5350;
+  --border-subtle: rgba(31, 58, 61, 0.14);
+  --border-strong: rgba(31, 58, 61, 0.34);
+
+  /* Compatible Aliases */
+  --bg-canvas: var(--bg-canvas-top);
+  --text-primary: var(--ink);
+  --text-secondary: var(--ink);
+  --text-muted: var(--muted);
+  --accent-primary: var(--teal);
+  --accent-on-primary: var(--teal-ink);
+  --accent-soft: var(--teal-soft);
+  --accent-soft-text: var(--teal);
+  --border-default: var(--border-subtle);
+  --focus-ring: var(--teal);
+}
