@@ -107,7 +107,12 @@ jobs:
           WORKER_URL="$(printf '%s\n' "$OUTPUT" | grep -Eo 'https://[^[:space:]]+\.workers\.dev' | tail -n1 || true)"
           [[ -n "$WORKER_URL" ]] || { echo "::error::Cloudflare did not return a reachable mobile workers.dev URL"; exit 1; }
           for path in "/" "/privacy" "/sw.js"; do
-            CODE="$(curl -s -o /dev/null -w "%{http_code}" "${WORKER_URL}${path}")"
+            CODE="000"
+            for attempt in 1 2 3 4 5 6; do
+              CODE="$(curl -s -L -o /dev/null -w "%{http_code}" "${WORKER_URL}${path}")"
+              [[ "$CODE" == "200" ]] && break
+              sleep 3
+            done
             [[ "$CODE" == "200" ]] || { echo "::error::Mobile worker ${WORKER_URL}${path} returned HTTP $CODE"; exit 1; }
           done
           echo "Mobile Cloudflare Worker: $WORKER_URL" >> "$GITHUB_STEP_SUMMARY"
@@ -125,7 +130,12 @@ jobs:
           WORKER_URL="$(printf '%s\n' "$OUTPUT" | grep -Eo 'https://[^[:space:]]+\.workers\.dev' | tail -n1 || true)"
           [[ -n "$WORKER_URL" ]] || { echo "::error::Cloudflare did not return a reachable admin workers.dev URL"; exit 1; }
           for path in "/" "/overview"; do
-            CODE="$(curl -s -o /dev/null -w "%{http_code}" "${WORKER_URL}${path}")"
+            CODE="000"
+            for attempt in 1 2 3 4 5 6; do
+              CODE="$(curl -s -L -o /dev/null -w "%{http_code}" "${WORKER_URL}${path}")"
+              [[ "$CODE" == "200" ]] && break
+              sleep 3
+            done
             [[ "$CODE" == "200" ]] || { echo "::error::Admin worker ${WORKER_URL}${path} returned HTTP $CODE"; exit 1; }
           done
           echo "Admin Cloudflare Worker: $WORKER_URL" >> "$GITHUB_STEP_SUMMARY"
