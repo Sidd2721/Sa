@@ -1241,6 +1241,9 @@ All commands ran in `C:\dev\Sadhana`:
   invented.
 - The real manual create-devotee/login/password-change/consent/profile/save-card/
   admin-card loop and physical-phone checks remain owner actions.
+- The named `Sadhana_Test_Device` AVD exists, but the current shell could not start
+  the ADB daemon (`could not read ok from ADB Server`); APK installation/launch is
+  therefore NOT VERIFIED here.
 - The existing `release-pack/sadhana-v1.0.1-code2.apk` is validly signed under the
   APK Signature Scheme v2 (one signer), with package `org.sadhana.app`,
   `versionCode=2`, `versionName=1.0.1`, and `targetSdkVersion=36`. A fresh
