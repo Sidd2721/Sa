@@ -9,8 +9,8 @@
 
 | Artifact | Value | Status |
 |---|---|---|
-| Devotee Web App (Vercel) | `https://sadhana-mobile.vercel.app` | Config & headers validated locally (`apps/mobile/vercel.json`); live deploy/verification pending |
-| Admin Dashboard (Vercel) | `https://sadhana-admin-delta.vercel.app` | Config, headers & `noindex` validated locally (`apps/admin/vercel.json`); live deploy/verification pending |
+| Devotee Web App (Vercel) | `https://sadhana-mobile.vercel.app` | Deployed (no SSO wall); `/`, `/privacy`, `/terms`, `/delete-account-request`, `/auth/confirm`, `/sw.js` HTTP `200` + CSP/HSTS/`DENY`/`no-cache` verified; live Google/iPhone checks pending |
+| Admin Dashboard (Vercel) | `https://sadhana-admin-delta.vercel.app` | Deployed (no SSO wall); `/`, `/overview` HTTP `200` + `X-Robots-Tag: noindex, nofollow`/CSP/`DENY` verified; live TOTP check pending |
 | Android Package ID | `org.sadhana.app` | Verified free on Google Play (HTTP 404); permanent once published |
 | Version | `versionName "1.0.0"`, `versionCode 1` | Set in `apps/mobile/android/app/build.gradle` |
 | Android SDK Targets | `minSdk 26`, `targetSdk 36` | Configured in `apps/mobile/android/variables.gradle` |

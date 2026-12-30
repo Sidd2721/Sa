@@ -1,7 +1,7 @@
 name: Verify web builds (Vercel)
 
 on:
-  pull_request:
+  pull_request: {}
   workflow_dispatch:
     inputs:
       target:
@@ -9,15 +9,16 @@ on:
         required: true
         default: test
         type: choice
-        options: [test]
+        options:
+          - test
 
 permissions:
   contents: read
 
+# Cloudflare Workers deployment is deprecated in favor of Vercel and intentionally disabled.
 jobs:
   verify-vercel:
     runs-on: ubuntu-latest
-    environment: test
     env:
       VITE_SADHANA_ENV: test
     steps:
@@ -30,12 +31,12 @@ jobs:
       - name: Enforce TEST Supabase host when configured
         shell: bash
         env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_TEST_URL }}
         run: |
           set -euo pipefail
           TEST_HOST="bejrmaqxujrtezgezqiw.supabase.co"
           if [[ -z "${VITE_SUPABASE_URL:-}" ]]; then
-            echo "VITE_SUPABASE_URL not set in CI environment; running offline Vercel build verification only."
+            echo "VITE_SUPABASE_URL not set in CI; running offline Vercel build verification only."
             exit 0
           fi
           ACTUAL_HOST="$(node -e "console.log(new URL(process.env.VITE_SUPABASE_URL).hostname)")"
@@ -46,8 +47,8 @@ jobs:
       - name: Verify source, Vercel configs, and production web bundles (TEST)
         env:
           VITE_SADHANA_ENV: test
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || secrets.SUPABASE_TEST_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_TEST_PUBLISHABLE_KEY }}
           VITE_TURNSTILE_SITE_KEY: ${{ secrets.VITE_TURNSTILE_SITE_KEY }}
         run: |
           npm run verify
@@ -62,11 +63,4 @@ jobs:
               exit 1
             fi
           done
-          echo "Vercel build verification passed for apps/mobile and apps/admin (Cloudflare deploy is disabled/deprecated)." >> "$GITHUB_STEP_SUMMARY"
-
-  # Cloudflare Workers deployment is deprecated in favor of Vercel and intentionally disabled.
-  cloudflare-deploy-deprecated:
-    if: false
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo "Deprecated: Cloudflare Workers deploy is disabled; use Vercel."
+          echo "Vercel build verification passed for apps/mobile and apps/admin (Cloudflare deploy disabled)." >> "$GITHUB_STEP_SUMMARY"

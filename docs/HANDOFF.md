@@ -794,11 +794,13 @@ All commands ran in `C:\dev\Sadhana`:
 - `gitleaks git .`: EXIT 0 (`3 commits scanned`, `no leaks found`).
 - `gitleaks detect --source . --no-git --redact -v`: exited 1 with 6 matches, confirmed via `git check-ignore` to be `VITE_SUPABASE_PUBLISHABLE_KEY` exclusively inside gitignored `.env.local`, `dist/`, and Android build/asset directories (zero tracked leaks).
 - `npx cap sync android` (`apps/mobile`) & `.\gradlew.bat :app:assembleDebug --no-daemon`: PASS (`app-debug.apk` SHA-256 `BBBAC1DB9C57E7D3D869590CA210E86F0609F914AEDDE8FB4DF4C58D10BE025F`); `.\gradlew.bat :app:assembleRelease --no-daemon` failed closed as expected (`RELEASE_BUILD_BLOCKED`).
+- GitHub Actions CI on `release/final` (`ad854e2`): `CI` PASS ([run 52701765622](https://github.com/Sidd2721/Sa/actions/runs/52701765622)) and `Security and dependency checks` PASS ([run 52701765656](https://github.com/Sidd2721/Sa/actions/runs/52701765656)).
+- Live Vercel production deployments (`https://sadhana-mobile.vercel.app` and `https://sadhana-admin-delta.vercel.app`): deployed with SSO protection disabled; `/`, `/privacy`, `/terms`, `/delete-account-request`, `/auth/confirm`, `/sw.js`, and `/overview` all returned HTTP `200` with verified security/cache headers (`X-Frame-Options: DENY`, CSP, HSTS, `no-cache` on `/sw.js`, `X-Robots-Tag: noindex, nofollow` on admin).
 
 ### NOT DONE
 
 - Hosted TEST migration push, Edge Function deployment, Vault cron verification, `scripts/first-admin.mjs` live run, and `scripts/check-hosted-settings.mjs` live check.
-- Early/final Vercel deployment to `https://sadhana-mobile.vercel.app` and `https://sadhana-admin-delta.vercel.app` and live URL verification.
+- Live Google sign-in, admin TOTP sign-in, and iPhone Safari PWA checks on the deployed Vercel URLs (`https://sadhana-mobile.vercel.app` and `https://sadhana-admin-delta.vercel.app`).
 - Local Docker `supabase db reset --local` and live restore drill (`dockerDesktopLinuxEngine` not running).
 - Signed release APK/AAB build and real-device acceptance checklist (`1–20` in `release-pack/CLIENT_SIGNOFF_SHEET.md`).
 
