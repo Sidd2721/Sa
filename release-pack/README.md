@@ -38,12 +38,9 @@
 
 ### CLIENT UAT: **NOT READY**
 
-Every local build, lint, typecheck, unit, static DB, DB-contract, security-attack, e2e header/gate, and git-history secret scan passes, but UAT requires completing these open items:
-1. **Phase 1 (Hosted TEST Backend):** Supply **`SUPABASE_TEST_POOLER_URL`** (missing from `.env.supabase.local` / GitHub Secrets) and run `supabase login` / PAT scoped to the `bejrmaqxujrtezgezqiw` TEST project (currently `supabase projects list` shows `Axis-Prod` / `Axis`), then run `Deploy Supabase Test` to push migrations (`0001`..`202612300007`), deploy Edge Functions (`save-entry`, `delete-account`, `create-account`, `send-push`, `send-reminders`), and configure Vault cron jobs + CORS.
-2. **Phase 1B (Initial TEST Data & Admins):** Fill `MY VALUES` (client organization, phone app name, grievance email, client admin emails, centers/batches, tester phone brands); seed TEST; create owner and client admins with `scripts/first-admin.mjs` + TOTP UI enrollment.
-3. **Phase 5 (Reminders in v1):** v1 Android uses `@capacitor/local-notifications` daily local IST reminders (`19:00`, `21:00`, `22:30` for 30 days, cancelled when today's card completes); server FCM (`FIREBASE_SERVICE_ACCOUNT_JSON`) and email sign-up/reset (Resend SMTP) are deferred.
-4. **Phase 6 (Hosted Permission & Settings Verification):** Run `scripts/check-hosted-settings.mjs` and `scripts/qa-hosted-permissions.mjs` against hosted TEST. (k6 load & live backup/restore drill are `DEFERRED TO PRODUCTION`.)
-5. **Phase 9 & TOP-UP J:** Execute physical phone acceptance tests (`release-pack/PHONE_UAT_CHECKLIST.md` / [`CLIENT_SIGNOFF_SHEET.md`](CLIENT_SIGNOFF_SHEET.md)) using `release-pack/sadhana-v1.0.1-code2.apk`.
+Every local build, lint, typecheck, unit, static DB, DB-contract, security-attack, e2e header/gate, git-history secret scan, and **hosted TEST (`bejrmaqxujrtezgezqiw`) backend/permission verification (18/18)** passes, but Client UAT sign-off still requires:
+1. **Admin TOTP Enrollment:** Sign in to `https://sadhana-admin-delta.vercel.app` as `avadutsakpal27@gmail.com` (`0bf5efbe-41a9-472e-800d-094e48ad87de`, admin record ready) and complete TOTP authenticator enrollment in the UI (and add a client admin via `scripts/first-admin.mjs` if needed).
+2. **Phase 9 & TOP-UP J (Physical Devices):** Execute the physical phone acceptance tests (`release-pack/PHONE_UAT_CHECKLIST.md` / [`CLIENT_SIGNOFF_SHEET.md`](CLIENT_SIGNOFF_SHEET.md)) on `release-pack/sadhana-v1.0.1-code2.apk` and iPhone Safari PWA.
 
 ### PRODUCTION: **NOT READY**
 

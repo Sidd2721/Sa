@@ -111,12 +111,16 @@ foreach ($function in 'save-entry','delete-account') {
 
 Before hosted proof, set Auth Dashboard values manually: Email provider ON; public sign-up OFF; CAPTCHA OFF; TOTP/MFA ON; password change must not require an email. The deployed v1 UI must show email/password and hide Google, public sign-up and reset until this checkpoint is accepted.
 
-Checkpoint 1 is **BLOCKED on `bejrmaqxujrtezgezqiw`-scoped credentials**.
+Checkpoint 1 **HOSTED TEST DEPLOYED & VERIFIED** (`bejrmaqxujrtezgezqiw`, LIVE `rptexmtxuiujjyrksbkq` untouched).
 
-## Live Hosted TEST Probe (`bejrmaqxujrtezgezqiw`, 2026-12-30 18:46 IST)
+## Hosted TEST Deployment & Verification (`bejrmaqxujrtezgezqiw`, 2026-12-30 18:55 IST)
 
-- `POST /rest/v1/rpc/get_app_runtime_config`: **HTTP `200`** (`min_android_version: "1.0.0"`, `min_android_code: 1`, `pause_signup/reminders/announcements: false`).
-- `GET /rest/v1/centers` (`anon`): **HTTP `401`** (RLS active).
-- `POST /functions/v1/save-entry`, `delete-account`, `create-account` (unauthenticated): **HTTP `401`** (deployed on TEST).
-- `OPTIONS /functions/v1/save-entry`: `Origin: https://localhost` -> **HTTP `204`** (Android allowed), whereas `Origin: https://sadhana-mobile.vercel.app` -> **HTTP `403 Forbidden`** (`ALLOWED_WEB_ORIGINS` is not set on TEST yet).
-- **Remaining blocker:** Supplied `sbp_...` token is scoped only to `sadhana-live` (`rptexmtxuiujjyrksbkq`, untouched) and lacks access to `bejrmaqxujrtezgezqiw`. Need a `bejrmaqxujrtezgezqiw`-scoped PAT/login + `SUPABASE_TEST_POOLER_URL` to set `ALLOWED_WEB_ORIGINS`, verify `migration list`, create admins (`scripts/first-admin.mjs`), and run hosted RBAC/Playwright loops.
+- **CLI & Migrations (`supabase migration list --linked`):** All 18 migrations (`0001` through `202612300007`) show `local === remote`.
+- **Edge Functions (`supabase functions list --project-ref bejrmaqxujrtezgezqiw`):** `save-entry`, `delete-account`, `create-account`, `send-push`, `send-reminders` are `ACTIVE` (`verify_jwt: false`).
+- **Secrets & CORS:** `ALLOWED_WEB_ORIGINS="https://localhost,https://sadhana-mobile.vercel.app,https://sadhana-admin-delta.vercel.app"` and rotated `CRON_SHARED_SECRET` set on `bejrmaqxujrtezgezqiw` (and `CRON_SHARED_SECRET` updated in GitHub Secrets). `OPTIONS` returns `204` for `https://localhost`, `https://sadhana-mobile.vercel.app`, and `https://sadhana-admin-delta.vercel.app`, and `403` for `https://evil.example`.
+- **Userless Seed:** `centers` (`TEST Center 1`, `TEST Center 2`), `batches` (`TEST Batch A`, `TEST Sahadev`, `TEST Batch B`), `channels`, `score_rules` (`TEST_ONLY`), and `legal_documents` (`privacy`/`terms` `v1`) seeded cleanly.
+- **Hosted Permission Suite (`node scripts/qa-hosted-permissions.mjs`):** **18/18 PASS** (`save-entry` CORS + `401` unauth, active devotee `centers` read `200`, pending/suspended `save-entry` blocked `403`, self-approval denied `403`, devotee/`aal1` admin/`in_charge` blocked from `admin_rename_center`, `admin_set_app_config`, `get_staff_devotees`, `create_announcement`, `staff_invite`; 5 temp users deleted in `finally`).
+- **Hosted Devotee Auth & Sync Loop (temp user deleted in `finally`):** `must_change_password` cleared via `complete_required_password_change()`, `record_consent` + `update_my_profile` passed, `save-entry` returned `200`, stale `clientVersion` returned `409` conflict, `get_my_streak` returned `1`.
+- **First Admin (`scripts/first-admin.mjs`):** `avadutsakpal27@gmail.com` (`0bf5efbe-41a9-472e-800d-094e48ad87de`) configured as active `admin`; `TOTP verified: NO` — sign in to `https://sadhana-admin-delta.vercel.app` to enroll TOTP in UI.
+- **Live Vercel Playwright (`node scripts/qa-hosted-verify.mjs` public mode):** **13/13 PASS** (`sadhana-mobile.vercel.app` & `sadhana-admin-delta.vercel.app`, `360x800` light/dark/200% font & `1280x800`).
+- **Remaining Owner Checks:** Enroll TOTP on `https://sadhana-admin-delta.vercel.app`, create a test devotee (`create-account`), and complete physical phone checklist (`release-pack/PHONE_UAT_CHECKLIST.md`) on `release-pack/sadhana-v1.0.1-code2.apk`.
