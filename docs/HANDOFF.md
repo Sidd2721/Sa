@@ -759,3 +759,63 @@ Headless Chromium Playwright verification (against built/dev Vite servers after 
 1. Consolidate `apps/admin/src/ui/adminData.ts` helpers into `apps/admin/src/data/hooks.ts` / `dashboardHooks.ts`, and refine `useSaveDailyCard` 409 detection + `enrollStaffTotp()`.
 2. Optionally add Rollup `manualChunks` splitting in `apps/*/vite.config.ts` to clear the non-failing Vite `>500 kB` raw chunk warning.
 3. Re-run `docs/MANUAL_TESTS_B2.md` and `docs/MANUAL_TESTS_FCM.md` on physical Android and iOS Safari devices once hosted Test credentials and Firebase/Google configs are supplied.
+
+
+---
+
+## FINAL RELEASE CANDIDATE PREP — 2026-12-30 (`C:\dev\Sadhana`)
+
+### DONE
+
+- **Backend, Migrations & Security (`supabase/`, `scripts/`, `load/`, `tests/security/`):**
+  - Left `0001`..`202612300004` untouched and added `supabase/migrations/202612300005_release_hardening.sql` (`app_config`, `get_app_runtime_config`, `admin_set_app_config`, `private.is_staff_aal2` + `complete_staff_totp_enrollment`, F-10 `announcements_enabled` + `update_my_notification_prefs`, F-06 `get_post_by_id` + `https://`-only `create_announcement`, F-08 `record_login_event` / `get_my_login_history`, F-09 live staff/admin RPCs, `cards.rule_version`, `score_rules_no_overlap`, rate limits, `pg_net` 5000ms cron timeout).
+  - Split hosted idempotent `supabase/seed.sql` (zero users/passwords, zero bracket placeholders) from `supabase/tests/local_seed.sql`.
+  - Updated Edge Functions (`_shared/cors.ts`, `_shared/pushRunner.ts`, `_shared/fcm.ts`, `_shared/errorReport.ts`, `save-entry`, `delete-account`, `send-push`, `send-reminders`) with strict `https://localhost` + `ALLOWED_WEB_ORIGINS` CORS, `app_config` switches, bounded concurrency (10), checkpointing/resume, `429`/`5xx` backoff, dead-token removal, and PII-scrubbing error reports.
+  - Added `scripts/backup-db.mjs`, `scripts/restore-test-db.mjs`, `scripts/check-hosted-settings.mjs`, `supabase/tests/push-resume-4000.test.mjs`, `supabase/tests/release-hardening-contract.test.mjs`, and `tests/security/attack-suite.test.mjs`.
+- **Mobile & Shared (`packages/shared/`, `apps/mobile/`):**
+  - Replaced legacy native Google stub with `@capgo/capacitor-social-login@^9.0.3` (SHA-256 hex nonce), added `mapAuthError`, PKCE OAuth, Turnstile token passthrough, and button-gated `verifyTokenHash` (`/auth/confirm`, `/reset-password`).
+  - Added `SadhanaSecureStoragePlugin.java` (`AndroidKeyStore` AES-256-GCM), `backup_rules.xml` / `data_extraction_rules.xml`, corruption recovery preserving the offline queue, `drainOfflineQueue` auto-drain with backoff/conflicts/`lockedReason`, startup cold-start push listeners, `sadhana_updates` channel + `ic_stat_sadhana.xml`, `proguard-rules.pro`, `android:usesCleartextTraffic="false"`, and release build guard (`RELEASE_BUILD_BLOCKED` when `google-services.json`/signing missing).
+  - Added `apps/mobile/vercel.json`, bundle splitting (zero `>500 kB` warnings), `VITE_SADHANA_ENV=live` `TEST_ONLY` build guard, strict F-07 route guard, Light/Dark/System theme, `APP_VERSION` (`1.0.0`) + non-PII `supportCode`, PII-free `reportClientError`, and Phase 4 scope enforcement (Syllabus and media uploads hidden; `"Provisional scores: official chart pending"`).
+- **Admin (`apps/admin/`):**
+  - Implemented TOTP QR/secret enrollment UI (`AdminSignIn.tsx`), stripped `?test_only_preview=1` from production builds (`strip-test-only-preview`), wired all F-09 live RPCs (single/CSV bulk invite, approve/guardian/suspend/move/detail/inactive/scores/announcements/audit/re-score/runtime switches), added `apps/admin/vercel.json` + `<meta name="robots" content="noindex, nofollow" />`, bundle splitting, `VITE_SADHANA_ENV=live` guard, support-code lookup, and PII-free error listener.
+- **QA, Workflows & Release Pack (`.github/workflows/`, `tests/e2e/`, `docs/FINAL_STATUS.md`, `release-pack/`):**
+  - Updated `tests/e2e/web-security.test.mjs` for `apps/mobile/vercel.json`, `apps/admin/vercel.json`, and `apps/admin/index.html`.
+  - Updated `.github/workflows/deploy-web.yml` (disabled Cloudflare deploy via `if: false`, restricted `workflow_dispatch` to `test`, added Vercel build verification) and added `.github/workflows/uptime.yml` (`0 */6 * * *`).
+  - Updated `docs/FINAL_STATUS.md` and generated `release-pack/` (9 files; **CLIENT UAT: NOT READY**, **PRODUCTION: NOT READY**).
+
+### COMMANDS RUN
+
+All commands ran in `C:\dev\Sadhana`:
+- `npm run verify`: EXIT 0 (`lint`, `typecheck`, `packages/shared` `.mjs` 5/5 + `.ts` 17/17, `apps/admin` 10/10, `apps/mobile` 20/20, `node scripts/check-database.mjs` 28 public tables, `npm run test:db` 24/24 incl. 4,000-token resume test, `apps/admin` max JS chunk `269.51 kB`, `apps/mobile` max JS chunk `232.83 kB` — zero `>500 kB` warnings).
+- `npm run test:e2e`: EXIT 0 (`3/3` PASS).
+- `node --test tests/security/*.test.mjs`: EXIT 0 (`7/7` PASS).
+- `npm run secret-scan`: EXIT 0 (`secret scan passed`).
+- `npm audit --audit-level=high`: EXIT 0 (`found 0 vulnerabilities`).
+- `gitleaks git .`: EXIT 0 (`3 commits scanned`, `no leaks found`).
+- `gitleaks detect --source . --no-git --redact -v`: exited 1 with 6 matches, confirmed via `git check-ignore` to be `VITE_SUPABASE_PUBLISHABLE_KEY` exclusively inside gitignored `.env.local`, `dist/`, and Android build/asset directories (zero tracked leaks).
+- `npx cap sync android` (`apps/mobile`) & `.\gradlew.bat :app:assembleDebug --no-daemon`: PASS (`app-debug.apk` SHA-256 `BBBAC1DB9C57E7D3D869590CA210E86F0609F914AEDDE8FB4DF4C58D10BE025F`); `.\gradlew.bat :app:assembleRelease --no-daemon` failed closed as expected (`RELEASE_BUILD_BLOCKED`).
+
+### NOT DONE
+
+- Hosted TEST migration push, Edge Function deployment, Vault cron verification, `scripts/first-admin.mjs` live run, and `scripts/check-hosted-settings.mjs` live check.
+- Early/final Vercel deployment to `https://sadhana-mobile.vercel.app` and `https://sadhana-admin-delta.vercel.app` and live URL verification.
+- Local Docker `supabase db reset --local` and live restore drill (`dockerDesktopLinuxEngine` not running).
+- Signed release APK/AAB build and real-device acceptance checklist (`1–20` in `release-pack/CLIENT_SIGNOFF_SHEET.md`).
+
+### BLOCKED
+
+- **Phase 1 / 1B:** Rotated DB password + IPv4 Session pooler `--db-url`, rotated `SUPABASE_ACCESS_TOKEN`, and `MY VALUES` client inputs.
+- **Phase 2 / 5 / 8:** Google Cloud Android/Web OAuth client config, verified sending domain for Resend SMTP (or keeping public sign-up disabled), `google-services.json`, `FIREBASE_SERVICE_ACCOUNT_JSON`, and offline backup of `C:\dev\Sadhana-keys\sadhana-release.jks`.
+- **Production:** Official score chart + golden cards + Camp/Vani syllabus in `docs/inputs/`, lawyer-reviewed Privacy/Terms, `APPROVE LIVE`, LIVE Supabase Pro project, higher `versionCode` APK.
+
+### CONTRACT CHANGES
+
+- Added `202612300005_release_hardening.sql` RPCs (`get_app_runtime_config`, `admin_set_app_config`, `complete_staff_totp_enrollment`, `get_post_by_id`, `record_login_event`, `get_my_login_history`, `update_my_notification_prefs`, `get_staff_devotees`, `get_staff_devotee_detail`, `get_staff_audit_log`, `get_staff_inactive_devotees`, `get_staff_announcements`, `staff_delete_announcement`, `staff_reactivate`, `admin_create_center_or_batch`, `preview_rescore`, `apply_rescore`, `rollback_rescore`) and `cards.rule_version`.
+- `@sadhana/shared`: added `ConsentKind` `'announcements'`, `PUBLIC_MOBILE_ROUTES`, `isPublicMobileRoute`, `isSignedInEscapeRoute`, `compareAppVersions`, `isVersionUpdateRequired`, `formatSupportCode`, and PII-free `reportClientError` / `scrubErrorPayload`.
+- Mobile & Admin web deploys migrated from Cloudflare Workers (`deploy-web.yml` disabled) to Vercel (`apps/mobile/vercel.json`, `apps/admin/vercel.json`).
+
+### NEXT
+
+1. Complete Owner Actions in `release-pack/README.md` (rotate Supabase DB password/PAT, supply IPv4 Session pooler string, `MY VALUES`, `google-services.json`, FCM SA JSON, Google OAuth clients, Resend domain).
+2. Run Phase 1 hosted TEST dry-run & push, deploy Edge Functions, run `scripts/check-hosted-settings.mjs`, and deploy both apps to Vercel.
+3. Build signed release APK/AAB (`1.0.0` / `1`), register release SHA-1, and execute `release-pack/CLIENT_SIGNOFF_SHEET.md` tests `1–20`.

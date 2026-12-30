@@ -9,6 +9,7 @@ import {
   parseBulkInviteCsv,
   validateHttpsLink,
 } from './adminData.js';
+import { reportClientError } from '@sadhana/shared';
 
 describe('admin preview guard', () => {
   it('is false when window is absent or in non-preview runtime', () => {
@@ -79,5 +80,24 @@ describe('admin deployment privacy & headers', () => {
     assert.ok(allHeaders.some((h) => h.key === 'Content-Security-Policy' && h.value.includes("frame-ancestors 'none'")));
     assert.ok(allHeaders.some((h) => h.key === 'Cache-Control' && h.value.includes('no-cache')));
     assert.ok(allHeaders.some((h) => h.key === 'Cache-Control' && h.value.includes('immutable')));
+  });
+});
+
+describe('admin PII-free error reporting', () => {
+  it('wires error and unhandledrejection listeners in main.tsx and scrubs PII', () => {
+    const mainSource = fs.readFileSync(path.resolve('src/main.tsx'), 'utf8');
+    assert.match(mainSource, /addEventListener\(['"]error['"]/);
+    assert.match(mainSource, /addEventListener\(['"]unhandledrejection['"]/);
+    assert.match(mainSource, /reportClientError/);
+
+    const captured: string[] = [];
+    reportClientError(new Error('Failed for devotee@example.org +919876543210'), {
+      source: 'admin-web',
+      appVersion: '1.0.0',
+      transport: (r) => captured.push(JSON.stringify(r)),
+    });
+    assert.equal(captured.length, 1);
+    assert.ok(!captured[0]!.includes('devotee@example.org'));
+    assert.ok(!captured[0]!.includes('9876543210'));
   });
 });

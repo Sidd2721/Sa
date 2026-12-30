@@ -1,0 +1,38 @@
+name: Uptime & Supabase Idle-Pause Monitor
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  uptime:
+    runs-on: ubuntu-latest
+    environment: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check mobile web privacy page
+        env:
+          UPTIME_URL: https://sadhana-mobile.vercel.app/privacy
+        run: node scripts/uptime-check.mjs
+      - name: Check admin web entry page
+        env:
+          UPTIME_URL: https://sadhana-admin-delta.vercel.app/
+        run: node scripts/uptime-check.mjs
+      - name: Check Supabase TEST auth health
+        shell: bash
+        env:
+          SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL || vars.SUPABASE_TEST_URL }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${SUPABASE_TEST_URL:-}" ]]; then
+            echo "SUPABASE_TEST_URL secret/var not set; skipping Supabase TEST health check."
+            exit 0
+          fi
+          UPTIME_URL="${SUPABASE_TEST_URL%/}/auth/v1/health" node scripts/uptime-check.mjs

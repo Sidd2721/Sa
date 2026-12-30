@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildCorsHeaders, denoEnvObject } from '../_shared/cors.ts';
+import { reportFunctionError } from '../_shared/errorReport.ts';
 
 type DeleteRequest = {
   provider: 'email' | 'google';
@@ -84,7 +85,10 @@ Deno.serve(async (request) => {
 
   const admin = createClient(url, serviceRole);
   const { error: deleteError } = await admin.auth.admin.deleteUser(user.id);
-  if (deleteError) return json({ error: 'deletion_failed' }, 500);
+  if (deleteError) {
+    await reportFunctionError('delete-account', deleteError.message, { provider: body.provider });
+    return json({ error: 'deletion_failed' }, 500);
+  }
 
   // Write anonymized audit entry only AFTER deleteUser() succeeds; no name, email, or user id.
   await admin.from('audit_log').insert({
