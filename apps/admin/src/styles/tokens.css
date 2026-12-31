@@ -63,17 +63,17 @@
   --leading-caption: 1.125rem;
 
   /* Spacing scale: 4, 8, 12, 16, 24, 32 */
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-6: 1.5rem;
-  --space-8: 2rem;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
 
   /* Shape & depth */
-  --radius-control: 14px;
-  --radius-tile: 24px;
-  --radius-hero: 28px;
+  --radius-control: 12px;
+  --radius-tile: 16px;
+  --radius-hero: 16px;
   --radius-pill: 9999px;
 
   --touch-min: 48px;
@@ -81,17 +81,17 @@
   --sidebar-width: 232px;
   --container-max: 1440px;
 
-  /* Peacock Dawn v4 Light Palette — Crisp Alabaster White-Gold & Frosted Glass */
-  --bg-canvas-start: #FFFFFF;
-  --bg-canvas-end: #FCFBF7;
+  /* Release 1 Light Palette — Calm Warm Paper & Solid White Cards */
+  --bg-canvas-start: #FBF9F2;
+  --bg-canvas-end: #FBF9F2;
   --bg-surface: #FFFFFF;
-  --bg-surface-glass: rgba(255, 255, 255, 0.80);
-  --bg-surface-glass-strong: rgba(255, 255, 253, 0.90);
-  --bg-surface-subtle: rgba(252, 250, 244, 0.86);
-  --bg-surface-muted: #F5F1E6;
+  --bg-surface-glass: #FFFFFF;
+  --bg-surface-glass-strong: #FFFFFF;
+  --bg-surface-subtle: #FBF9F2;
+  --bg-surface-muted: #F2EEE2;
 
-  --hero-start: rgba(255, 253, 246, 0.92);
-  --hero-end: rgba(251, 244, 223, 0.86);
+  --hero-start: #FFFFFF;
+  --hero-end: #FDF9EC;
 
   --ink: #1F3A3D;
   --ink-secondary: #344E50;
@@ -99,35 +99,35 @@
 
   --gold-start: #FDF9EC;
   --gold-end: #F1DFAA;
-  --gold-ink: #2B2006;
-  --gold-soft: rgba(253, 250, 241, 0.86);
+  --gold-ink: #7A5300;
+  --gold-soft: #FDF9EC;
   --gold-text: #7A5300;
 
   --teal: #115E67;
   --teal-hover: #0D4B52;
   --teal-fg: #FFFFFF;
-  --teal-soft: rgba(235, 245, 244, 0.84);
+  --teal-soft: #EBF5F4;
 
-  --sky-soft: rgba(239, 247, 253, 0.84);
+  --sky-soft: #EFF7FD;
   --sky-text: #1F628E;
 
-  --leaf-soft: rgba(241, 249, 237, 0.84);
+  --leaf-soft: #F1F9ED;
   --leaf-text: #3E6B2F;
 
   --kumkum: #B3362B;
-  --kumkum-soft: rgba(253, 241, 238, 0.88);
+  --kumkum-soft: #FDF1EE;
 
   --danger: #A3261B;
-  --danger-soft: rgba(253, 240, 238, 0.90);
+  --danger-soft: #FDF0EE;
 
-  --border-subtle: rgba(31, 58, 61, 0.09);
-  --border-strong: rgba(31, 58, 61, 0.20);
-  --border-gold: rgba(212, 179, 98, 0.35);
-  --glass-border: rgba(255, 255, 255, 0.92);
-  --glass-blur: blur(18px) saturate(135%);
+  --border-subtle: rgba(31, 58, 61, 0.12);
+  --border-strong: rgba(31, 58, 61, 0.24);
+  --border-gold: rgba(122, 83, 0, 0.24);
+  --glass-border: rgba(31, 58, 61, 0.12);
+  --glass-blur: none;
 
-  --shadow-tile: 0 10px 28px rgba(31, 58, 61, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.94);
-  --shadow-dialog: 0 20px 48px rgba(31, 58, 61, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --shadow-tile: 0 2px 8px rgba(31, 58, 61, 0.05);
+  --shadow-dialog: 0 16px 36px rgba(31, 58, 61, 0.14);
   --focus-ring: 3px solid #115E67;
 
   /* Motion */
@@ -140,16 +140,16 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --bg-canvas-start: #0C1517;
-  --bg-canvas-end: #101D20;
-  --bg-surface: #142226;
-  --bg-surface-glass: rgba(20, 34, 38, 0.88);
-  --bg-surface-glass-strong: rgba(20, 34, 38, 0.96);
-  --bg-surface-subtle: #1A2B30;
-  --bg-surface-muted: #223338;
+  --bg-canvas-start: #0E1719;
+  --bg-canvas-end: #0E1719;
+  --bg-surface: #152327;
+  --bg-surface-glass: #152327;
+  --bg-surface-glass-strong: #152327;
+  --bg-surface-subtle: #1B2C31;
+  --bg-surface-muted: #22353B;
 
-  --hero-start: rgba(28, 43, 46, 0.94);
-  --hero-end: rgba(38, 35, 24, 0.92);
+  --hero-start: #152327;
+  --hero-end: #1E2822;
 
   --ink: #EDF5F5;
   --ink-secondary: #D4E4E5;
@@ -192,16 +192,16 @@
   :root:not([data-theme='light']) {
     color-scheme: dark;
 
-    --bg-canvas-start: #0C1517;
-    --bg-canvas-end: #101D20;
-    --bg-surface: #142226;
-    --bg-surface-glass: rgba(20, 34, 38, 0.88);
-    --bg-surface-glass-strong: rgba(20, 34, 38, 0.96);
-    --bg-surface-subtle: #1A2B30;
-    --bg-surface-muted: #223338;
+    --bg-canvas-start: #0E1719;
+    --bg-canvas-end: #0E1719;
+    --bg-surface: #152327;
+    --bg-surface-glass: #152327;
+    --bg-surface-glass-strong: #152327;
+    --bg-surface-subtle: #1B2C31;
+    --bg-surface-muted: #22353B;
 
-    --hero-start: rgba(28, 43, 46, 0.94);
-    --hero-end: rgba(38, 35, 24, 0.92);
+    --hero-start: #152327;
+    --hero-end: #1E2822;
 
     --ink: #EDF5F5;
     --ink-secondary: #D4E4E5;

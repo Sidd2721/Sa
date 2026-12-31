@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sadhana-shell-v3';
+const CACHE_NAME = 'sadhana-shell-v4';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -37,6 +37,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (
     url.pathname === '/sw.js' ||
+    url.pathname === '/version.json' ||
     url.pathname.startsWith('/auth/') ||
     url.pathname === '/reset-password' ||
     url.pathname === '/forgot-password'

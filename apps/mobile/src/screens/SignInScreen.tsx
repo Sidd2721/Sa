@@ -109,7 +109,7 @@ export function SignInScreen({
         <div className="stack-sm">
           <h1 id="signin-heading">Sign in</h1>
           <p className="muted">
-            Sign in with the email and password provided by your center in-charge or administrator.
+            Use the account your center gave you.
           </p>
         </div>
       </section>
@@ -196,7 +196,7 @@ export function SignInScreen({
 
       <section className="card card--compact card--subtle">
         <p data-testid="no-public-signup" className="muted">
-          Accounts are created by your center in-charge or administrator. If you forgot your password, ask your center in-charge to issue a new temporary password.
+          Forgot password? Ask your in-charge.
         </p>
         <div className="row-wrap">
           <a

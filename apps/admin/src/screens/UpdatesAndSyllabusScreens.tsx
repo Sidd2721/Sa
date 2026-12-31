@@ -4,6 +4,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { StatePanel, WriteStateBanner } from '../ui/StatePanel';
 import {
   deleteAnnouncementRpc,
+  findDisallowedAnnouncementPersonalInfo,
   findDisallowedBodyLinks,
   formatIstDateTime,
   publishAnnouncementRpc,
@@ -14,8 +15,6 @@ import {
   type AdminSection,
   type AdminWorkspaceData,
 } from '../ui/adminData';
-
-const PERSONAL_CONTENT_PATTERN = /(score|percentage|marks|full[_ ]?name|email|phone|birth[_ ]?date)/i;
 
 export function UpdatesFeedScreen({
   workspace,
@@ -82,7 +81,7 @@ export function UpdatesFeedScreen({
       <div className="page-header">
         <div>
           <h1 id="updates-heading">Updates feed</h1>
-          <p className="muted">One-way announcements across Organization, Center, and Batch channels (all times IST Asia/Kolkata).</p>
+          <p className="muted">One-way announcements across Organization, Center, and Batch channels.</p>
         </div>
         <button type="button" className="btn-primary" data-testid="updates-compose-btn" onClick={() => onNavigate('compose')}>
           <Plus size={18} strokeWidth={1.75} aria-hidden="true" />
@@ -97,7 +96,7 @@ export function UpdatesFeedScreen({
           Show posts
           <select data-testid="updates-filter" value={filter} onChange={(e) => setFilter(e.target.value as 'all' | 'active' | 'deleted')}>
             <option value="all">All announcements</option>
-            <option value="active">Active &amp; scheduled</option>
+            <option value="active">Active</option>
             <option value="deleted">Deleted</option>
           </select>
         </label>
@@ -232,7 +231,10 @@ export function ComposeScreen({
     return audience;
   }, [audience, dataset.centers, dataset.batches]);
 
-  const personalContentBlocked = PERSONAL_CONTENT_PATTERN.test(`${title} ${body}`);
+  const personalContentIssue = useMemo(
+    () => findDisallowedAnnouncementPersonalInfo(`${title}\n${body}`),
+    [title, body],
+  );
   const bodyLinkIssue = useMemo(() => findDisallowedBodyLinks(body), [body]);
   const linkFieldIssue = useMemo(() => {
     if (!linkUrl.trim()) return null;
@@ -325,7 +327,7 @@ export function ComposeScreen({
     },
   );
 
-  const hasValidationError = personalContentBlocked || Boolean(bodyLinkIssue) || Boolean(linkFieldIssue);
+  const hasValidationError = Boolean(personalContentIssue) || Boolean(bodyLinkIssue) || Boolean(linkFieldIssue);
 
   return (
     <section className="stack" aria-labelledby="compose-heading" data-testid="announcement-composer">
@@ -414,10 +416,10 @@ export function ComposeScreen({
             />
           </label>
 
-          {personalContentBlocked && (
+          {personalContentIssue && (
             <div className="banner banner-danger" role="alert" data-testid="compose-privacy-guard">
-              <strong>Personal or score words detected</strong>
-              <p style={{ margin: 0 }}>Announcements must not mention scores, marks, percentages, names, emails, phones, or birth dates.</p>
+              <strong>Personal details not allowed</strong>
+              <p style={{ margin: 0 }}>{personalContentIssue}</p>
             </div>
           )}
 

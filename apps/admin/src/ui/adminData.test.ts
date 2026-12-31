@@ -6,14 +6,17 @@ import {
   adminRenameBatchWithClient,
   adminRenameCenterWithClient,
   createAccountWithClient,
+  findDisallowedAnnouncementPersonalInfo,
   findDisallowedBodyLinks,
   formatStaffError,
   isTestOnlyPreviewAllowed,
+  mapStaffDashboardOverview,
   parseBulkInviteCsv,
   resetTempPasswordWithClient,
   validateHttpsLink,
   validateOrgRenameName,
 } from './adminData.js';
+import { appBuildInfo } from '../config.js';
 import { reportClientError } from '@sadhana/shared';
 
 describe('admin preview guard', () => {
@@ -30,10 +33,14 @@ describe('announcement link and content validation', () => {
     assert.throws(() => validateHttpsLink('javascript:alert(1)'), /https:\/\//);
   });
 
-  it('allows plain text with https links and blocks HTML or non-https links in body', () => {
-    assert.equal(findDisallowedBodyLinks('Join us at https://example.org/meeting at 7 PM IST.'), null);
-    assert.match(findDisallowedBodyLinks('See http://example.org/bad') ?? '', /https:\/\//);
-    assert.match(findDisallowedBodyLinks('<script>alert(1)</script>') ?? '', /HTML/);
+  it('allows normal words like marks, phone, email while blocking real email addresses, phone digits, and HTML', () => {
+    assert.equal(
+      findDisallowedAnnouncementPersonalInfo('Check your chanting marks and email phone help desk details in settings.'),
+      null,
+    );
+    assert.match(findDisallowedAnnouncementPersonalInfo('Write to helper@example.org today.') ?? '', /email/i);
+    assert.match(findDisallowedAnnouncementPersonalInfo('Call +91 98765 43210 now.') ?? '', /phone/i);
+    assert.match(findDisallowedAnnouncementPersonalInfo('<b>Notice</b>') ?? '', /HTML/);
   });
 });
 
@@ -272,5 +279,117 @@ describe('v1 admin create-account, password reset, who-filled-today, and scope h
 
     const overviewSource = fs.readFileSync(path.resolve('src/screens/OverviewAndScoresScreens.tsx'), 'utf8');
     assert.match(overviewSource, /data-testid="who-filled-today-section"/);
+  });
+});
+
+describe('Release 1 calm tokens, five-tab navigation, row menus, and version metadata', () => {
+  it('uses warm page #FBF9F2, solid white cards without backdrop blur, 16px radius, and calm teal/gold tokens', () => {
+    const tokens = fs.readFileSync(path.resolve('src/styles/tokens.css'), 'utf8');
+    assert.match(tokens, /--bg-canvas-start:\s*#FBF9F2/);
+    assert.match(tokens, /--bg-surface:\s*#FFFFFF/);
+    assert.match(tokens, /--teal:\s*#115E67/);
+    assert.match(tokens, /--teal-hover:\s*#0D4B52/);
+    assert.match(tokens, /--gold-text:\s*#7A5300/);
+    assert.match(tokens, /--gold-end:\s*#F1DFAA/);
+    assert.match(tokens, /--radius-tile:\s*16px/);
+
+    const css = fs.readFileSync(path.resolve('src/styles/admin.css'), 'utf8');
+    assert.ok(!/backdrop-filter:/i.test(css));
+    assert.match(css, /\.row-menu-popover/);
+  });
+
+  it('exposes the five Release 1 tabs and commit version metadata', () => {
+    const dashboardSource = fs.readFileSync(path.resolve('src/screens/DashboardScreen.tsx'), 'utf8');
+    assert.match(dashboardSource, /label:\s*'Today'/);
+    assert.match(dashboardSource, /label:\s*'Devotees'/);
+    assert.match(dashboardSource, /label:\s*'Updates'/);
+    assert.match(dashboardSource, /label:\s*'Accounts'/);
+    assert.match(dashboardSource, /label:\s*'Settings'/);
+
+    const govSource = fs.readFileSync(path.resolve('src/screens/GovernanceScreens.tsx'), 'utf8');
+    assert.match(govSource, /settings-version-info/);
+    assert.match(govSource, /scores-being-confirmed-badge/);
+    assert.match(govSource, /RowActionMenu/);
+    assert.match(govSource, /CreateAccountPanel/);
+
+    const devoteesSource = fs.readFileSync(path.resolve('src/screens/DevoteesScreens.tsx'), 'utf8');
+    assert.match(devoteesSource, /RowActionMenu/);
+    assert.match(devoteesSource, /confirm-row-suspend-dialog/);
+
+    assert.ok(appBuildInfo.version.length > 0);
+    assert.ok(appBuildInfo.commit.length > 0);
+  });
+
+  it('maps get_staff_dashboard_overview cleanly and removes client limit(5000) queries', () => {
+    const overview = mapStaffDashboardOverview(
+      {
+        center_id: null,
+        center_name: null,
+        week_start: '2026-12-28',
+        today: '2026-12-31',
+        updated_at: '2026-12-31T08:00:00Z',
+        filled_count: 14,
+        total_count: 20,
+        not_filled_count: 6,
+        inactive_count: 2,
+        pending_count: 1,
+        pending_guardian_count: 0,
+        center_average: {
+          eligible_count: 18,
+          average_percentage: 81.5,
+          min_members_required: 5,
+          computed_at: '2026-12-31T08:00:00Z',
+        },
+        follow_up: [
+          {
+            user_id: 'u-1',
+            display_name: 'Devotee A',
+            center_name: 'Mumbai',
+            batch_name: 'Arjuna',
+            status: 'active',
+            last_entry_date: '2026-12-20',
+            reason: 'Inactive 7+ days',
+            support_code: 'U1SUPPORT',
+          },
+        ],
+        participation_14d: [{ date: '2026-12-31', filled_count: 14, total_count: 20 }],
+        weakest_practice: { key: 'reading', label: 'Reading', average_pct: 58.2, devotee_count: 18 },
+      },
+      '2026-12-28',
+      '2026-12-31',
+    );
+    assert.ok(overview);
+    assert.equal(overview.filledCount, 14);
+    assert.equal(overview.totalCount, 20);
+    assert.equal(overview.notFilledCount, 6);
+    assert.equal(overview.centerAverage.averagePercentage, 81.5);
+    assert.equal(overview.followUp[0]?.reason, 'Inactive 7+ days');
+    assert.equal(overview.weakestPractice?.label, 'Reading');
+
+    const adminDataSource = fs.readFileSync(path.resolve('src/ui/adminData.ts'), 'utf8');
+    assert.ok(!/\.limit\(5000\)/.test(adminDataSource));
+    assert.match(adminDataSource, /get_staff_dashboard_overview/);
+    assert.match(adminDataSource, /export_staff_devotees_page/);
+    assert.match(adminDataSource, /staff_move_batch/);
+    assert.match(adminDataSource, /admin_migrate_legacy_batch/);
+
+    const overviewSource = fs.readFileSync(path.resolve('src/screens/OverviewAndScoresScreens.tsx'), 'utf8');
+    assert.match(overviewSource, /participation-14d-section/);
+    assert.match(overviewSource, /weakest-practice-card/);
+    assert.match(overviewSource, /copy-followup-btn/);
+
+    const devoteesSource = fs.readFileSync(path.resolve('src/screens/DevoteesScreens.tsx'), 'utf8');
+    assert.match(devoteesSource, /devotees-export-csv/);
+    assert.match(devoteesSource, /profile-4-weeks/);
+    assert.match(devoteesSource, /profile-weekly-targets/);
+    assert.match(devoteesSource, /profile-move-assignment/);
+
+    const govSource = fs.readFileSync(path.resolve('src/screens/GovernanceScreens.tsx'), 'utf8');
+    assert.match(govSource, /migrate-legacy-batch-form/);
+
+    const viteConfigSource = fs.readFileSync(path.resolve('vite.config.ts'), 'utf8');
+    assert.match(viteConfigSource, /VITE_GIT_COMMIT/);
+    assert.match(viteConfigSource, /VERCEL_GIT_COMMIT_SHA/);
+    assert.match(viteConfigSource, /git rev-parse --short/);
   });
 });

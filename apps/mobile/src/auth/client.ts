@@ -372,6 +372,67 @@ export function configuredAuthClient(): AuthClient {
   };
 }
 
+export type ServerSessionCheckResult = Readonly<{
+  valid: boolean;
+  signedOut: boolean;
+  offline: boolean;
+  reason?: string | undefined;
+}>;
+
+function isNetworkAuthCheckError(cause: unknown): boolean {
+  if (!cause || typeof cause !== 'object') return false;
+  const err = cause as { message?: unknown; status?: unknown };
+  if (err.status === 401 || err.status === 403) return false;
+  const msg = typeof err.message === 'string' ? err.message.toLowerCase() : '';
+  return (
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('network request failed') ||
+    msg.includes('load failed') ||
+    msg.includes('err_internet_disconnected') ||
+    msg.includes('timeout') ||
+    msg.includes('econnrefused')
+  );
+}
+
+/**
+ * Verifies the persisted session against Supabase Auth so suspended accounts
+ * or admin-forced password resets end access cleanly on an already signed-in
+ * device, while preserving offline sessions when the network is unreachable.
+ */
+export async function verifyActiveSessionOnServer(
+  client: Pick<SupabaseClient, 'auth'>,
+): Promise<ServerSessionCheckResult> {
+  try {
+    const { data, error } = await client.auth.getUser();
+    if (!error && data.user) {
+      return { valid: true, signedOut: false, offline: false };
+    }
+    if (error && isNetworkAuthCheckError(error)) {
+      return { valid: true, signedOut: false, offline: true };
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false && (!error || !('status' in error) || (error as { status?: number }).status === 0)) {
+      return { valid: true, signedOut: false, offline: true };
+    }
+    try {
+      await client.auth.signOut({ scope: 'local' });
+    } catch {
+      // Local sign-out failure must not leave the caller believing the session is valid.
+    }
+    return {
+      valid: false,
+      signedOut: true,
+      offline: false,
+      reason: error ? mapAuthError(error) : 'Your session ended. Please sign in again.',
+    };
+  } catch (cause) {
+    if (isNetworkAuthCheckError(cause) || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      return { valid: true, signedOut: false, offline: true };
+    }
+    return { valid: false, signedOut: false, offline: false, reason: mapAuthError(cause) };
+  }
+}
+
 export function authConfigurationError(): string | null {
   const missing = missingClientConfig();
   return missing.length ? `AUTH_NOT_CONFIGURED: missing ${missing.join(', ')}` : null;

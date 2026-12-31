@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   computeBackoffMs,
   drainOfflineQueue,
+  isNetworkSaveError,
   normalizeTodayCardRow,
   OfflineQueue,
   PersistentOfflineQueue,
@@ -143,5 +144,71 @@ describe('persistent offline queue', () => {
       isComplete: true,
       clientVersion: 3,
     });
+  });
+
+  it('classifies network vs validation/schema errors via isNetworkSaveError', () => {
+    assert.equal(isNetworkSaveError(new TypeError('Failed to fetch')), true);
+    assert.equal(isNetworkSaveError(new Error('Network request failed')), true);
+    assert.equal(isNetworkSaveError(new Error('Please update the app to save this card')), false);
+    assert.equal(isNetworkSaveError(new Error('Validation error: chanting must be between 0 and 192')), false);
+    assert.equal(isNetworkSaveError(new Error('409 version conflict')), false);
+  });
+
+  it('stops retrying non-retryable updateRequired/validation items without deleting them from the queue', async () => {
+    const storage = memoryStorage();
+    const queue = new PersistentOfflineQueue<{ schema_version: number; chanting: number }>(storage, 'test.queue');
+    await queue.enqueue('u1', { schema_version: 99, chanting: 16 }, '2026-12-30');
+
+    let attemptsCount = 0;
+    const summary = await drainOfflineQueue({
+      userId: 'u1',
+      queue,
+      saveCard: async () => {
+        attemptsCount += 1;
+        return {
+          ok: false,
+          nonRetryable: true,
+          updateRequired: true,
+          error: 'Please update the app before saving this card.',
+        };
+      },
+    });
+    assert.equal(summary.failed, 1);
+    assert.equal(summary.remaining, 1);
+    assert.equal(attemptsCount, 1);
+
+    // Second drain pass should skip the non-retryable item rather than loop retrying it.
+    const secondSummary = await drainOfflineQueue({
+      userId: 'u1',
+      queue,
+      saveCard: async () => {
+        attemptsCount += 1;
+        return { ok: true };
+      },
+    });
+    assert.equal(attemptsCount, 1);
+    assert.equal(secondSummary.remaining, 1);
+
+    const items = await queue.forUser('u1');
+    assert.equal(items[0]?.nonRetryable, true);
+    assert.equal(items[0]?.updateRequired, true);
+  });
+
+  it('preserves legacy queued items instead of dropping them when version differs', async () => {
+    const storage = memoryStorage();
+    await storage.write('legacy.queue', JSON.stringify({
+      version: 0,
+      items: [{
+        id: '2026-12-29',
+        userId: 'u1',
+        createdAt: '2026-12-29T10:00:00.000Z',
+        attempts: 1,
+        payload: { chanting: 16, sloka: 'done' },
+      }],
+    }));
+    const queue = new PersistentOfflineQueue<{ chanting: number; sloka?: unknown }>(storage, 'legacy.queue');
+    const items = await queue.forUser('u1');
+    assert.equal(items.length, 1);
+    assert.equal(items[0]?.payload.chanting, 16);
   });
 });

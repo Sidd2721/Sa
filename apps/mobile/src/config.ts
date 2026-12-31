@@ -1,7 +1,8 @@
 /// <reference types="vite/client" />
 
-export const APP_VERSION = '1.0.4';
-export const APP_ANDROID_CODE = 5;
+export const APP_VERSION = '1.0.5';
+export const APP_ANDROID_CODE = 6;
+export const APP_COMMIT = (import.meta.env?.VITE_GIT_COMMIT as string | undefined)?.trim() || 'local';
 
 export type RuntimeEnvironment = 'test' | 'live';
 
@@ -11,6 +12,7 @@ type ClientEnv = ImportMetaEnv & {
   readonly VITE_SUPABASE_PUBLISHABLE_KEY?: string;
   readonly VITE_GOOGLE_WEB_CLIENT_ID?: string;
   readonly VITE_TURNSTILE_SITE_KEY?: string;
+  readonly VITE_GIT_COMMIT?: string;
 };
 
 const env = (import.meta.env ?? {}) as ClientEnv;
@@ -24,6 +26,7 @@ export const clientConfig = Object.freeze({
   turnstileSiteKey: env.VITE_TURNSTILE_SITE_KEY?.trim() ?? '',
   appVersion: APP_VERSION,
   androidVersionCode: APP_ANDROID_CODE,
+  appCommit: APP_COMMIT,
 });
 
 export function isClientConfigured(): boolean {

@@ -3,8 +3,11 @@ import { Capacitor } from '@capacitor/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   addDays,
+  CARD_SCHEMA_VERSION,
   computedAge,
+  computeWeeklySummary,
   formatSupportCode,
+  getOfficialBatchSpec,
   indiaDate,
   isDateEditable,
   isVersionUpdateRequired,
@@ -14,7 +17,10 @@ import {
   type AccountStatus,
   type CachedPost,
   type DateString,
+  type OfficialBatchSpec,
   type SessionSnapshot,
+  type TargetKey,
+  type WeeklySummaryResult,
 } from '@sadhana/shared';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { authConfigurationError, ensureSessionStorageMigrated, getSupabaseClient, mapAuthError } from '../auth/client';
@@ -24,6 +30,7 @@ import { registerStartupPushListeners } from '../notifications/pushRegistration'
 import type { ReadHook, WriteHook, WriteState } from './contract';
 import {
   drainOfflineQueue,
+  isNetworkSaveError,
   normalizeTodayCardRow,
   PersistentOfflineQueue,
   type DrainSaveResult,
@@ -121,42 +128,86 @@ const CARD_LOCK_MESSAGES: Record<string, string> = {
   account_expired: 'Your center access window has expired. Ask your center in-charge to extend your access date.',
   no_assignment: 'Your account is not assigned to a center and batch yet.',
   future_date: 'Future dates cannot be filled ahead of time.',
-  date_locked: 'Only today and the previous 2 days (IST) are open for editing. Ask your center in-charge to unlock an older date.',
+  historical_date_read_only: 'Cards before 28 December 2026 are archived and read-only.',
+  date_locked: 'Only today and the previous 2 days are open for editing. Ask your center in-charge to unlock an older date.',
 };
 
 async function invokeSaveEntry(
   client: SupabaseClient,
   input: DailyCardWriteInput,
-): Promise<{ ok: boolean; result: DailyCardWriteResult | null; error: string | null; isConflict: boolean; lockedReason: string | null }> {
+): Promise<{
+  ok: boolean;
+  result: DailyCardWriteResult | null;
+  error: string | null;
+  isConflict: boolean;
+  lockedReason: string | null;
+  nonRetryable: boolean;
+  updateRequired: boolean;
+  field?: string | undefined;
+}> {
+  const payloadWithSchema = {
+    schema_version: CARD_SCHEMA_VERSION,
+    ...input.entry,
+  };
   const result = await client.functions.invoke('save-entry', {
     body: {
       cardDate: input.cardDate,
-      payload: input.entry,
+      payload: payloadWithSchema,
       markComplete: input.markComplete,
       clientVersion: input.clientVersion,
     },
   });
 
   if (!result.error) {
-    const data = (result.data as { data?: { version?: number } } | null)?.data ?? (result.data as { version?: number } | null);
-    return { ok: true, result: data ?? {}, error: null, isConflict: false, lockedReason: null };
+    const raw = ((result.data as { data?: Record<string, unknown> } | null)?.data ??
+      (result.data as Record<string, unknown> | null) ??
+      {}) as Record<string, unknown>;
+    return {
+      ok: true,
+      result: {
+        ...(typeof raw.id === 'string' ? { id: raw.id } : {}),
+        ...(typeof raw.version === 'number' ? { version: raw.version } : {}),
+        ...(typeof raw.is_complete === 'boolean' ? { isComplete: raw.is_complete } : {}),
+        ...(raw.score && typeof raw.score === 'object' ? { score: raw.score as Record<string, unknown> } : {}),
+        ...(typeof raw.rule_version === 'string' ? { ruleVersion: raw.rule_version } : {}),
+      },
+      error: null,
+      isConflict: false,
+      lockedReason: null,
+      nonRetryable: false,
+      updateRequired: false,
+    };
   }
 
   let message: string = typeof result.error.message === 'string' && result.error.message ? result.error.message : 'Unable to save card.';
   let serverEntry: Record<string, unknown> | undefined;
   let serverVersion: number | undefined;
   let lockedReason: string | null = null;
+  let field: string | undefined;
+  let updateRequired = false;
+  let validationError = false;
+  let statusCode = 0;
   let isConflict = message.toLowerCase().includes('409') || message.toLowerCase().includes('stale');
 
   const context = (result.error as { context?: Response }).context;
   if (context && typeof context.json === 'function') {
-    if (context.status === 409) isConflict = true;
+    statusCode = context.status ?? 0;
+    if (statusCode === 409) isConflict = true;
+    if (statusCode === 426) updateRequired = true;
+    if (statusCode === 422 || statusCode === 400) validationError = true;
     try {
       const body = await context.json() as {
         error?: string;
+        code?: string;
+        updateRequired?: boolean;
+        field?: string;
+        validationError?: boolean;
         lockedReason?: string;
         conflict?: { server_version?: number; current_version?: number; server_entry?: Record<string, unknown> };
       };
+      if (body.updateRequired || body.code === 'app_update_required') updateRequired = true;
+      if (body.validationError) validationError = true;
+      if (typeof body.field === 'string' && body.field) field = body.field;
       if (typeof body.lockedReason === 'string' && body.lockedReason) {
         lockedReason = body.lockedReason;
         message = body.lockedReason;
@@ -171,9 +222,17 @@ async function invokeSaveEntry(
     }
   }
 
+  const lower = message.toLowerCase();
+  if (lower.includes('app_update_required') || lower.includes('please update the app')) {
+    updateRequired = true;
+    message = 'Please update the app to save your card.';
+  }
+
   if (!lockedReason) {
-    const lower = message.toLowerCase();
-    if (lower.includes('date_locked') || lower.includes('outside') || lower.includes('edit window')) {
+    if (lower.includes('historical_date_read_only') || lower.includes('28 december 2026')) {
+      lockedReason = CARD_LOCK_MESSAGES.historical_date_read_only!;
+      message = lockedReason;
+    } else if (lower.includes('date_locked') || lower.includes('outside') || lower.includes('edit window')) {
       lockedReason = CARD_LOCK_MESSAGES.date_locked!;
       message = lockedReason;
     } else if (lower.includes('account_suspended')) {
@@ -185,6 +244,16 @@ async function invokeSaveEntry(
     }
   }
 
+  const nonRetryable =
+    updateRequired ||
+    validationError ||
+    statusCode === 401 ||
+    statusCode === 403 ||
+    statusCode === 400 ||
+    statusCode === 422 ||
+    statusCode === 426 ||
+    !isNetworkSaveError(message);
+
   return {
     ok: false,
     result: isConflict
@@ -194,10 +263,19 @@ async function invokeSaveEntry(
           ...(serverEntry ? { serverEntry } : {}),
           ...(serverVersion !== undefined ? { serverVersion } : {}),
         }
-      : { error: message },
+      : {
+          error: message,
+          ...(lockedReason ? { lockedReason } : {}),
+          ...(field ? { field } : {}),
+          nonRetryable,
+          updateRequired,
+        },
     error: message,
     isConflict,
     lockedReason,
+    nonRetryable,
+    updateRequired,
+    field,
   };
 }
 
@@ -236,17 +314,24 @@ export async function drainUserCardQueue(
           conflict: true,
           serverVersion: outcome.result?.serverVersion,
           serverEntry: outcome.result?.serverEntry,
-          error: outcome.error ?? 'A newer version exists on the server.',
+          error: outcome.error ?? 'A newer version of this card was saved elsewhere.',
         };
       }
       if (outcome.lockedReason) {
         return {
           ok: false,
           lockedReason: outcome.lockedReason,
+          nonRetryable: outcome.nonRetryable,
+          updateRequired: outcome.updateRequired,
           error: outcome.error ?? outcome.lockedReason,
         };
       }
-      return { ok: false, error: outcome.error ?? 'Unable to sync card.' };
+      return {
+        ok: false,
+        nonRetryable: outcome.nonRetryable,
+        updateRequired: outcome.updateRequired,
+        error: outcome.error ?? 'Unable to sync card.',
+      };
     },
   })
     .then((summary) => {
@@ -647,6 +732,7 @@ export type TodayData = Readonly<{
   unlocked: boolean;
   editable: boolean;
   entry: Record<string, unknown> | null;
+  score: Record<string, unknown> | null;
   isComplete: boolean;
   clientVersion: number;
 }>;
@@ -658,8 +744,420 @@ const emptyHydratedCard: HydratedTodayCard = {
   clientVersion: 0,
 };
 
+export type HomeTargetProgress = Readonly<{
+  key: TargetKey;
+  done: number;
+  target: number | null;
+  percentage: number | null;
+  remaining: number | null;
+  dailyPaceNeeded: number | null;
+}>;
+
+export type HomeWeekDay = Readonly<{
+  cardDate: DateString;
+  filled: boolean;
+  isComplete: boolean;
+  scorePercentage: number | null;
+}>;
+
+export type HomeWeekSummary = Readonly<{
+  weekStart: DateString;
+  weekEnd: DateString;
+  asOfDate: DateString;
+  pastDays: number;
+  remainingDays: number;
+  batchId: string | null;
+  batchName: string | null;
+  excludeFromAverages: boolean;
+  rulesMissing: boolean;
+  targets: Readonly<Record<TargetKey, HomeTargetProgress>>;
+  body: Readonly<{
+    rawEarned: number;
+    flooredEarned: number;
+    maximum: number;
+    percentage: number | null;
+  }>;
+  morning: Readonly<{
+    enabled: boolean;
+    earned: number;
+    maximum: number;
+    percentage: number | null;
+  }>;
+  dimensions: ScoreDimensions;
+  overallPercentage: number | null;
+  filledDays: number;
+  days: readonly HomeWeekDay[];
+}>;
+
+export type HomeSnapshotData = Readonly<{
+  today: DateString;
+  cardDate: DateString;
+  weekStart: DateString;
+  schemaVersion: number;
+  editable: boolean;
+  historicalReadOnly: boolean;
+  lockCode: string | null;
+  lockMessage: string | null;
+  rulesMissing: boolean;
+  profile: Readonly<{
+    userId: string;
+    fullName: string | null;
+    status: AccountStatus | null;
+    centerId: string | null;
+    centerName: string | null;
+    batchId: string | null;
+    batchName: string | null;
+    excludeFromAverages: boolean;
+    joinedOn: DateString | null;
+    accessUntil: DateString | null;
+    mustChangePassword: boolean;
+    remindersEnabled: boolean;
+    announcementsEnabled: boolean;
+    supportCode: string | null;
+  }>;
+  batchSpec: OfficialBatchSpec | null;
+  batchRules: Record<string, unknown> | null;
+  card: Readonly<{
+    saved: boolean;
+    id: string | null;
+    cardDate: DateString;
+    entry: Record<string, unknown> | null;
+    score: Record<string, unknown> | null;
+    ruleVersion: string | null;
+    isComplete: boolean;
+    clientVersion: number;
+    lastSavedAt: string | null;
+  }>;
+  yesterdayRest: Readonly<{
+    cardDate: DateString;
+    sleep: string | null;
+    wake: string | null;
+    dayRest: number | null;
+  }> | null;
+  weekSummary: HomeWeekSummary | null;
+  centerAverage: Readonly<{
+    centerId: string | null;
+    weekStart: DateString;
+    eligibleCount: number;
+    averagePercentage: number | null;
+    minMembersRequired: number;
+    computedAt: string | null;
+  }> | null;
+  unreadUpdatesCount: number;
+}>;
+
+const TARGET_KEYS: readonly TargetKey[] = [
+  'reading',
+  'sp_lecture',
+  'sm_lecture',
+  'gs_ns_class',
+  'brahmachari_class',
+  'seva',
+  'preaching',
+  'sloka',
+];
+
+function asNumOrNull(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
+  return null;
+}
+
+function asStrOrNull(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+}
+
+export function normalizeHomeSnapshot(raw: unknown, fallbackDate: DateString = indiaDate(new Date())): HomeSnapshotData | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const today = (asStrOrNull(r.today) as DateString | null) ?? fallbackDate;
+  const cardDate = (asStrOrNull(r.card_date) as DateString | null) ?? today;
+  const weekStartStr = (asStrOrNull(r.week_start) as DateString | null) ?? addDays(cardDate, 0);
+  const lockCode = asStrOrNull(r.lock_reason);
+  const lockMessage = lockCode ? (CARD_LOCK_MESSAGES[lockCode] ?? null) : null;
+
+  const pRaw = (r.profile && typeof r.profile === 'object' ? r.profile : {}) as Record<string, unknown>;
+  const batchName = asStrOrNull(pRaw.batch_name);
+  const batchSpec = getOfficialBatchSpec(batchName);
+
+  const cRaw = r.card && typeof r.card === 'object' ? (r.card as Record<string, unknown>) : null;
+  const card = {
+    saved: Boolean(cRaw),
+    id: cRaw ? asStrOrNull(cRaw.id) : null,
+    cardDate: (cRaw ? (asStrOrNull(cRaw.card_date) as DateString | null) : null) ?? cardDate,
+    entry: cRaw?.entry && typeof cRaw.entry === 'object' && !Array.isArray(cRaw.entry)
+      ? (cRaw.entry as Record<string, unknown>)
+      : null,
+    score: cRaw?.score && typeof cRaw.score === 'object' && !Array.isArray(cRaw.score)
+      ? (cRaw.score as Record<string, unknown>)
+      : null,
+    ruleVersion: cRaw ? asStrOrNull(cRaw.rule_version) : null,
+    isComplete: cRaw?.is_complete === true,
+    clientVersion: asNumOrNull(cRaw?.client_version) ?? 0,
+    lastSavedAt: cRaw ? asStrOrNull(cRaw.last_saved_at) : null,
+  };
+
+  const yRaw = r.yesterday_rest && typeof r.yesterday_rest === 'object'
+    ? (r.yesterday_rest as Record<string, unknown>)
+    : null;
+  const yesterdayRest = yRaw && asStrOrNull(yRaw.card_date)
+    ? {
+        cardDate: asStrOrNull(yRaw.card_date) as DateString,
+        sleep: asStrOrNull(yRaw.sleep),
+        wake: asStrOrNull(yRaw.wake),
+        dayRest: asNumOrNull(yRaw.day_rest),
+      }
+    : null;
+
+  let weekSummary: HomeWeekSummary | null = null;
+  if (r.week_summary && typeof r.week_summary === 'object') {
+    const w = r.week_summary as Record<string, unknown>;
+    const remainingDays = asNumOrNull(w.remaining_days) ?? 0;
+    const pastDays = asNumOrNull(w.past_days) ?? 0;
+    const rawTargets = (w.targets && typeof w.targets === 'object' ? w.targets : {}) as Record<string, unknown>;
+    const targets = {} as Record<TargetKey, HomeTargetProgress>;
+    const denomDays = Math.max(1, remainingDays + 1);
+    for (const key of TARGET_KEYS) {
+      const tRaw = (rawTargets[key] && typeof rawTargets[key] === 'object' ? rawTargets[key] : {}) as Record<string, unknown>;
+      const done = asNumOrNull(tRaw.done) ?? 0;
+      const target = asNumOrNull(tRaw.target);
+      const percentage = asNumOrNull(tRaw.percentage);
+      const remaining = target !== null && target > 0 ? Math.max(0, target - done) : null;
+      const dailyPaceNeeded = remaining !== null ? (remaining > 0 ? Math.ceil(remaining / denomDays) : 0) : null;
+      targets[key] = { key, done, target, percentage, remaining, dailyPaceNeeded };
+    }
+
+    const bodyRaw = (w.body && typeof w.body === 'object' ? w.body : {}) as Record<string, unknown>;
+    const morningRaw = (w.morning && typeof w.morning === 'object' ? w.morning : {}) as Record<string, unknown>;
+    const dimsRaw = (w.dimensions && typeof w.dimensions === 'object' ? w.dimensions : {}) as Record<string, unknown>;
+    const daysRaw = Array.isArray(w.days) ? w.days : [];
+    const days: HomeWeekDay[] = daysRaw.flatMap((d) => {
+      if (!d || typeof d !== 'object') return [];
+      const dr = d as Record<string, unknown>;
+      const dt = asStrOrNull(dr.card_date);
+      if (!dt || !/^\d{4}-\d{2}-\d{2}$/.test(dt)) return [];
+      return [{
+        cardDate: dt as DateString,
+        filled: dr.filled === true,
+        isComplete: dr.is_complete === true,
+        scorePercentage: asNumOrNull(dr.score_percentage),
+      }];
+    });
+
+    weekSummary = {
+      weekStart: (asStrOrNull(w.week_start) as DateString | null) ?? weekStartStr,
+      weekEnd: (asStrOrNull(w.week_end) as DateString | null) ?? addDays(weekStartStr, 6),
+      asOfDate: (asStrOrNull(w.as_of_date) as DateString | null) ?? today,
+      pastDays,
+      remainingDays,
+      batchId: asStrOrNull(w.batch_id),
+      batchName: asStrOrNull(w.batch_name) ?? batchName,
+      excludeFromAverages: w.exclude_from_averages === true,
+      rulesMissing: w.rules_missing === true,
+      targets,
+      body: {
+        rawEarned: asNumOrNull(bodyRaw.raw_earned) ?? 0,
+        flooredEarned: asNumOrNull(bodyRaw.floored_earned) ?? 0,
+        maximum: asNumOrNull(bodyRaw.maximum) ?? 0,
+        percentage: asNumOrNull(bodyRaw.percentage),
+      },
+      morning: {
+        enabled: morningRaw.enabled === true,
+        earned: asNumOrNull(morningRaw.earned) ?? 0,
+        maximum: asNumOrNull(morningRaw.maximum) ?? 0,
+        percentage: asNumOrNull(morningRaw.percentage),
+      },
+      dimensions: {
+        soul: asNumOrNull(dimsRaw.soul),
+        body: asNumOrNull(dimsRaw.body),
+        seva: asNumOrNull(dimsRaw.seva),
+        reading: asNumOrNull(dimsRaw.reading),
+        hearing: asNumOrNull(dimsRaw.hearing),
+      },
+      overallPercentage: asNumOrNull(w.overall_percentage),
+      filledDays: asNumOrNull(w.filled_days) ?? 0,
+      days,
+    };
+  }
+
+  const caRaw = r.center_average && typeof r.center_average === 'object'
+    ? (r.center_average as Record<string, unknown>)
+    : null;
+  const centerAverage = caRaw
+    ? {
+        centerId: asStrOrNull(caRaw.center_id),
+        weekStart: (asStrOrNull(caRaw.week_start) as DateString | null) ?? weekStartStr,
+        eligibleCount: asNumOrNull(caRaw.eligible_count) ?? 0,
+        averagePercentage: asNumOrNull(caRaw.average_percentage),
+        minMembersRequired: asNumOrNull(caRaw.min_members_required) ?? 5,
+        computedAt: asStrOrNull(caRaw.computed_at),
+      }
+    : null;
+
+  return {
+    today,
+    cardDate,
+    weekStart: weekStartStr,
+    schemaVersion: asNumOrNull(r.schema_version) ?? CARD_SCHEMA_VERSION,
+    editable: r.editable === true,
+    historicalReadOnly: r.historical_read_only === true,
+    lockCode,
+    lockMessage,
+    rulesMissing: r.rules_missing === true,
+    profile: {
+      userId: asStrOrNull(pRaw.user_id) ?? '',
+      fullName: asStrOrNull(pRaw.full_name),
+      status: (asStrOrNull(pRaw.status) as AccountStatus | null) ?? null,
+      centerId: asStrOrNull(pRaw.center_id),
+      centerName: asStrOrNull(pRaw.center_name),
+      batchId: asStrOrNull(pRaw.batch_id),
+      batchName,
+      excludeFromAverages: pRaw.exclude_from_averages === true,
+      joinedOn: asStrOrNull(pRaw.joined_on) as DateString | null,
+      accessUntil: asStrOrNull(pRaw.access_until) as DateString | null,
+      mustChangePassword: pRaw.must_change_password === true,
+      remindersEnabled: pRaw.reminders_enabled === true,
+      announcementsEnabled: pRaw.announcements_enabled === true,
+      supportCode: asStrOrNull(pRaw.support_code),
+    },
+    batchSpec,
+    batchRules: r.batch_rules && typeof r.batch_rules === 'object' && !Array.isArray(r.batch_rules)
+      ? (r.batch_rules as Record<string, unknown>)
+      : null,
+    card,
+    yesterdayRest,
+    weekSummary,
+    centerAverage,
+    unreadUpdatesCount: asNumOrNull(r.unread_updates_count) ?? 0,
+  };
+}
+
+function readCachedHomeSnapshot(userId: string, cardDate?: DateString): HomeSnapshotData | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const key = cardDate
+      ? `sadhana.home-snapshot.v1.${userId}.${cardDate}`
+      : `sadhana.home-snapshot.v1.${userId}`;
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as HomeSnapshotData;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedHomeSnapshot(userId: string, snapshot: HomeSnapshotData, cardDate?: DateString): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const key = cardDate
+      ? `sadhana.home-snapshot.v1.${userId}.${cardDate}`
+      : `sadhana.home-snapshot.v1.${userId}`;
+    localStorage.setItem(key, JSON.stringify(snapshot));
+    if (!cardDate || cardDate === snapshot.today) {
+      localStorage.setItem(`sadhana.home-snapshot.v1.${userId}`, JSON.stringify(snapshot));
+    }
+  } catch {
+    // Ignore storage quota errors cleanly.
+  }
+}
+
+export function useHomeSnapshot(cardDate?: DateString): ReadHook<HomeSnapshotData> {
+  const client = getSupabaseClient();
+  const configurationError = authConfigurationError();
+  const [data, setData] = useState<HomeSnapshotData | null>(null);
+  const [status, setStatus] = useState<ReadHook<HomeSnapshotData>['status']>(
+    configurationError ? 'error' : 'loading',
+  );
+  const [error, setError] = useState<string | null>(configurationError);
+  const [lockedReason, setLockedReason] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!client) {
+      setStatus('error');
+      setError(configurationError ?? 'AUTH_NOT_CONFIGURED');
+      return;
+    }
+
+    const sessionRes = await client.auth.getSession();
+    const userId = sessionRes.data.session?.user.id ?? null;
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      const cached = userId ? readCachedHomeSnapshot(userId, cardDate) : null;
+      setData(cached);
+      setStatus('offline');
+      setError(null);
+      setLockedReason(cached?.lockMessage ?? null);
+      return;
+    }
+
+    if (sessionRes.error) {
+      setStatus('error');
+      setError(sessionRes.error.message);
+      return;
+    }
+
+    if (!userId) {
+      setData(null);
+      setStatus('empty');
+      setError(null);
+      return;
+    }
+
+    setStatus((prev) => (prev === 'ready' && data ? 'ready' : 'loading'));
+    setError(null);
+
+    const rpcRes = await client.rpc('get_my_home_snapshot', {
+      p_card_date: cardDate ?? null,
+    });
+
+    if (rpcRes.error || !rpcRes.data) {
+      const msg = rpcRes.error?.message ?? 'Unable to load your sadhana card right now.';
+      if (isNetworkSaveError(msg) && typeof navigator !== 'undefined' && !navigator.onLine) {
+        const cached = readCachedHomeSnapshot(userId, cardDate);
+        setData(cached);
+        setStatus('offline');
+        setError(null);
+        return;
+      }
+      setStatus('error');
+      setError(msg);
+      return;
+    }
+
+    const normalized = normalizeHomeSnapshot(rpcRes.data, cardDate ?? indiaDate(new Date()));
+    if (!normalized) {
+      setStatus('error');
+      setError('Unable to read your sadhana card right now.');
+      return;
+    }
+
+    writeCachedHomeSnapshot(userId, normalized, cardDate);
+    setData(normalized);
+    setLockedReason(normalized.lockMessage);
+    setError(null);
+    setStatus('ready');
+  }, [cardDate, client, configurationError]);
+
+  useEffect(() => {
+    void refresh();
+    if (typeof window === 'undefined') return undefined;
+    const onSaved = () => { void refresh(); };
+    window.addEventListener(CARD_SAVED_EVENT, onSaved);
+    return () => window.removeEventListener(CARD_SAVED_EVENT, onSaved);
+  }, [refresh]);
+
+  return {
+    data,
+    status,
+    error,
+    lockedReason,
+    retry: () => { void refresh(); },
+  };
+}
+
 export function useToday(selectedDate?: DateString): ReadHook<TodayData> {
   const client = getSupabaseClient();
+  const configurationError = authConfigurationError();
   const fallbackToday = indiaDate(new Date());
   const [serverToday, setServerToday] = useState<DateString>(fallbackToday);
   const targetDate = selectedDate ?? serverToday;
@@ -667,27 +1165,50 @@ export function useToday(selectedDate?: DateString): ReadHook<TodayData> {
   const [editable, setEditable] = useState<boolean>(fallbackEditable);
   const [unlocked, setUnlocked] = useState<boolean>(false);
   const [cardState, setCardState] = useState<HydratedTodayCard>(emptyHydratedCard);
+  const [cardScore, setCardScore] = useState<Record<string, unknown> | null>(null);
+  const [status, setStatus] = useState<ReadHook<TodayData>['status']>(
+    configurationError ? 'error' : 'loading',
+  );
+  const [error, setError] = useState<string | null>(configurationError);
   const [lockedReason, setLockedReason] = useState<string | null>(
     fallbackEditable ? null : CARD_LOCK_MESSAGES.date_locked!,
   );
 
   const checkLockStatus = useCallback(async () => {
     const localEditable = isDateEditable(targetDate, new Date());
-    if (!client || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    if (!client) {
+      setStatus('error');
+      setError(configurationError ?? 'AUTH_NOT_CONFIGURED');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setEditable(localEditable);
       setUnlocked(false);
       setCardState(emptyHydratedCard);
+      setCardScore(null);
       setLockedReason(localEditable ? null : CARD_LOCK_MESSAGES.date_locked!);
+      setError(null);
+      setStatus('offline');
       return;
     }
 
+    setStatus('loading');
+    setError(null);
+
     const sessionRes = await client.auth.getSession();
+    if (sessionRes.error) {
+      setStatus('error');
+      setError(sessionRes.error.message);
+      return;
+    }
     const userId = sessionRes.data.session?.user.id;
     if (!userId) {
       setEditable(localEditable);
       setUnlocked(false);
       setCardState(emptyHydratedCard);
+      setCardScore(null);
       setLockedReason(localEditable ? null : CARD_LOCK_MESSAGES.date_locked!);
+      setStatus('empty');
       return;
     }
 
@@ -701,14 +1222,22 @@ export function useToday(selectedDate?: DateString): ReadHook<TodayData> {
         .maybeSingle(),
     ]);
 
-    if (!cardRes.error) {
-      setCardState(normalizeTodayCardRow(cardRes.data));
+    if (cardRes.error || rpcRes.error) {
+      const msg = cardRes.error?.message ?? rpcRes.error?.message ?? 'Could not load today’s card.';
+      setStatus('error');
+      setError(msg);
+      return;
     }
 
-    if (rpcRes.error || !rpcRes.data || typeof rpcRes.data !== 'object') {
+    setCardState(normalizeTodayCardRow(cardRes.data));
+    const rawScore = (cardRes.data as { score?: unknown } | null)?.score;
+    setCardScore(rawScore && typeof rawScore === 'object' ? (rawScore as Record<string, unknown>) : null);
+
+    if (!rpcRes.data || typeof rpcRes.data !== 'object') {
       setEditable(localEditable);
       setUnlocked(false);
       setLockedReason(localEditable ? null : CARD_LOCK_MESSAGES.date_locked!);
+      setStatus('ready');
       return;
     }
 
@@ -733,7 +1262,8 @@ export function useToday(selectedDate?: DateString): ReadHook<TodayData> {
         ? null
         : (reasonCode && CARD_LOCK_MESSAGES[reasonCode]) || CARD_LOCK_MESSAGES.date_locked!,
     );
-  }, [client, targetDate]);
+    setStatus('ready');
+  }, [client, configurationError, targetDate]);
 
   useEffect(() => {
     void checkLockStatus();
@@ -750,11 +1280,12 @@ export function useToday(selectedDate?: DateString): ReadHook<TodayData> {
       unlocked,
       editable,
       entry: cardState.entry,
+      score: cardScore,
       isComplete: cardState.isComplete,
       clientVersion: cardState.clientVersion,
     },
-    status: 'ready',
-    error: null,
+    status,
+    error,
     lockedReason,
     retry: () => { void checkLockStatus(); },
   };
@@ -865,9 +1396,9 @@ export function useCenterScores(weekStartDate: DateString): ReadHook<CenterScore
     });
     setLockedReason(
       eligibleCount < 5
-        ? 'Center average is hidden (—) when fewer than 5 eligible devotees are in the center.'
+        ? 'Center average needs at least 5 active members.'
         : averagePercentage === null
-          ? 'Provisional scores: official chart pending.'
+          ? 'Weekly center scores are updating.'
           : null,
     );
     setStatus('ready');
@@ -921,6 +1452,9 @@ export type MyProgressData = Readonly<{
   streak: number;
   scoringBlocked: boolean;
   provisional: boolean;
+  batchName: string | null;
+  excludeFromAverages: boolean;
+  summary: WeeklySummaryResult | null;
 }>;
 
 export type CardHistoryRow = Readonly<{
@@ -1035,7 +1569,7 @@ export function useMyProgress(weekStartDate: DateString): ReadHook<MyProgressDat
     const weekEnd = addDays(weekStartDate, 6);
     const trendStart = addDays(weekStartDate, -49);
     const [profileResult, cardsResult, streakResult] = await Promise.all([
-      client.from('profiles').select('joined_on').eq('user_id', userId).maybeSingle(),
+      client.from('profiles').select('joined_on,batch_id,batches(name,exclude_from_averages)').eq('user_id', userId).maybeSingle(),
       client.from('cards').select('card_date,is_complete,score,entry,last_saved_at').eq('user_id', userId).gte('card_date', trendStart).lte('card_date', weekEnd).order('card_date'),
       client.rpc('get_my_streak'),
     ]);
@@ -1045,28 +1579,70 @@ export function useMyProgress(weekStartDate: DateString): ReadHook<MyProgressDat
       setError(firstError?.message ?? 'Unable to load progress.');
       return;
     }
+    const batchJoined = (profileResult.data as { batches?: { name?: string | null; exclude_from_averages?: boolean } | null } | null)?.batches;
+    const batchName = typeof batchJoined?.name === 'string' ? batchJoined.name : null;
+    const excludeFromAverages = batchJoined?.exclude_from_averages === true;
+    const batchSpec = getOfficialBatchSpec(batchName);
+
     const allCards = cardHistoryRows((cardsResult.data ?? []) as CardRow[]);
     const cards = allCards.filter((card) => card.date >= weekStartDate && card.date <= weekEnd);
     const totals = weeklyTotals(cards.map((card) => ({ date: card.date, complete: card.complete, percentage: card.percentage })), weekStartDate);
     const joinedOn = typeof profileResult.data?.joined_on === 'string'
       ? profileResult.data.joined_on as DateString
       : weekStartDate;
+    const todayStr = indiaDate(new Date());
     const completedDates = new Set(cards.filter((card) => card.complete).map((card) => card.date));
-    const quota = pendingQuota(joinedOn, indiaDate(new Date()), completedDates);
+    const quota = pendingQuota(joinedOn, todayStr, completedDates);
+
+    const officialSummary =
+      batchSpec && weekEnd >= '2026-12-28'
+        ? computeWeeklySummary({
+            batch: batchSpec,
+            weekStartDate,
+            asOfDate: todayStr,
+            joinedOn,
+            cards: cards.map((card) => ({
+              cardDate: card.date,
+              entry: card.entry ?? {},
+            })),
+          })
+        : null;
+
     const scoredCards = cards.filter((c) => c.percentage !== null);
-    const avgPct = scoredCards.length > 0
-      ? Math.round((scoredCards.reduce((sum, c) => sum + (c.percentage ?? 0), 0) / scoredCards.length) * 10) / 10
-      : totals.percentage;
-    const earnedSum = scoredCards.some((c) => c.earned !== null)
-      ? Math.round(scoredCards.reduce((sum, c) => sum + (c.earned ?? 0), 0) * 10) / 10
-      : null;
-    const maxSum = scoredCards.some((c) => c.maximum !== null)
-      ? Math.round(scoredCards.reduce((sum, c) => sum + (c.maximum ?? 0), 0) * 10) / 10
-      : null;
+    const avgPct = officialSummary
+      ? officialSummary.overallPercentage
+      : scoredCards.length > 0
+        ? Math.round((scoredCards.reduce((sum, c) => sum + (c.percentage ?? 0), 0) / scoredCards.length) * 10) / 10
+        : totals.percentage;
+    const earnedSum = officialSummary
+      ? officialSummary.body.flooredEarned + officialSummary.morning.earned
+      : scoredCards.some((c) => c.earned !== null)
+        ? Math.round(scoredCards.reduce((sum, c) => sum + (c.earned ?? 0), 0) * 10) / 10
+        : null;
+    const maxSum = officialSummary
+      ? officialSummary.body.maximum + officialSummary.morning.maximum
+      : scoredCards.some((c) => c.maximum !== null)
+        ? Math.round(scoredCards.reduce((sum, c) => sum + (c.maximum ?? 0), 0) * 10) / 10
+        : null;
     const weeklyTrend: WeeklyTrendPoint[] = Array.from({ length: 8 }, (_, idx) => {
       const wStart = addDays(weekStartDate, (idx - 7) * 7);
       const wEnd = addDays(wStart, 6);
       const wCards = allCards.filter((c) => c.date >= wStart && c.date <= wEnd);
+      if (batchSpec && wEnd >= '2026-12-28' && wStart <= todayStr) {
+        const trendSummary = computeWeeklySummary({
+          batch: batchSpec,
+          weekStartDate: wStart,
+          asOfDate: todayStr,
+          joinedOn,
+          cards: wCards.map((c) => ({ cardDate: c.date, entry: c.entry ?? {} })),
+        });
+        return {
+          weekStart: wStart,
+          percentage: trendSummary.overallPercentage,
+          completeDays: wCards.filter((c) => c.complete).length,
+          filled: wCards.length,
+        };
+      }
       const wScored = wCards.filter((c) => c.percentage !== null);
       const wPct = wScored.length > 0
         ? Math.round((wScored.reduce((sum, c) => sum + (c.percentage ?? 0), 0) / wScored.length) * 10) / 10
@@ -1086,19 +1662,30 @@ export function useMyProgress(weekStartDate: DateString): ReadHook<MyProgressDat
       percentage: avgPct,
       earned: earnedSum,
       maximum: maxSum,
-      dimensions: {
-        soul: averageDimension(cards, 'soul'),
-        body: averageDimension(cards, 'body'),
-        seva: averageDimension(cards, 'seva'),
-        reading: averageDimension(cards, 'reading'),
-        hearing: averageDimension(cards, 'hearing'),
-      },
+      dimensions: officialSummary
+        ? {
+            soul: officialSummary.dimensions.soul,
+            body: officialSummary.dimensions.body,
+            seva: officialSummary.dimensions.seva,
+            reading: officialSummary.dimensions.reading,
+            hearing: officialSummary.dimensions.hearing,
+          }
+        : {
+            soul: averageDimension(cards, 'soul'),
+            body: averageDimension(cards, 'body'),
+            seva: averageDimension(cards, 'seva'),
+            reading: averageDimension(cards, 'reading'),
+            hearing: averageDimension(cards, 'hearing'),
+          },
       weeklyTrend,
       filled: quota.filled,
       expected: quota.expected,
       streak: Number(streakResult.data ?? streakEndingTodayOrYesterday(completedDates)),
-      scoringBlocked: cards.length > 0 && cards.every((card) => card.scoreBlocked),
-      provisional: cards.length === 0 || cards.some((card) => card.provisional),
+      scoringBlocked: !officialSummary && cards.length > 0 && cards.every((card) => card.scoreBlocked),
+      provisional: !officialSummary && (cards.length === 0 || cards.some((card) => card.provisional)),
+      batchName,
+      excludeFromAverages,
+      summary: officialSummary,
     });
     setStatus('ready');
   }, [client, configurationError, weekStartDate]);
@@ -1635,11 +2222,18 @@ export type DailyCardWriteInput = Readonly<{
 }>;
 
 export type DailyCardWriteResult = Readonly<{
+  id?: string | undefined;
   version?: number | undefined;
+  isComplete?: boolean | undefined;
+  score?: Record<string, unknown> | null | undefined;
+  ruleVersion?: string | null | undefined;
   conflict?: boolean | undefined;
   serverEntry?: Record<string, unknown> | undefined;
   serverVersion?: number | undefined;
   lockedReason?: string | undefined;
+  nonRetryable?: boolean | undefined;
+  updateRequired?: boolean | undefined;
+  field?: string | undefined;
   error?: string | undefined;
 }>;
 
@@ -1653,7 +2247,7 @@ export function useSaveDailyCard(): WriteHook<DailyCardWriteInput, DailyCardWrit
     if (!client) {
       setState('failed');
       setError('Card service is not configured.');
-      return null;
+      return { error: 'Card service is not configured.', nonRetryable: false };
     }
     const outcome = await invokeSaveEntry(client, input);
     if (outcome.ok) {
@@ -1665,11 +2259,13 @@ export function useSaveDailyCard(): WriteHook<DailyCardWriteInput, DailyCardWrit
     }
     setState(outcome.isConflict ? 'conflict' : 'failed');
     setError(outcome.error);
-    return outcome.isConflict
-      ? outcome.result
-      : outcome.lockedReason
-        ? { lockedReason: outcome.lockedReason, error: outcome.error ?? outcome.lockedReason }
-        : null;
+    return outcome.result ?? {
+      error: outcome.error ?? 'Unable to save card.',
+      nonRetryable: outcome.nonRetryable,
+      updateRequired: outcome.updateRequired,
+      ...(outcome.field ? { field: outcome.field } : {}),
+      ...(outcome.lockedReason ? { lockedReason: outcome.lockedReason } : {}),
+    };
   }, [client]);
   return { run, state, error };
 }

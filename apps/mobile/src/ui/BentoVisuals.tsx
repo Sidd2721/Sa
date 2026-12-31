@@ -35,7 +35,7 @@ export function QuarterBar({
     <div
       className="quarter-bar"
       role="img"
-      aria-label={quartersFilled === null ? `${label}: provisional, official chart pending` : `${label}: ${filled} of 4 quarters`}
+      aria-label={quartersFilled === null ? `${label}: not scored yet` : `${label}: ${filled} of 4 quarters`}
     >
       {[0, 1, 2, 3].map((idx) => (
         <span
@@ -68,7 +68,7 @@ export function ScoreRing({
         height="76"
         viewBox="0 0 76 76"
         role="img"
-        aria-label={percentage === null ? `${label} score: provisional, official chart pending` : `${label} score: ${Math.round(clamped)}%`}
+        aria-label={percentage === null ? `${label} score: not scored yet` : `${label} score: ${Math.round(clamped)}%`}
       >
         <circle
           cx="38"
@@ -107,7 +107,7 @@ export function ScoreRing({
       <div className="stack-sm" style={{ gap: '2px' }}>
         <strong style={{ fontFamily: 'var(--font-serif)', fontSize: '1.125rem' }}>{label}</strong>
         <span className="caption">
-          {subtitle ?? (percentage === null ? 'Provisional score' : 'Provisional · 25 pt scale')}
+          {subtitle ?? (percentage === null ? 'Not scored yet' : 'Weekly score')}
         </span>
       </div>
     </div>

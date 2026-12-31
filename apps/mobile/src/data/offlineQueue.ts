@@ -14,6 +14,8 @@ export type QueueItem<T> = {
   lastError?: string | null | undefined;
   lockedReason?: string | null | undefined;
   conflict?: QueueConflict | null | undefined;
+  nonRetryable?: boolean | undefined;
+  updateRequired?: boolean | undefined;
 };
 
 export class OfflineQueue<T> {
@@ -52,16 +54,26 @@ type PersistedQueue<T> = { version: 1; items: QueueItem<T>[] };
 
 /** Versioned persistence boundary used by native secure/local storage adapters. */
 export class PersistentOfflineQueue<T> {
-  private readonly key = 'sadhana.offline-queue.v1';
-  constructor(private readonly storage: QueueStorage) {}
+  constructor(
+    private readonly storage: QueueStorage,
+    private readonly key: string = 'sadhana.offline-queue.v1',
+  ) {}
 
   private async read(): Promise<PersistedQueue<T>> {
     const raw = await this.storage.read(this.key);
     if (!raw) return { version: 1, items: [] };
     try {
       const parsed = JSON.parse(raw) as Partial<PersistedQueue<T>>;
-      if (parsed.version !== 1 || !Array.isArray(parsed.items)) return { version: 1, items: [] };
-      return { version: 1, items: parsed.items };
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.items)) return { version: 1, items: [] };
+      const validItems = parsed.items.filter(
+        (candidate): candidate is QueueItem<T> =>
+          Boolean(candidate) &&
+          typeof candidate === 'object' &&
+          typeof candidate.id === 'string' &&
+          typeof candidate.userId === 'string' &&
+          'payload' in candidate,
+      );
+      return { version: 1, items: validItems };
     } catch { return { version: 1, items: [] }; }
   }
 
@@ -101,6 +113,8 @@ export class PersistentOfflineQueue<T> {
       lockedReason?: string | null;
       backoffMs?: number;
       conflict?: QueueConflict | null;
+      nonRetryable?: boolean;
+      updateRequired?: boolean;
       now?: Date;
     },
   ): Promise<QueueItem<T> | undefined> {
@@ -111,9 +125,13 @@ export class PersistentOfflineQueue<T> {
     item.lastError = details.error;
     if (details.lockedReason !== undefined) item.lockedReason = details.lockedReason;
     if (details.conflict !== undefined) item.conflict = details.conflict;
-    if (typeof details.backoffMs === 'number' && details.backoffMs > 0) {
+    if (details.nonRetryable !== undefined) item.nonRetryable = details.nonRetryable;
+    if (details.updateRequired !== undefined) item.updateRequired = details.updateRequired;
+    if (!details.nonRetryable && typeof details.backoffMs === 'number' && details.backoffMs > 0) {
       const baseTime = (details.now ?? new Date()).getTime();
       item.nextRetryAt = new Date(baseTime + details.backoffMs).toISOString();
+    } else if (details.nonRetryable) {
+      delete item.nextRetryAt;
     }
     await this.write(queue);
     return item;
@@ -131,6 +149,65 @@ export function computeBackoffMs(attempts: number): number {
   return Math.min(30 * 60_000, 2_000 * 2 ** safeAttempts);
 }
 
+/**
+ * Returns true only for connectivity/transport failures that merit queueing
+ * offline. Validation, schema-version, lock, conflict, and auth errors must
+ * surface immediately and never enter a silent retry loop.
+ */
+export function isNetworkSaveError(cause: unknown): boolean {
+  if (!cause) return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    const status = typeof cause === 'object' && 'status' in cause ? Number((cause as { status?: unknown }).status) : NaN;
+    if (Number.isNaN(status) || status === 0) return true;
+  }
+  const message =
+    cause instanceof Error
+      ? cause.message
+      : typeof cause === 'object' && 'message' in cause
+        ? String((cause as { message: unknown }).message ?? '')
+        : String(cause);
+  const lower = message.toLowerCase();
+
+  if (
+    lower.includes('validation') ||
+    lower.includes('invalid') ||
+    lower.includes('must be between') ||
+    lower.includes('out of range') ||
+    lower.includes('please update') ||
+    lower.includes('update the app') ||
+    lower.includes('schema_version') ||
+    lower.includes('unsupported_schema') ||
+    lower.includes('conflict') ||
+    lower.includes('newer version') ||
+    lower.includes('historical_date_read_only') ||
+    lower.includes('app_update_required') ||
+    lower.includes('409') ||
+    lower.includes('422') ||
+    lower.includes('423') ||
+    lower.includes('426') ||
+    lower.includes('locked') ||
+    lower.includes('401') ||
+    lower.includes('403')
+  ) {
+    return false;
+  }
+
+  return (
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('network request failed') ||
+    lower.includes('load failed') ||
+    lower.includes('err_network') ||
+    lower.includes('err_internet_disconnected') ||
+    lower.includes('etimedout') ||
+    lower.includes('econnreset') ||
+    lower.includes('econnrefused') ||
+    lower.includes('enotfound') ||
+    lower.includes('timeout') ||
+    lower.includes('offline')
+  );
+}
+
 export type DrainSaveResult = Readonly<{
   ok: boolean;
   version?: number | undefined;
@@ -138,6 +215,9 @@ export type DrainSaveResult = Readonly<{
   serverVersion?: number | undefined;
   serverEntry?: Record<string, unknown> | undefined;
   lockedReason?: string | null | undefined;
+  nonRetryable?: boolean | undefined;
+  updateRequired?: boolean | undefined;
+  validationErrors?: Record<string, string> | undefined;
   error?: string | undefined;
 }>;
 
@@ -169,7 +249,7 @@ export async function drainOfflineQueue<T>(options: {
   let failed = 0;
 
   for (const item of items) {
-    if (item.conflict) continue;
+    if (item.conflict || item.nonRetryable) continue;
     if (respectBackoff && item.nextRetryAt && Date.parse(item.nextRetryAt) > now.getTime()) continue;
 
     attempted += 1;
@@ -187,7 +267,18 @@ export async function drainOfflineQueue<T>(options: {
     }
 
     if (result.conflict) {
+      if (result.nonRetryable || result.updateRequired) {
       await queue.recordFailure(userId, item.id, {
+        error: result.error ?? (result.updateRequired ? 'Please update the app to save this card.' : 'Unable to save queued card.'),
+        nonRetryable: true,
+        ...(result.updateRequired !== undefined ? { updateRequired: result.updateRequired } : {}),
+        now,
+      });
+      failed += 1;
+      continue;
+    }
+
+    await queue.recordFailure(userId, item.id, {
         error: result.error ?? 'A newer version exists on the server.',
         conflict: {
           serverVersion: result.serverVersion,
@@ -201,13 +292,35 @@ export async function drainOfflineQueue<T>(options: {
     }
 
     if (result.lockedReason) {
+      if (result.nonRetryable || result.updateRequired) {
       await queue.recordFailure(userId, item.id, {
+        error: result.error ?? (result.updateRequired ? 'Please update the app to save this card.' : 'Unable to save queued card.'),
+        nonRetryable: true,
+        ...(result.updateRequired !== undefined ? { updateRequired: result.updateRequired } : {}),
+        now,
+      });
+      failed += 1;
+      continue;
+    }
+
+    await queue.recordFailure(userId, item.id, {
         error: result.error ?? result.lockedReason,
         lockedReason: result.lockedReason,
         backoffMs: computeBackoffMs(item.attempts + 1),
         now,
       });
       locked += 1;
+      continue;
+    }
+
+    if (result.nonRetryable || result.updateRequired) {
+      await queue.recordFailure(userId, item.id, {
+        error: result.error ?? (result.updateRequired ? 'Please update the app to save this card.' : 'Unable to save queued card.'),
+        nonRetryable: true,
+        ...(result.updateRequired !== undefined ? { updateRequired: result.updateRequired } : {}),
+        now,
+      });
+      failed += 1;
       continue;
     }
 

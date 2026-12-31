@@ -54,6 +54,7 @@ describe('session storage and deep links', () => {
     const localMap = new Map<string, string>([
       ['sadhana.session-established', '1'],
       ['sadhana.offline-queue.v1', '{"version":1,"items":[{"id":"keep-me"}]}'],
+      ['sadhana.drafts.v1.u1', '{"2026-12-30":{"sleep":"22:00"}}'],
     ]);
     const localMock = {
       get length() { return localMap.size; },
@@ -76,6 +77,7 @@ describe('session storage and deep links', () => {
     assert.equal(corruptionEvents, 1);
     assert.equal(localMap.has('sadhana.session-established'), false);
     assert.equal(localMap.get('sadhana.offline-queue.v1'), '{"version":1,"items":[{"id":"keep-me"}]}');
+    assert.equal(localMap.get('sadhana.drafts.v1.u1'), '{"2026-12-30":{"sleep":"22:00"}}');
   });
 
   it('accepts only approved deep-link paths', () => {

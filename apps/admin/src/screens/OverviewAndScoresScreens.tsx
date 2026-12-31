@@ -1,16 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { addDays, centerAverage, filledCount, toCsv, type DateString } from '@sadhana/shared';
 import { ArrowRight, Bell, CheckCircle2, Clock, Download, RefreshCw, Send, Users } from 'lucide-react';
 import { BlockedBanner } from '../ui/BlockedBanner';
 import { ScoreChart } from '../ui/ScoreChart';
 import { StatePanel, WriteStateBanner } from '../ui/StatePanel';
 import {
-  formatIstDateTime,
+  fetchStaffDashboardOverviewRpc,
+  formatDashboardDateTime,
   refreshCenterStatsRpc,
   useAdminWriteAction,
   useOnlineStatus,
   type AdminSection,
   type AdminWorkspaceData,
+  type StaffDashboardOverview,
 } from '../ui/adminData';
 
 function ProgressRing({ value, label }: { value: number | null; label: string }) {
@@ -50,94 +52,69 @@ export function OverviewScreen({
   onNavigate: (section: AdminSection) => void;
   onSelectDevotee?: (userId: string) => void;
 }) {
-  const { readStatus, readError, lockedReason, retry, summary, centerScore, inactive, dataset } = workspace;
+  const { readStatus, readError, lockedReason, retry, summary, dataset, previewMode } = workspace;
+  const online = useOnlineStatus();
+  const [copiedFollowUp, setCopiedFollowUp] = useState(false);
+  const [centerFilter, setCenterFilter] = useState('all');
+  const [centerOverview, setCenterOverview] = useState<StaffDashboardOverview | null>(null);
 
-  const activeCount = summary.data?.active ?? dataset.devotees.filter((d) => d.status === 'active').length;
-  const pendingCount = summary.data?.pending ?? dataset.devotees.filter((d) => d.status === 'pending').length;
+  useEffect(() => {
+    if (previewMode || !online || centerFilter === 'all') {
+      setCenterOverview(null);
+      return undefined;
+    }
+    let active = true;
+    void fetchStaffDashboardOverviewRpc(workspace.selectedWeekStart, centerFilter)
+      .then((res) => {
+        if (active) setCenterOverview(res);
+      })
+      .catch(() => {
+        if (active) setCenterOverview(null);
+      });
+    return () => { active = false; };
+  }, [previewMode, online, workspace.selectedWeekStart, centerFilter]);
 
-  const statsAgg = useMemo(() => {
-    if (dataset.centerStats.length === 0) return null;
-    const filled = dataset.centerStats.reduce((sum, s) => sum + s.filledCount, 0);
-    const eligibleWithAvg = dataset.centerStats.filter((s) => s.averagePercentage !== null);
-    const avg = eligibleWithAvg.length > 0
-      ? Math.round((eligibleWithAvg.reduce((sum, s) => sum + (s.averagePercentage ?? 0), 0) / eligibleWithAvg.length) * 10) / 10
-      : null;
-    return { filled, avg };
-  }, [dataset.centerStats]);
-
-  const filled = statsAgg?.filled ?? centerScore.data?.filled ?? 0;
-  const total = centerScore.data?.total ?? activeCount;
-  const avg = statsAgg?.avg ?? centerScore.data?.average ?? null;
-  const inactiveCount = dataset.inactiveRows.length > 0 ? dataset.inactiveRows.length : (inactive.data?.length ?? 0);
-
-  const todayFilledSet = useMemo(() => new Set(dataset.todayFilledUserIds), [dataset.todayFilledUserIds]);
-
-  const activeDevotees = useMemo(
-    () => dataset.devotees.filter((d) => d.status === 'active'),
-    [dataset.devotees],
-  );
-
-  const filledTodayDevotees = useMemo(
-    () =>
-      activeDevotees.filter(
-        (d) => todayFilledSet.has(d.userId) || d.filledDates.includes(workspace.today) || d.lastEntryDate === workspace.today,
-      ),
-    [activeDevotees, todayFilledSet, workspace.today],
-  );
-
-  const pendingTodayDevotees = useMemo(
-    () =>
-      activeDevotees.filter(
-        (d) => !todayFilledSet.has(d.userId) && !d.filledDates.includes(workspace.today) && d.lastEntryDate !== workspace.today,
-      ),
-    [activeDevotees, todayFilledSet, workspace.today],
-  );
-
-  const filledTodayCount = Math.max(todayFilledSet.size, filledTodayDevotees.length);
-  const totalForRing = total > 0 ? total : activeCount;
-  const todayPct = totalForRing > 0 ? Math.round((filledTodayCount / totalForRing) * 100) : null;
-
-  const dimensionAverages = useMemo(() => {
-    const keys = ['soul', 'body', 'seva', 'reading', 'hearing'] as const;
-    const labels: Record<(typeof keys)[number], string> = {
-      soul: 'Soul',
-      body: 'Body',
-      seva: 'Seva',
-      reading: 'Reading',
-      hearing: 'Hearing',
-    };
-    const tones: Record<(typeof keys)[number], 'gold' | 'sky' | 'leaf' | 'teal'> = {
-      soul: 'gold',
-      body: 'sky',
-      seva: 'leaf',
-      reading: 'gold',
-      hearing: 'teal',
-    };
-
-    const allCards = Object.values(dataset.cardsByUser).flat();
-    return keys.map((key) => {
-      const nums = allCards
-        .map((c) => c.dimensions[key])
-        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-      const val = nums.length > 0 ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10) / 10 : null;
-      return {
-        label: labels[key],
-        value: val,
-        tone: tones[key],
-      };
-    });
-  }, [dataset.cardsByUser]);
-
-  const previewDevotees = dataset.devotees.slice(0, 8);
+  const overview = centerOverview ?? dataset.overview;
+  const filled = overview?.filledCount ?? 0;
+  const total = overview?.totalCount ?? 0;
+  const notFilledCount = overview?.notFilledCount ?? Math.max(0, total - filled);
+  const inactiveCount = overview?.inactiveCount ?? 0;
+  const pendingCount = overview?.pendingCount ?? summary.data?.pending ?? 0;
+  const avg = overview?.centerAverage.averagePercentage ?? null;
+  const eligibleAvgCount = overview?.centerAverage.eligibleCount ?? 0;
+  const minMembersRequired = overview?.centerAverage.minMembersRequired ?? 5;
+  const updatedAtLabel = formatDashboardDateTime(overview?.updatedAt);
+  const weekPct = total > 0 ? Math.round((filled / total) * 100) : null;
+  const followUp = overview?.followUp ?? [];
+  const participation14d = overview?.participation14d ?? [];
+  const weakestPractice = overview?.weakestPractice ?? null;
 
   return (
     <section className="stack" aria-labelledby="overview-heading" data-testid="section-overview">
       <div className="page-header">
         <div>
-          <h1 id="overview-heading">Overview</h1>
-          <p className="muted">Week starting {workspace.selectedWeekStart} (IST Asia/Kolkata).</p>
+          <h1 id="overview-heading">Today</h1>
+          <p className="muted" data-testid="overview-updated-at">
+            Week starting {workspace.selectedWeekStart} · Updated {updatedAtLabel}
+          </p>
         </div>
         <div className="row-wrap">
+          {dataset.centers.length > 1 && (
+            <label className="row-wrap" style={{ gap: '0.4rem' }}>
+              <span className="sr-only">Filter center overview</span>
+              <select
+                aria-label="Center scope"
+                data-testid="overview-center-filter"
+                value={centerFilter}
+                onChange={(e) => setCenterFilter(e.target.value)}
+              >
+                <option value="all">All centers</option>
+                {dataset.centers.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <button type="button" className="btn-primary" data-testid="overview-new-announcement" onClick={() => onNavigate('compose')}>
             <Send size={18} strokeWidth={1.75} aria-hidden="true" />
             Compose update
@@ -171,14 +148,14 @@ export function OverviewScreen({
             <div className="tile-hero-layout">
               <div className="tile-hero-row">
                 <div>
-                  <span className="badge badge-kumkum">Today ({workspace.today})</span>
-                  <h2 style={{ marginTop: '0.5rem' }}>Filled today {filledTodayCount} of {totalForRing}</h2>
-                  <p className="stat-meta">{activeCount} active devotees · {pendingCount} pending approval</p>
+                  <span className="badge badge-kumkum">Week of {workspace.selectedWeekStart}</span>
+                  <h2 style={{ marginTop: '0.5rem' }} data-testid="filled-count">Filled {filled} of {total}</h2>
+                  <p className="stat-meta">{notFilledCount} not filled · {inactiveCount} inactive 7+ days · {pendingCount} pending approval</p>
                 </div>
-                <ProgressRing value={todayPct} label={`Filled today ${filledTodayCount} of ${totalForRing}`} />
+                <ProgressRing value={weekPct} label={`Filled ${filled} of ${total}`} />
               </div>
               <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
-                <span className="stat-meta" data-testid="filled-count">Filled {filled} of {total} this week</span>
+                <span className="stat-meta">Updated {updatedAtLabel}</span>
                 <button
                   type="button"
                   className="button button--gold"
@@ -192,42 +169,66 @@ export function OverviewScreen({
             </div>
           </article>
 
-          <article className="card card--span2 stack" aria-label="Center score" data-testid="center-score">
+          <article className="card card--span2 stack" aria-label="14-day participation" data-testid="participation-14d-section">
             <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
               <div>
-                <h2 style={{ margin: 0 }}>Center averages</h2>
-                <p className="muted" style={{ margin: 0 }}>Filled {filled} of {total} · {avg === null ? '—' : `${avg}%`}</p>
+                <h2 style={{ margin: 0 }}>14-day participation</h2>
+                <p className="muted" style={{ margin: 0 }}>
+                  Center average: {avg === null ? `Needs ${minMembersRequired} members` : `${avg}%`} ({eligibleAvgCount} eligible)
+                </p>
               </div>
-              <span className="badge badge-kumkum">Provisional</span>
+              <span className="badge badge-warn">Scores being confirmed</span>
             </div>
-            <div className="chart-box" role="list" aria-label="Five category averages">
-              {dimensionAverages.map((item) => {
-                const pct = item.value === null ? null : Math.max(0, Math.min(100, item.value));
-                return (
-                  <div className="chart-row" role="listitem" key={item.label}>
-                    <strong>{item.label}</strong>
-                    <div className="chart-track" aria-hidden="true">
-                      <div className={`chart-fill chart-fill--${item.tone}`} style={{ width: `${pct ?? 0}%`, opacity: pct === null ? 0.15 : 1 }} />
+            {participation14d.length === 0 ? (
+              <p className="muted" style={{ margin: 0 }}>Participation trend will appear once cards are saved.</p>
+            ) : (
+              <div className="chart-box" role="list" aria-label="Daily participation over last 14 days">
+                {participation14d.map((day) => {
+                  const pct = day.totalCount > 0 ? Math.min(100, Math.round((day.filledCount / day.totalCount) * 100)) : 0;
+                  return (
+                    <div className="chart-row" role="listitem" key={day.date}>
+                      <span className="mono">{day.date.slice(5)}</span>
+                      <div className="chart-track" aria-hidden="true">
+                        <div className="chart-fill chart-fill--teal" style={{ width: `${pct}%`, opacity: day.totalCount === 0 ? 0.15 : 1 }} />
+                      </div>
+                      <span className="mono">{day.filledCount}/{day.totalCount}</span>
                     </div>
-                    <span className="mono">{pct === null ? '—' : `${pct}%`}</span>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
             <div className="row-wrap">
-              <button type="button" onClick={() => onNavigate('center-scores')}>Open center scores</button>
+              <button type="button" onClick={() => onNavigate('center-scores')}>Open center averages</button>
             </div>
+          </article>
+
+          <article className="card stack" aria-label="Weakest practice" data-testid="weakest-practice-card">
+            <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+              <span className="badge badge-warn">Needs attention</span>
+            </div>
+            {weakestPractice ? (
+              <>
+                <p className="display-num" style={{ margin: 0 }}>{weakestPractice.averagePct}%</p>
+                <strong>{weakestPractice.label}</strong>
+                <p className="muted" style={{ margin: 0 }}>Lowest weekly average across {weakestPractice.devoteeCount} members</p>
+              </>
+            ) : (
+              <>
+                <p className="display-num" style={{ margin: 0 }}>—</p>
+                <p className="muted" style={{ margin: 0 }}>Needs at least 5 eligible members this week to compare practices.</p>
+              </>
+            )}
           </article>
 
           <article className="card stack" aria-label="Inactive devotees" data-testid="inactive-section">
             <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
               <span className="badge badge-neutral">
                 <Clock size={14} strokeWidth={1.75} aria-hidden="true" />
-                Quiet &gt; 7 days
+                Inactive 7+ days
               </span>
             </div>
             <p className="display-num" style={{ margin: 0 }}>{inactiveCount}</p>
-            <p className="muted" style={{ margin: 0 }}>Not filled for 7 days · Private staff outreach only</p>
+            <p className="muted" style={{ margin: 0 }}>Private outreach list · {notFilledCount} not filled this week</p>
             <button type="button" onClick={() => onNavigate('inactive')}>Open inactive list</button>
           </article>
 
@@ -239,7 +240,7 @@ export function OverviewScreen({
             <p className="muted" style={{ margin: 0 }}>
               Pending approvals · {summary.data?.centers ?? dataset.centers.length} centers · {dataset.batches.length} batches
             </p>
-            <button type="button" onClick={() => onNavigate('access')}>Review access</button>
+            <button type="button" onClick={() => onNavigate('access')}>Manage accounts</button>
           </article>
 
           <article className="card card--wide card--sky stack">
@@ -254,7 +255,7 @@ export function OverviewScreen({
             <p className="muted" style={{ margin: 0 }}>
               {dataset.announcements[0] && !dataset.announcements[0].deletedAt
                 ? `Latest: ${dataset.announcements[0].title} (${dataset.announcements[0].audienceLabel})`
-                : 'Schedule a center, batch, or organization announcement in IST.'}
+                : 'Publish a center, batch, or organization announcement.'}
             </p>
             <div className="row-wrap">
               <button type="button" className="btn-primary" onClick={() => onNavigate('compose')}>Send an update</button>
@@ -265,143 +266,51 @@ export function OverviewScreen({
           <article className="card card--full stack" data-testid="who-filled-today-section">
             <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
               <div>
-                <h2 style={{ margin: 0 }}>Who filled today ({workspace.today})</h2>
+                <h2 style={{ margin: 0 }}>Follow up ({followUp.length})</h2>
                 <p className="muted" style={{ margin: 0 }}>
-                  {filledTodayDevotees.length} active filled · {pendingTodayDevotees.length} pending today
+                  Not filled this week, inactive 7+ days, or waiting for approval ({workspace.today})
                 </p>
               </div>
-              <button type="button" onClick={() => onNavigate('devotees')}>View in directory</button>
+              <div className="row-wrap">
+                <button
+                  type="button"
+                  data-testid="copy-followup-btn"
+                  disabled={followUp.length === 0}
+                  onClick={() => {
+                    const lines = followUp.map((r) => `${r.displayName} (${r.centerName} · ${r.batchName}) — ${r.reason}`);
+                    void navigator.clipboard?.writeText(lines.join('\n'));
+                    setCopiedFollowUp(true);
+                  }}
+                >
+                  {copiedFollowUp ? 'Copied' : 'Copy list'}
+                </button>
+                <button type="button" onClick={() => onNavigate('devotees')}>View all devotees</button>
+              </div>
             </div>
 
-            {activeDevotees.length === 0 ? (
-              <p className="muted" style={{ margin: 0 }}>No active devotees in scope.</p>
+            {followUp.length === 0 ? (
+              <p className="muted" style={{ margin: 0 }} data-testid="follow-up-empty">Everyone in scope is active and up to date.</p>
             ) : (
-              <div className="overview-grid">
-                <div className="card-subtle stack">
-                  <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
-                    <strong>Filled today ({filledTodayDevotees.length})</strong>
-                    <span className="badge badge-ok">Submitted</span>
-                  </div>
-                  {filledTodayDevotees.length === 0 ? (
-                    <p className="muted" style={{ margin: 0 }}>No active devotees have submitted today&apos;s card yet.</p>
-                  ) : (
-                    <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-                      {filledTodayDevotees.slice(0, 12).map((row) => (
-                        <li key={row.userId} className="row-wrap" style={{ justifyContent: 'space-between' }}>
-                          <span>
-                            <strong>{row.displayName || row.email}</strong>
-                            <span className="muted"> · {row.centerName || 'Unassigned'} · {row.batchName || '—'}</span>
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => (onSelectDevotee ? onSelectDevotee(row.userId) : onNavigate('devotees'))}
-                          >
-                            Profile
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                <div className="card-subtle stack">
-                  <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
-                    <strong>Not filled today ({pendingTodayDevotees.length})</strong>
-                    <span className="badge badge-warn">Pending</span>
-                  </div>
-                  {pendingTodayDevotees.length === 0 ? (
-                    <p className="muted" style={{ margin: 0 }}>All active devotees in this list have filled today&apos;s card.</p>
-                  ) : (
-                    <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-                      {pendingTodayDevotees.slice(0, 12).map((row) => (
-                        <li key={row.userId} className="row-wrap" style={{ justifyContent: 'space-between' }}>
-                          <span>
-                            <strong>{row.displayName || row.email}</strong>
-                            <span className="muted"> · {row.centerName || 'Unassigned'} · {row.batchName || '—'}</span>
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => (onSelectDevotee ? onSelectDevotee(row.userId) : onNavigate('devotees'))}
-                          >
-                            Profile
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </div>
-            )}
-          </article>
-
-          <article className="card card--full stack" data-testid="overview-devotees-card">
-            <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
-              <div>
-                <h2 style={{ margin: 0 }}>Devotees</h2>
-                <p className="muted" style={{ margin: 0 }}>Showing {previewDevotees.length} of {dataset.devotees.length} devotees in scope</p>
-              </div>
-              <button type="button" onClick={() => onNavigate('devotees')}>View all devotees</button>
-            </div>
-
-            {previewDevotees.length === 0 ? (
-              <p className="muted">No devotees loaded.</p>
-            ) : (
-              <>
-                <div className="table-wrap desktop-only-table">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Name</th>
-                        <th>Center &amp; batch</th>
-                        <th>Status</th>
-                        <th>Last card</th>
-                        <th>Average</th>
-                        <th>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {previewDevotees.map((row) => (
-                        <tr key={row.userId}>
-                          <td><strong>{row.displayName}</strong></td>
-                          <td>{row.centerName || 'Unassigned'} · {row.batchName || '—'}</td>
-                          <td>
-                            <span className={`badge ${row.status === 'active' ? 'badge-ok' : 'badge-warn'}`}>
-                              {row.status === 'active' && <CheckCircle2 size={14} strokeWidth={1.75} aria-hidden="true" />}
-                              {row.status}
-                            </span>
-                          </td>
-                          <td className="mono">{row.lastEntryDate ?? '—'}</td>
-                          <td className="mono">{row.percentage === null ? '—' : `${row.percentage}%`}</td>
-                          <td>
-                            <button
-                              type="button"
-                              onClick={() => (onSelectDevotee ? onSelectDevotee(row.userId) : onNavigate('devotees'))}
-                            >
-                              Profile
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="mobile-list">
-                  {previewDevotees.map((row) => (
-                    <div className="card-subtle stack" key={row.userId}>
-                      <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
-                        <strong>{row.displayName}</strong>
-                        <span className="badge badge-neutral">{row.status}</span>
+              <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }} data-testid="follow-up-list">
+                {followUp.map((row) => (
+                  <li key={row.userId} className="card-subtle row-wrap" style={{ justifyContent: 'space-between' }}>
+                    <div>
+                      <strong>{row.displayName}</strong>
+                      <span className="muted"> · {row.centerName} · {row.batchName}</span>
+                      <div className="row-wrap" style={{ marginTop: '4px' }}>
+                        <span className="badge badge-warn">{row.reason}</span>
+                        {row.lastEntryDate && <span className="muted mono">Last card: {row.lastEntryDate}</span>}
                       </div>
-                      <p className="muted" style={{ margin: 0 }}>{row.centerName || 'Unassigned'} · {row.batchName || '—'}</p>
-                      <p className="muted" style={{ margin: 0 }}>Last card: {row.lastEntryDate ?? '—'} · Avg: {row.percentage === null ? '—' : `${row.percentage}%`}</p>
-                      <button type="button" onClick={() => (onSelectDevotee ? onSelectDevotee(row.userId) : onNavigate('devotees'))}>
-                        View profile
-                      </button>
                     </div>
-                  ))}
-                </div>
-              </>
+                    <button
+                      type="button"
+                      onClick={() => (onSelectDevotee ? onSelectDevotee(row.userId) : onNavigate('devotees'))}
+                    >
+                      Profile
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
           </article>
         </div>
@@ -480,7 +389,7 @@ export function CenterScoresScreen({
         note: eligibleCount < 5
           ? 'Hidden below 5 eligible devotees'
           : average === null
-            ? 'Provisional scores: official chart pending'
+            ? 'Scores being confirmed'
             : 'Computed from saved cards',
       };
     });
@@ -506,8 +415,8 @@ export function CenterScoresScreen({
     <section className="stack" aria-labelledby="center-scores-heading" data-testid="screen-center-scores">
       <div className="page-header">
         <div>
-          <h1 id="center-scores-heading">Center scores</h1>
-          <p className="muted">Week {selectedWeekStart} to {weekEnd} (Monday–Sunday IST). Sahadev and Sahadev-Working excluded from averages.</p>
+          <h1 id="center-scores-heading">Center averages</h1>
+          <p className="muted">Week {selectedWeekStart} to {weekEnd} (Monday–Sunday). Sahadev and Sahadev Working are excluded from averages.</p>
         </div>
         <div className="row-wrap">
           <label className="field">
@@ -558,7 +467,7 @@ export function CenterScoresScreen({
             <article className="card" key={row.center.id} data-testid={`center-card-${row.center.id}`}>
               <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
                 <h2>{row.center.name}</h2>
-                <span className="badge badge-warn">Provisional</span>
+                <span className="badge badge-warn">Scores being confirmed</span>
               </div>
               <p className="stat-value">{row.average === null ? '—' : `${row.average}%`}</p>
               <p className="stat-meta" data-testid={`center-filled-${row.center.id}`}>
@@ -566,14 +475,14 @@ export function CenterScoresScreen({
               </p>
               <p className="muted">
                 {row.note}
-                {row.computedAt ? ` · Updated ${formatIstDateTime(row.computedAt)}` : ''}
+                {row.computedAt ? ` · Updated ${formatDashboardDateTime(row.computedAt)}` : ''}
               </p>
             </article>
           ))}
         </div>
 
         <ScoreChart
-          title="Center average comparison (provisional until official score chart is published)"
+          title="Center average comparison"
           testId="center-scores-chart"
           items={centerSummaries.map((row) => ({
             label: row.center.name,
@@ -602,7 +511,7 @@ export function CenterScoresScreen({
                     <td>{row.eligibleCount}</td>
                     <td className="mono">{row.average === null ? '—' : `${row.average}%`}</td>
                     <td>Filled {row.filled} of {row.total}</td>
-                    <td><span className="badge badge-warn">Provisional</span></td>
+                    <td><span className="badge badge-neutral">Active</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -614,7 +523,7 @@ export function CenterScoresScreen({
               <article className="card-subtle stack" key={row.center.id}>
                 <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
                   <strong>{row.center.name}</strong>
-                  <span className="badge badge-warn">Provisional</span>
+                  <span className="badge badge-neutral">Active</span>
                 </div>
                 <p className="muted" style={{ margin: 0 }}>
                   Average: {row.average === null ? '—' : `${row.average}%`} · Filled {row.filled} of {row.total} · {row.eligibleCount} eligible

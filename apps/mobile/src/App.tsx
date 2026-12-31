@@ -217,6 +217,8 @@ export function App() {
             <SettingsScreen subRoute="history" maintenanceMessage={maintenanceMessage} />
           ) : pathname === '/settings/permissions' ? (
             <SettingsScreen subRoute="permissions" maintenanceMessage={maintenanceMessage} />
+          ) : pathname === '/settings/password' ? (
+            <SettingsScreen subRoute="password" maintenanceMessage={maintenanceMessage} />
           ) : pathname === '/settings' || pathname.startsWith('/settings/') ? (
             <SettingsScreen maintenanceMessage={maintenanceMessage} />
           ) : (
@@ -289,6 +291,8 @@ export function App() {
         <SettingsScreen subRoute="history" maintenanceMessage={maintenanceMessage} />
       ) : pathname === '/settings/permissions' ? (
         <SettingsScreen subRoute="permissions" maintenanceMessage={maintenanceMessage} />
+      ) : pathname === '/settings/password' ? (
+        <SettingsScreen subRoute="password" maintenanceMessage={maintenanceMessage} />
       ) : pathname === '/settings' || pathname.startsWith('/settings/') ? (
         <SettingsScreen maintenanceMessage={maintenanceMessage} />
       ) : (

@@ -6,8 +6,8 @@ import { AppShell } from '../ui/AppShell';
 import { StatePanel } from '../ui/StatePanel';
 
 function cleanCenterNotice(reason: string | null | undefined): string {
-  if (!reason || /TEST_ONLY|BLOCKED/i.test(reason)) {
-    return 'Provisional scores: official chart pending. Center averages display — until the official chart is published and center statistics are refreshed.';
+  if (!reason || /TEST_ONLY|BLOCKED|provisional/i.test(reason)) {
+    return 'Needs at least 5 active members to display the weekly center average.';
   }
   return reason;
 }
@@ -30,11 +30,11 @@ export function CenterScoresScreen({ maintenanceMessage = null }: { maintenanceM
   return (
     <AppShell
       title="Center scores"
-      subtitle={stats?.centerName ? `${stats.centerName} (IST)` : 'Weekly center summary (IST)'}
+      subtitle={stats?.centerName ?? 'Weekly center summary'}
       showBack
-      backTo="/"
+      backTo="/progress"
       showNav
-      activeTab="today"
+      activeTab="week"
       isOffline={isOffline}
       maintenanceMessage={maintenanceMessage}
       mainTestId="screen-center-scores"
@@ -66,8 +66,8 @@ export function CenterScoresScreen({ maintenanceMessage = null }: { maintenanceM
       {showBlockedScoring && (
         <div className="banner banner--warning" data-testid="center-scores-blocked" role="status">
           <div className="row-between">
-            <strong>Provisional scores: official chart pending</strong>
-            <span className="badge badge--gold">Provisional</span>
+            <strong>{stats && stats.eligibleCount < 5 ? 'Needs 5 members' : 'Scores being confirmed'}</strong>
+            <span className="badge badge--gold">Privacy threshold</span>
           </div>
           <p className="caption">
             {cleanCenterNotice(centerScores.lockedReason)}
@@ -134,7 +134,7 @@ export function CenterScoresScreen({ maintenanceMessage = null }: { maintenanceM
         )}
 
         <p className="caption">
-          Privacy &amp; fairness rules: Sahadev and Sahadev-Working batches are excluded from averages. Centers with fewer than 5 eligible devotees hide averages (—). “Filled X of Y” counts devotees with at least one card in the selected Monday–Sunday week.
+          Privacy &amp; fairness rules: Sahadev and Sahadev Working batches are excluded from averages. Centers with fewer than 5 eligible devotees show “Needs 5 members”. “Filled X of Y” counts devotees with at least one card in the selected Monday–Sunday week.
         </p>
       </section>
     </AppShell>

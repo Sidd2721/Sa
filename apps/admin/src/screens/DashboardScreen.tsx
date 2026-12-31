@@ -1,13 +1,10 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import {
-  BarChart3,
   Bell,
-  Clock,
   LayoutDashboard,
   LogOut,
   Menu,
   Search,
-  Send,
   Settings,
   ShieldCheck,
   Users,
@@ -36,28 +33,25 @@ type NavEntry = {
 };
 
 const NAV_ITEMS: readonly NavEntry[] = [
-  { id: 'overview', href: '/', label: 'Overview', testId: 'nav-overview', Icon: LayoutDashboard },
-  { id: 'center-scores', href: '/center-scores', label: 'Center scores', testId: 'nav-center-scores', Icon: BarChart3 },
+  { id: 'overview', href: '/', label: 'Today', testId: 'nav-overview', Icon: LayoutDashboard },
   { id: 'devotees', href: '/devotees', label: 'Devotees', testId: 'nav-devotees', Icon: Users },
-  { id: 'inactive', href: '/inactive', label: 'Inactive', testId: 'nav-inactive', Icon: Clock },
-  { id: 'access', href: '/access', label: 'Access', testId: 'nav-access', Icon: ShieldCheck },
   { id: 'updates', href: '/updates', label: 'Updates', testId: 'nav-updates', Icon: Bell },
-  { id: 'compose', href: '/compose', label: 'Compose', testId: 'nav-compose', Icon: Send },
-  { id: 'settings', href: '/settings', label: 'Settings & support', testId: 'nav-settings', Icon: Settings },
+  { id: 'access', href: '/accounts', label: 'Accounts', testId: 'nav-accounts', Icon: ShieldCheck },
+  { id: 'settings', href: '/settings', label: 'Settings', testId: 'nav-settings', Icon: Settings },
 ];
 
 const SECTION_TITLES: Record<AdminSection, string> = {
-  overview: 'Overview',
-  'center-scores': 'Center scores',
+  overview: 'Today',
+  'center-scores': 'Center averages',
   devotees: 'Devotees',
   'devotee-profile': 'Devotee profile',
   inactive: 'Inactive devotees',
-  access: 'Access & invites',
-  scoring: 'Scoring rules',
-  audit: 'Audit log',
+  access: 'Accounts',
+  scoring: 'Today',
+  audit: 'Today',
   updates: 'Updates',
-  compose: 'Compose announcement',
-  settings: 'Settings & support',
+  compose: 'New announcement',
+  settings: 'Settings',
 };
 
 function parseRoute(pathname: string): { section: AdminSection; devoteeId: string | null } {
@@ -67,7 +61,7 @@ function parseRoute(pathname: string): { section: AdminSection; devoteeId: strin
   }
   if (pathname.startsWith('/devotees')) return { section: 'devotees', devoteeId: null };
   if (pathname.startsWith('/inactive')) return { section: 'inactive', devoteeId: null };
-  if (pathname.startsWith('/access')) return { section: 'access', devoteeId: null };
+  if (pathname.startsWith('/accounts') || pathname.startsWith('/access')) return { section: 'access', devoteeId: null };
   if (pathname.startsWith('/updates')) return { section: 'updates', devoteeId: null };
   if (pathname.startsWith('/compose')) return { section: 'compose', devoteeId: null };
   if (pathname.startsWith('/settings')) return { section: 'settings', devoteeId: null };
@@ -215,7 +209,11 @@ export function DashboardScreen({
         <nav aria-label="Dashboard sections">
           <ul className="nav-list">
             {NAV_ITEMS.map((item) => {
-              const active = section === item.id || (section === 'devotee-profile' && item.id === 'devotees');
+              const active =
+                section === item.id
+                || (section === 'devotee-profile' && item.id === 'devotees')
+                || (section === 'compose' && item.id === 'updates')
+                || ((section === 'center-scores' || section === 'inactive') && item.id === 'overview');
               const Icon = item.Icon;
               return (
                 <li key={item.id}>
@@ -242,7 +240,7 @@ export function DashboardScreen({
         <div className="sidebar-user-block" data-testid="sidebar-user-block">
           <div className="sidebar-user-meta">
             <strong>{staffEmail ?? roleLabel}</strong>
-            <span className="muted">{roleLabel} · Two-factor verified</span>
+            <span className="muted">{roleLabel} · Two-step verified</span>
           </div>
           <button type="button" className="btn-ghost" onClick={onSignOut} aria-label="Sign out of staff dashboard">
             <LogOut size={18} strokeWidth={1.75} aria-hidden="true" />
@@ -292,7 +290,7 @@ export function DashboardScreen({
             />
           )}
           {section === 'access' && (
-            <AccessScreen workspace={workspace} staffRole={staffRole} />
+            <AccessScreen workspace={workspace} staffRole={staffRole} staffCenterId={staffCenterId} />
           )}
           {section === 'updates' && <UpdatesFeedScreen workspace={workspace} onNavigate={navigate} />}
           {section === 'compose' && (

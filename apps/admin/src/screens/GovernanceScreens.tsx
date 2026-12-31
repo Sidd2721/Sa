@@ -1,17 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toCsv, type DateString } from '@sadhana/shared';
+import { appBuildInfo } from '../config';
 import { BlockedBanner } from '../ui/BlockedBanner';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { RowActionMenu } from '../ui/RowActionMenu';
 import { StatePanel, WriteStateBanner } from '../ui/StatePanel';
+import { CreateAccountPanel } from './DevoteesScreens';
 import {
   adminCreateCenterOrBatchRpc,
+  adminMigrateLegacyBatchRpc,
   adminRenameBatchRpc,
   adminRenameCenterRpc,
   adminSetAppConfigRpc,
   applyRescoreRpc,
   confirmGuardianRpc,
   fetchStaffDevoteesPageRpc,
-  formatIstDateTime,
+  formatDashboardDateTime,
   previewRescoreRpc,
   rollbackRescoreRpc,
   staffActionRpc,
@@ -197,9 +201,11 @@ export function InactiveScreen({
 export function AccessScreen({
   workspace,
   staffRole = 'admin',
+  staffCenterId = null,
 }: {
   workspace: AdminWorkspaceData;
   staffRole?: 'in_charge' | 'admin';
+  staffCenterId?: string | null;
 }) {
   const { readStatus, readError, lockedReason, retry, dataset, previewMode, mutateDataset } = workspace;
   const online = useOnlineStatus();
@@ -207,14 +213,6 @@ export function AccessScreen({
   const [guardianTarget, setGuardianTarget] = useState<string>('');
   const [guardianName, setGuardianName] = useState('');
   const [guardianContact, setGuardianContact] = useState('');
-
-  const [newCenterName, setNewCenterName] = useState('');
-  const [newBatchCenter, setNewBatchCenter] = useState('');
-  const [newBatchName, setNewBatchName] = useState('');
-  const [excludeAverages, setExcludeAverages] = useState(false);
-
-  const [renameTarget, setRenameTarget] = useState<{ kind: 'center' | 'batch'; id: string; currentName: string } | null>(null);
-  const [renameValue, setRenameValue] = useState('');
 
   const [livePending, setLivePending] = useState<AdminDevoteeRow[] | null>(null);
   const [liveSuspended, setLiveSuspended] = useState<AdminDevoteeRow[] | null>(null);
@@ -237,10 +235,8 @@ export function AccessScreen({
   }, [previewMode, online, readStatus, workspace.today, dataset.devotees]);
 
   const accessWrite = useAdminWriteAction<{
-    type: 'approve' | 'guardian' | 'suspend' | 'reactivate' | 'create_center' | 'create_batch' | 'rename_center' | 'rename_batch';
+    type: 'approve' | 'guardian' | 'suspend' | 'reactivate';
     userId?: string;
-    targetId?: string;
-    name?: string;
   }>(
     previewMode,
     online,
@@ -272,43 +268,6 @@ export function AccessScreen({
           staff: curr.staff.map((s) => (s.userId === reactivateTarget.userId ? { ...s, status: 'active' } : s)),
         }));
         setReactivateTarget(null);
-      } else if (input.type === 'create_center' && newCenterName.trim()) {
-        const id = `center-${Date.now()}`;
-        mutateDataset((curr) => ({ ...curr, centers: [...curr.centers, { id, name: newCenterName.trim() }] }));
-        setNewCenterName('');
-      } else if (input.type === 'create_batch' && newBatchCenter && newBatchName.trim()) {
-        const id = `batch-${Date.now()}`;
-        mutateDataset((curr) => ({
-          ...curr,
-          batches: [...curr.batches, { id, centerId: newBatchCenter, name: newBatchName.trim(), excludeFromAverages: excludeAverages }],
-        }));
-        setNewBatchName('');
-        setExcludeAverages(false);
-      } else if (input.type === 'rename_center' && input.targetId && input.name?.trim()) {
-        const nextName = input.name.trim();
-        const cid = input.targetId;
-        mutateDataset((curr) => ({
-          ...curr,
-          centers: curr.centers.map((c) => (c.id === cid ? { ...c, name: nextName } : c)),
-          devotees: curr.devotees.map((d) => (d.centerId === cid ? { ...d, centerName: nextName } : d)),
-          staff: curr.staff.map((s) => (s.centerId === cid ? { ...s, centerName: nextName } : s)),
-          centerStats: curr.centerStats.map((cs) => (cs.centerId === cid ? { ...cs, centerName: nextName } : cs)),
-          inactiveRows: curr.inactiveRows.map((ir) => (ir.centerId === cid ? { ...ir, centerName: nextName } : ir)),
-        }));
-        setRenameTarget(null);
-        setRenameValue('');
-      } else if (input.type === 'rename_batch' && input.targetId && input.name?.trim()) {
-        const nextName = input.name.trim();
-        const bid = input.targetId;
-        mutateDataset((curr) => ({
-          ...curr,
-          batches: curr.batches.map((b) => (b.id === bid ? { ...b, name: nextName } : b)),
-          devotees: curr.devotees.map((d) => (d.batchId === bid ? { ...d, batchName: nextName } : d)),
-          scoringRules: curr.scoringRules.map((sr) => (sr.batchId === bid ? { ...sr, batchName: nextName } : sr)),
-          inactiveRows: curr.inactiveRows.map((ir) => (ir.batchId === bid ? { ...ir, batchName: nextName } : ir)),
-        }));
-        setRenameTarget(null);
-        setRenameValue('');
       }
     },
     async (input) => {
@@ -325,26 +284,6 @@ export function AccessScreen({
       } else if (input.type === 'reactivate' && reactivateTarget) {
         await staffReactivateRpc(reactivateTarget.userId);
         setReactivateTarget(null);
-      } else if (input.type === 'create_center' && newCenterName.trim()) {
-        await adminCreateCenterOrBatchRpc({ kind: 'center', name: newCenterName });
-        setNewCenterName('');
-      } else if (input.type === 'create_batch' && newBatchCenter && newBatchName.trim()) {
-        await adminCreateCenterOrBatchRpc({
-          kind: 'batch',
-          name: newBatchName,
-          centerId: newBatchCenter,
-          excludeFromAverages: excludeAverages,
-        });
-        setNewBatchName('');
-        setExcludeAverages(false);
-      } else if (input.type === 'rename_center' && input.targetId && input.name) {
-        await adminRenameCenterRpc(input.targetId, input.name);
-        setRenameTarget(null);
-        setRenameValue('');
-      } else if (input.type === 'rename_batch' && input.targetId && input.name) {
-        await adminRenameBatchRpc(input.targetId, input.name);
-        setRenameTarget(null);
-        setRenameValue('');
       }
       retry();
       return true;
@@ -358,10 +297,12 @@ export function AccessScreen({
     <section className="stack" aria-labelledby="access-heading" data-testid="screen-access">
       <div className="page-header">
         <div>
-          <h1 id="access-heading">Access &amp; governance</h1>
-          <p className="muted">Pending approvals, guardian consent verification, staff roles, authenticator status, centers, and batches.</p>
+          <h1 id="access-heading">Accounts</h1>
+          <p className="muted">Create devotee accounts with a one-time temporary password, review pending approvals, and manage account access.</p>
         </div>
       </div>
+
+      <CreateAccountPanel workspace={workspace} staffRole={staffRole} staffCenterId={staffCenterId} />
 
       <WriteStateBanner state={accessWrite.state} error={accessWrite.error} testIdPrefix="access-write" />
 
@@ -370,7 +311,7 @@ export function AccessScreen({
         error={readError}
         lockedReason={lockedReason}
         retry={retry}
-        emptyTitle="Access directory unavailable"
+        emptyTitle="Accounts unavailable"
         emptyMessage="No pending approvals or staff records were found."
       >
         <div className="card stack">
@@ -405,14 +346,19 @@ export function AccessScreen({
                       >
                         Approve
                       </button>
-                      <button
-                        type="button"
-                        className="btn-danger"
-                        data-testid={`suspend-${person.userId}`}
-                        onClick={() => setSuspendTarget({ userId: person.userId, name: person.displayName, email: person.email, currentStatus: person.status })}
-                      >
-                        Suspend
-                      </button>
+                      <RowActionMenu
+                        label={`Actions for ${person.displayName || person.email}`}
+                        testId={`account-row-menu-${person.userId}`}
+                        actions={[
+                          {
+                            id: 'suspend',
+                            label: 'Suspend account',
+                            testId: `suspend-${person.userId}`,
+                            danger: true,
+                            onSelect: () => setSuspendTarget({ userId: person.userId, name: person.displayName, email: person.email, currentStatus: person.status }),
+                          },
+                        ]}
+                      />
                     </div>
                   </article>
                 );
@@ -455,14 +401,18 @@ export function AccessScreen({
                     <strong>{person.displayName}</strong> <span className="mono muted">({person.email})</span>
                     <p className="muted" style={{ margin: 0 }}>{person.centerName || 'No center'} · {person.batchName || 'No batch'}</p>
                   </div>
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    data-testid={`reactivate-${person.userId}`}
-                    onClick={() => setReactivateTarget({ userId: person.userId, name: person.displayName, email: person.email })}
-                  >
-                    Reactivate
-                  </button>
+                  <RowActionMenu
+                    label={`Actions for ${person.displayName || person.email}`}
+                    testId={`suspended-row-menu-${person.userId}`}
+                    actions={[
+                      {
+                        id: 'reactivate',
+                        label: 'Reactivate account',
+                        testId: `reactivate-${person.userId}`,
+                        onSelect: () => setReactivateTarget({ userId: person.userId, name: person.displayName, email: person.email }),
+                      },
+                    ]}
+                  />
                 </article>
               ))}
             </div>
@@ -498,23 +448,24 @@ export function AccessScreen({
                         <td className="mono">{member.accessUntil ?? 'No expiry'}</td>
                         <td><span className="badge badge-neutral">{member.status}</span></td>
                         <td>
-                          {member.status === 'suspended' ? (
-                            <button
-                              type="button"
-                              className="btn-primary"
-                              onClick={() => setReactivateTarget({ userId: member.userId, name: member.fullName, email: member.email })}
-                            >
-                              Reactivate
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn-danger"
-                              onClick={() => setSuspendTarget({ userId: member.userId, name: member.fullName, email: member.email, currentStatus: member.status })}
-                            >
-                              Suspend
-                            </button>
-                          )}
+                          <RowActionMenu
+                            label={`Actions for ${member.fullName}`}
+                            testId={`staff-row-menu-${member.userId}`}
+                            actions={[
+                              member.status === 'suspended'
+                                ? {
+                                    id: 'reactivate',
+                                    label: 'Reactivate account',
+                                    onSelect: () => setReactivateTarget({ userId: member.userId, name: member.fullName, email: member.email }),
+                                  }
+                                : {
+                                    id: 'suspend',
+                                    label: 'Suspend account',
+                                    danger: true,
+                                    onSelect: () => setSuspendTarget({ userId: member.userId, name: member.fullName, email: member.email, currentStatus: member.status }),
+                                  },
+                            ]}
+                          />
                         </td>
                       </tr>
                     ))}
@@ -532,195 +483,30 @@ export function AccessScreen({
                     <p className="muted" style={{ margin: 0 }}>
                       {member.centerName} · Authenticator: {member.totpEnrolled ? 'Enrolled' : 'Setup needed'} · Access until: {member.accessUntil ?? 'No expiry'}
                     </p>
-                    {member.status === 'suspended' ? (
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        onClick={() => setReactivateTarget({ userId: member.userId, name: member.fullName, email: member.email })}
-                      >
-                        Reactivate
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn-danger"
-                        onClick={() => setSuspendTarget({ userId: member.userId, name: member.fullName, email: member.email, currentStatus: member.status })}
-                      >
-                        Suspend
-                      </button>
-                    )}
+                    <RowActionMenu
+                      label={`Actions for ${member.fullName}`}
+                      testId={`staff-mobile-menu-${member.userId}`}
+                      actions={[
+                        member.status === 'suspended'
+                          ? {
+                              id: 'reactivate',
+                              label: 'Reactivate account',
+                              onSelect: () => setReactivateTarget({ userId: member.userId, name: member.fullName, email: member.email }),
+                            }
+                          : {
+                              id: 'suspend',
+                              label: 'Suspend account',
+                              danger: true,
+                              onSelect: () => setSuspendTarget({ userId: member.userId, name: member.fullName, email: member.email, currentStatus: member.status }),
+                            },
+                      ]}
+                    />
                   </article>
                 ))}
               </div>
             </>
           )}
         </div>
-
-        {staffRole === 'admin' && (
-          <div className="stack">
-            <div className="grid-two">
-              <form
-                className="card stack"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void accessWrite.run({ type: 'create_center' });
-                }}
-              >
-                <h2>Create center (admin only)</h2>
-                <label className="field">
-                  Center name
-                  <input required minLength={2} maxLength={120} value={newCenterName} onChange={(e) => setNewCenterName(e.target.value)} placeholder="e.g. Bengaluru Center" />
-                </label>
-                <button type="submit" className="btn-primary" data-testid="create-center-submit" disabled={newCenterName.trim().length < 2 || accessWrite.state === 'saving'}>
-                  Create center
-                </button>
-              </form>
-
-              <form
-                className="card stack"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void accessWrite.run({ type: 'create_batch' });
-                }}
-              >
-                <h2>Create batch (admin only)</h2>
-                <label className="field">
-                  Center
-                  <select value={newBatchCenter} onChange={(e) => setNewBatchCenter(e.target.value)} required>
-                    <option value="">Select center</option>
-                    {dataset.centers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
-                </label>
-                <label className="field">
-                  Batch name
-                  <input required minLength={2} maxLength={120} value={newBatchName} onChange={(e) => setNewBatchName(e.target.value)} placeholder="e.g. Youth Batch" />
-                </label>
-                <label className="checkbox-field">
-                  <input type="checkbox" checked={excludeAverages} onChange={(e) => setExcludeAverages(e.target.checked)} />
-                  Exclude from center averages (Sahadev / Sahadev-Working only)
-                </label>
-                <button type="submit" className="btn-primary" data-testid="create-batch-submit" disabled={!newBatchCenter || newBatchName.trim().length < 2 || accessWrite.state === 'saving'}>
-                  Create batch
-                </button>
-              </form>
-            </div>
-
-            <div className="card stack" data-testid="org-rename-panel">
-              <div>
-                <h2>Rename centers &amp; batches (admin only)</h2>
-                <p className="muted" style={{ margin: 0 }}>
-                  Rename existing centers or batches (for example, replacing TEST names before client handover). All renames are recorded in the audit log.
-                </p>
-              </div>
-
-              {renameTarget && (
-                <form
-                  className="card-subtle filter-bar"
-                  data-testid="rename-org-form"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void accessWrite.run({
-                      type: renameTarget.kind === 'center' ? 'rename_center' : 'rename_batch',
-                      targetId: renameTarget.id,
-                      name: renameValue,
-                    });
-                  }}
-                >
-                  <label className="field">
-                    New {renameTarget.kind} name (was &ldquo;{renameTarget.currentName}&rdquo;)
-                    <input
-                      type="text"
-                      data-testid="rename-org-input"
-                      required
-                      minLength={2}
-                      maxLength={80}
-                      value={renameValue}
-                      onChange={(e) => setRenameValue(e.target.value)}
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    className="btn-primary"
-                    data-testid="rename-org-save"
-                    disabled={renameValue.trim().length < 2 || accessWrite.state === 'saving'}
-                  >
-                    {accessWrite.state === 'saving' ? 'Saving…' : 'Save name'}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="rename-org-cancel"
-                    onClick={() => {
-                      setRenameTarget(null);
-                      setRenameValue('');
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </form>
-              )}
-
-              <div className="grid-two">
-                <div className="stack">
-                  <h3>Centers ({dataset.centers.length})</h3>
-                  {dataset.centers.length === 0 ? (
-                    <p className="muted">No centers configured.</p>
-                  ) : (
-                    <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-                      {dataset.centers.map((center) => (
-                        <li key={center.id} className="card-subtle row-wrap" style={{ justifyContent: 'space-between' }}>
-                          <strong>{center.name}</strong>
-                          <button
-                            type="button"
-                            data-testid={`rename-center-open-${center.id}`}
-                            onClick={() => {
-                              setRenameTarget({ kind: 'center', id: center.id, currentName: center.name });
-                              setRenameValue(center.name);
-                            }}
-                          >
-                            Rename
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                <div className="stack">
-                  <h3>Batches ({dataset.batches.length})</h3>
-                  {dataset.batches.length === 0 ? (
-                    <p className="muted">No batches configured.</p>
-                  ) : (
-                    <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-                      {dataset.batches.map((batch) => {
-                        const centerName = dataset.centers.find((c) => c.id === batch.centerId)?.name ?? 'Center';
-                        return (
-                          <li key={batch.id} className="card-subtle row-wrap" style={{ justifyContent: 'space-between' }}>
-                            <div>
-                              <strong>{batch.name}</strong>
-                              <span className="muted" style={{ display: 'block' }}>
-                                {centerName}{batch.excludeFromAverages ? ' · Excluded from averages' : ''}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              data-testid={`rename-batch-open-${batch.id}`}
-                              onClick={() => {
-                                setRenameTarget({ kind: 'batch', id: batch.id, currentName: batch.name });
-                                setRenameValue(batch.name);
-                              }}
-                            >
-                              Rename
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
       </StatePanel>
 
       <ConfirmDialog
@@ -732,7 +518,7 @@ export function AccessScreen({
             ? [
                 `Account status changes from "${suspendTarget.currentStatus}" to "suspended".`,
                 'User will be blocked from dashboard and daily card actions.',
-                'Action will be recorded in the append-only audit log.',
+                'Existing access ends cleanly.',
               ]
             : []
         }
@@ -750,7 +536,6 @@ export function AccessScreen({
         changes={[
           'Account status changes to "active".',
           'User regains access to their center and daily cards.',
-          'Action will be recorded in the append-only audit log.',
         ]}
         confirmLabel="Reactivate account"
         danger={false}
@@ -760,6 +545,342 @@ export function AccessScreen({
         onConfirm={() => void accessWrite.run({ type: 'reactivate' })}
       />
     </section>
+  );
+}
+
+function CentersAndBatchesPanel({
+  workspace,
+  staffRole = 'admin',
+}: {
+  workspace: AdminWorkspaceData;
+  staffRole?: 'in_charge' | 'admin';
+}) {
+  const { dataset, previewMode, retry, mutateDataset } = workspace;
+  const online = useOnlineStatus();
+
+  const [newCenterName, setNewCenterName] = useState('');
+  const [newBatchCenter, setNewBatchCenter] = useState('');
+  const [newBatchName, setNewBatchName] = useState('');
+  const [excludeAverages, setExcludeAverages] = useState(false);
+  const [renameTarget, setRenameTarget] = useState<{ kind: 'center' | 'batch'; id: string; currentName: string } | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [fromBatchId, setFromBatchId] = useState('');
+  const [toBatchId, setToBatchId] = useState('');
+  const [migrateFromDate, setMigrateFromDate] = useState<DateString>('2026-12-28');
+  const [migrateStatus, setMigrateStatus] = useState<string | null>(null);
+
+  const orgWrite = useAdminWriteAction<{
+    type: 'create_center' | 'create_batch' | 'rename_center' | 'rename_batch' | 'migrate_batch';
+    targetId?: string;
+    name?: string;
+  }>(
+    previewMode,
+    online,
+    (input) => {
+      if (input.type === 'create_center' && newCenterName.trim()) {
+        const id = `center-${Date.now()}`;
+        mutateDataset((curr) => ({ ...curr, centers: [...curr.centers, { id, name: newCenterName.trim() }] }));
+        setNewCenterName('');
+      } else if (input.type === 'create_batch' && newBatchCenter && newBatchName.trim()) {
+        const id = `batch-${Date.now()}`;
+        mutateDataset((curr) => ({
+          ...curr,
+          batches: [...curr.batches, { id, centerId: newBatchCenter, name: newBatchName.trim(), excludeFromAverages: excludeAverages }],
+        }));
+        setNewBatchName('');
+        setExcludeAverages(false);
+      } else if (input.type === 'rename_center' && input.targetId && input.name?.trim()) {
+        const nextName = input.name.trim();
+        const cid = input.targetId;
+        mutateDataset((curr) => ({
+          ...curr,
+          centers: curr.centers.map((c) => (c.id === cid ? { ...c, name: nextName } : c)),
+          devotees: curr.devotees.map((d) => (d.centerId === cid ? { ...d, centerName: nextName } : d)),
+          staff: curr.staff.map((s) => (s.centerId === cid ? { ...s, centerName: nextName } : s)),
+          centerStats: curr.centerStats.map((cs) => (cs.centerId === cid ? { ...cs, centerName: nextName } : cs)),
+          inactiveRows: curr.inactiveRows.map((ir) => (ir.centerId === cid ? { ...ir, centerName: nextName } : ir)),
+        }));
+        setRenameTarget(null);
+        setRenameValue('');
+      } else if (input.type === 'rename_batch' && input.targetId && input.name?.trim()) {
+        const nextName = input.name.trim();
+        const bid = input.targetId;
+        mutateDataset((curr) => ({
+          ...curr,
+          batches: curr.batches.map((b) => (b.id === bid ? { ...b, name: nextName } : b)),
+          devotees: curr.devotees.map((d) => (d.batchId === bid ? { ...d, batchName: nextName } : d)),
+          scoringRules: curr.scoringRules.map((sr) => (sr.batchId === bid ? { ...sr, batchName: nextName } : sr)),
+          inactiveRows: curr.inactiveRows.map((ir) => (ir.batchId === bid ? { ...ir, batchName: nextName } : ir)),
+        }));
+        setRenameTarget(null);
+        setRenameValue('');
+      } else if (input.type === 'migrate_batch' && fromBatchId && toBatchId) {
+        const toBatch = dataset.batches.find((b) => b.id === toBatchId);
+        let moved = 0;
+        mutateDataset((curr) => ({
+          ...curr,
+          devotees: curr.devotees.map((d) => {
+            if (d.batchId !== fromBatchId) return d;
+            moved += 1;
+            return { ...d, batchId: toBatchId, batchName: toBatch?.name ?? d.batchName };
+          }),
+        }));
+        setMigrateStatus(`Moved ${moved} member(s) effective ${migrateFromDate}.`);
+      }
+    },
+    async (input) => {
+      if (input.type === 'create_center' && newCenterName.trim()) {
+        await adminCreateCenterOrBatchRpc({ kind: 'center', name: newCenterName });
+        setNewCenterName('');
+      } else if (input.type === 'create_batch' && newBatchCenter && newBatchName.trim()) {
+        await adminCreateCenterOrBatchRpc({
+          kind: 'batch',
+          name: newBatchName,
+          centerId: newBatchCenter,
+          excludeFromAverages: excludeAverages,
+        });
+        setNewBatchName('');
+        setExcludeAverages(false);
+      } else if (input.type === 'rename_center' && input.targetId && input.name) {
+        await adminRenameCenterRpc(input.targetId, input.name);
+        setRenameTarget(null);
+        setRenameValue('');
+      } else if (input.type === 'rename_batch' && input.targetId && input.name) {
+        await adminRenameBatchRpc(input.targetId, input.name);
+        setRenameTarget(null);
+        setRenameValue('');
+      } else if (input.type === 'migrate_batch' && fromBatchId && toBatchId) {
+        const res = await adminMigrateLegacyBatchRpc({ fromBatchId, toBatchId, fromDate: migrateFromDate });
+        setMigrateStatus(`Moved ${res.migratedCount} member(s) effective ${migrateFromDate}.`);
+      }
+      retry();
+      return true;
+    },
+  );
+
+  if (staffRole !== 'admin') return null;
+
+  return (
+    <div className="stack" data-testid="centers-batches-panel">
+      <WriteStateBanner state={orgWrite.state} error={orgWrite.error} testIdPrefix="org-write" />
+      <div className="grid-two">
+        <form
+          className="card stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void orgWrite.run({ type: 'create_center' });
+          }}
+        >
+          <h2>Create center</h2>
+          <label className="field">
+            Center name
+            <input required minLength={2} maxLength={120} value={newCenterName} onChange={(e) => setNewCenterName(e.target.value)} placeholder="e.g. Bengaluru Center" />
+          </label>
+          <button type="submit" className="btn-primary" data-testid="create-center-submit" disabled={newCenterName.trim().length < 2 || orgWrite.state === 'saving'}>
+            Create center
+          </button>
+        </form>
+
+        <form
+          className="card stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void orgWrite.run({ type: 'create_batch' });
+          }}
+        >
+          <h2>Create batch</h2>
+          <label className="field">
+            Center
+            <select value={newBatchCenter} onChange={(e) => setNewBatchCenter(e.target.value)} required>
+              <option value="">Select center</option>
+              {dataset.centers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+          <label className="field">
+            Batch name
+            <input required minLength={2} maxLength={120} value={newBatchName} onChange={(e) => setNewBatchName(e.target.value)} placeholder="e.g. Youth Batch" />
+          </label>
+          <label className="checkbox-field">
+            <input type="checkbox" checked={excludeAverages} onChange={(e) => setExcludeAverages(e.target.checked)} />
+            Exclude from center averages (Sahadev / Sahadev Working only)
+          </label>
+          <button type="submit" className="btn-primary" data-testid="create-batch-submit" disabled={!newBatchCenter || newBatchName.trim().length < 2 || orgWrite.state === 'saving'}>
+            Create batch
+          </button>
+        </form>
+      </div>
+
+      <div className="card stack" data-testid="org-rename-panel">
+        <div>
+          <h2>Rename centers &amp; batches</h2>
+          <p className="muted" style={{ margin: 0 }}>
+            Manage existing centers and batches in your organization.
+          </p>
+        </div>
+
+        {renameTarget && (
+          <form
+            className="card-subtle filter-bar"
+            data-testid="rename-org-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void orgWrite.run({
+                type: renameTarget.kind === 'center' ? 'rename_center' : 'rename_batch',
+                targetId: renameTarget.id,
+                name: renameValue,
+              });
+            }}
+          >
+            <label className="field">
+              New {renameTarget.kind} name (was &ldquo;{renameTarget.currentName}&rdquo;)
+              <input
+                type="text"
+                data-testid="rename-org-input"
+                required
+                minLength={2}
+                maxLength={80}
+                value={renameValue}
+                onChange={(e) => setRenameValue(e.target.value)}
+              />
+            </label>
+            <button
+              type="submit"
+              className="btn-primary"
+              data-testid="rename-org-save"
+              disabled={renameValue.trim().length < 2 || orgWrite.state === 'saving'}
+            >
+              {orgWrite.state === 'saving' ? 'Saving…' : 'Save name'}
+            </button>
+            <button
+              type="button"
+              data-testid="rename-org-cancel"
+              onClick={() => {
+                setRenameTarget(null);
+                setRenameValue('');
+              }}
+            >
+              Cancel
+            </button>
+          </form>
+        )}
+
+        <div className="grid-two">
+          <div className="stack">
+            <h3>Centers ({dataset.centers.length})</h3>
+            {dataset.centers.length === 0 ? (
+              <p className="muted">No centers configured.</p>
+            ) : (
+              <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+                {dataset.centers.map((center) => (
+                  <li key={center.id} className="card-subtle row-wrap" style={{ justifyContent: 'space-between' }}>
+                    <strong>{center.name}</strong>
+                    <button
+                      type="button"
+                      data-testid={`rename-center-open-${center.id}`}
+                      onClick={() => {
+                        setRenameTarget({ kind: 'center', id: center.id, currentName: center.name });
+                        setRenameValue(center.name);
+                      }}
+                    >
+                      Rename
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="stack">
+            <h3>Batches ({dataset.batches.length})</h3>
+            {dataset.batches.length === 0 ? (
+              <p className="muted">No batches configured.</p>
+            ) : (
+              <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+                {dataset.batches.map((batch) => {
+                  const centerName = dataset.centers.find((c) => c.id === batch.centerId)?.name ?? 'Center';
+                  return (
+                    <li key={batch.id} className="card-subtle row-wrap" style={{ justifyContent: 'space-between' }}>
+                      <div>
+                        <strong>{batch.name}</strong>
+                        <span className="muted" style={{ display: 'block' }}>
+                          {centerName}{batch.excludeFromAverages ? ' · Excluded from averages' : ''}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid={`rename-batch-open-${batch.id}`}
+                        onClick={() => {
+                          setRenameTarget({ kind: 'batch', id: batch.id, currentName: batch.name });
+                          setRenameValue(batch.name);
+                        }}
+                      >
+                        Rename
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <form
+        className="card stack"
+        data-testid="migrate-legacy-batch-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void orgWrite.run({ type: 'migrate_batch' });
+        }}
+      >
+        <div>
+          <h2>Migrate batch members</h2>
+          <p className="muted" style={{ margin: 0 }}>
+            Move devotees from a legacy batch into one of the ten official batches within the same center.
+          </p>
+        </div>
+        <div className="filter-bar">
+          <label className="field">
+            From batch
+            <select data-testid="migrate-from-batch" value={fromBatchId} onChange={(e) => { setFromBatchId(e.target.value); setToBatchId(''); }} required>
+              <option value="">Select source batch</option>
+              {dataset.batches.map((b) => {
+                const cname = dataset.centers.find((c) => c.id === b.centerId)?.name ?? '';
+                return <option key={b.id} value={b.id}>{cname ? `${cname} — ${b.name}` : b.name}</option>;
+              })}
+            </select>
+          </label>
+          <label className="field">
+            To batch (same center)
+            <select data-testid="migrate-to-batch" value={toBatchId} onChange={(e) => setToBatchId(e.target.value)} required>
+              <option value="">Select target batch</option>
+              {dataset.batches
+                .filter((b) => {
+                  if (!fromBatchId) return true;
+                  const src = dataset.batches.find((x) => x.id === fromBatchId);
+                  return !src || (b.centerId === src.centerId && b.id !== fromBatchId);
+                })
+                .map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+            </select>
+          </label>
+          <label className="field">
+            Effective from
+            <input type="date" data-testid="migrate-from-date" value={migrateFromDate} onChange={(e) => setMigrateFromDate(e.target.value as DateString)} required />
+          </label>
+          <button
+            type="submit"
+            className="btn-primary"
+            data-testid="migrate-batch-submit"
+            disabled={!fromBatchId || !toBatchId || fromBatchId === toBatchId || orgWrite.state === 'saving'}
+          >
+            {orgWrite.state === 'saving' ? 'Migrating…' : 'Migrate members'}
+          </button>
+        </div>
+        {migrateStatus && <p className="muted" role="status" data-testid="migrate-batch-status">{migrateStatus}</p>}
+      </form>
+    </div>
   );
 }
 
@@ -1092,7 +1213,7 @@ export function AuditLogScreen({ workspace }: { workspace: AdminWorkspaceData })
                 <tbody>
                   {filtered.map((row) => (
                     <tr key={row.id}>
-                      <td className="mono">{formatIstDateTime(row.createdAt)}</td>
+                      <td className="mono">{formatDashboardDateTime(row.createdAt)}</td>
                       <td className="mono">{row.actorLabel}</td>
                       <td><span className="badge badge-neutral">{row.action}</span></td>
                       <td className="mono">{row.targetLabel}</td>
@@ -1107,7 +1228,7 @@ export function AuditLogScreen({ workspace }: { workspace: AdminWorkspaceData })
                 <article className="card-subtle stack" key={row.id}>
                   <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
                     <span className="badge badge-neutral">{row.action}</span>
-                    <span className="mono muted">{formatIstDateTime(row.createdAt)}</span>
+                    <span className="mono muted">{formatDashboardDateTime(row.createdAt)}</span>
                   </div>
                   <p className="mono" style={{ margin: 0 }}>Actor: {row.actorLabel}</p>
                   <p className="mono muted" style={{ margin: 0 }}>Target: {row.targetLabel} · {row.detailSummary}</p>
@@ -1225,10 +1346,13 @@ export function SettingsSupportScreen({
     <section className="stack" aria-labelledby="settings-heading" data-testid="screen-settings">
       <div className="page-header">
         <div>
-          <h1 id="settings-heading">Settings &amp; support</h1>
-          <p className="muted">Support code lookup, runtime safety switches, and current platform scope.</p>
+          <h1 id="settings-heading">Settings</h1>
+          <p className="muted">Centers and batches, support code lookup, safety switches, and build details.</p>
         </div>
+        <span className="badge badge-warn" data-testid="scores-being-confirmed-badge">Scores being confirmed</span>
       </div>
+
+      <CentersAndBatchesPanel workspace={workspace} staffRole={staffRole} />
 
       <div className="card stack" data-testid="support-lookup-card">
         <h2>Support code lookup</h2>
@@ -1359,12 +1483,15 @@ export function SettingsSupportScreen({
       )}
 
       <div className="card stack" data-testid="admin-known-limits">
-        <h2>Dashboard information &amp; current limits</h2>
-        <p className="muted" style={{ margin: 0 }}>Dashboard version: 1.0.0 · Environment: {import.meta.env.VITE_SADHANA_ENV === 'live' ? 'Live' : 'Test'}</p>
+        <h2>About this dashboard</h2>
+        <p className="muted" data-testid="settings-version-info" style={{ margin: 0 }}>
+          Version: {appBuildInfo.version} · Build commit: <code className="mono">{appBuildInfo.commit}</code> ·{' '}
+          <a href="/version.json" target="_blank" rel="noopener noreferrer">version.json</a>
+        </p>
         <ul style={{ margin: 0, paddingLeft: '1.25rem' }}>
-          <li>Provisional scores: official chart pending.</li>
-          <li>Syllabus tracking is hidden until official syllabus lists are published.</li>
-          <li>Announcements support plain text and https:// links only (no media upload).</li>
+          <li>Wake times and chanting rounds are recorded while marks are being confirmed.</li>
+          <li>Syllabus tracking and media uploads are hidden.</li>
+          <li>Announcements support plain text and https:// links only.</li>
           <li>English interface only; no devotee data is stored offline in this browser.</li>
         </ul>
       </div>

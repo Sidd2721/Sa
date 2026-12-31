@@ -1,7 +1,7 @@
-import { reportClientError } from '@sadhana/shared';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { reportMobileError } from './auth/errorReporter';
 import { APP_VERSION } from './config';
 import { registerServiceWorker } from './ui/swUpdate';
 
@@ -15,7 +15,7 @@ function readSupportCode(): string | null {
 
 if (typeof window !== 'undefined') {
   window.addEventListener('error', (event) => {
-    reportClientError(event.error ?? event.message, {
+    reportMobileError(event.error ?? event.message, {
       appVersion: APP_VERSION,
       supportCode: readSupportCode(),
       source: 'mobile.window.error',
@@ -23,7 +23,7 @@ if (typeof window !== 'undefined') {
   });
 
   window.addEventListener('unhandledrejection', (event) => {
-    reportClientError(event.reason, {
+    reportMobileError(event.reason, {
       appVersion: APP_VERSION,
       supportCode: readSupportCode(),
       source: 'mobile.unhandledrejection',

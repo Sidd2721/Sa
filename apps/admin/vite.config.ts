@@ -1,7 +1,37 @@
 import fs from 'node:fs';
+import { execSync } from 'node:child_process';
 import path from 'node:path';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+
+function resolveBuildMetadata(env: Record<string, string>): { version: string; commit: string } {
+  let version = '0.1.0';
+  try {
+    const pkgPath = path.resolve(__dirname, 'package.json');
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
+    if (pkg.version) version = pkg.version;
+  } catch {
+    // fallback version
+  }
+  const envCommit = (
+    env.VITE_GIT_COMMIT
+    ?? process.env.VITE_GIT_COMMIT
+    ?? env.VITE_BUILD_COMMIT
+    ?? process.env.VITE_BUILD_COMMIT
+    ?? process.env.VERCEL_GIT_COMMIT_SHA
+    ?? process.env.GITHUB_SHA
+    ?? ''
+  ).trim();
+  let commit = envCommit ? envCommit.slice(0, 7) : '';
+  if (!commit) {
+    try {
+      commit = execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString('utf8').trim();
+    } catch {
+      commit = 'local';
+    }
+  }
+  return { version, commit: commit || 'local' };
+}
 
 function assertNoTestOnlyRulesInLive(mode: string, env: Record<string, string>) {
   const runtime = (env.VITE_SADHANA_ENV ?? process.env.VITE_SADHANA_ENV ?? 'test').trim().toLowerCase();
@@ -32,10 +62,32 @@ function assertNoTestOnlyRulesInLive(mode: string, env: Record<string, string>) 
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   assertNoTestOnlyRulesInLive(mode, env);
+  const buildMeta = resolveBuildMetadata(env);
+  const versionPayload = JSON.stringify({
+    app: 'sadhana-admin',
+    version: buildMeta.version,
+    commit: buildMeta.commit,
+  });
 
   return {
     plugins: [
       react(),
+      {
+        name: 'emit-admin-version-json',
+        configureServer(server) {
+          server.middlewares.use('/version.json', (_req, res) => {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.end(versionPayload);
+          });
+        },
+        generateBundle() {
+          this.emitFile({
+            type: 'asset',
+            fileName: 'version.json',
+            source: versionPayload,
+          });
+        },
+      },
       {
         name: 'strip-test-only-preview',
         apply: 'build',
@@ -55,6 +107,8 @@ export default defineConfig(({ command, mode }) => {
     ],
     define: {
       __ADMIN_BUILD_PROD__: JSON.stringify(command === 'build'),
+      __ADMIN_APP_VERSION__: JSON.stringify(buildMeta.version),
+      __ADMIN_GIT_COMMIT__: JSON.stringify(buildMeta.commit),
     },
     build: {
       rollupOptions: {

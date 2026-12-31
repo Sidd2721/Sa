@@ -354,7 +354,7 @@ export function GateScreen({
             />
             <span className="check-row__text">
               <strong>Allow evening reminders (optional)</strong>
-              <span className="muted">Reminders at 7:00 PM, 9:00 PM, and 10:30 PM IST when today’s card is incomplete.</span>
+              <span className="muted">Reminders at 7:00 PM, 9:00 PM, and 10:30 PM when today’s card is incomplete.</span>
             </span>
           </label>
 
@@ -698,7 +698,7 @@ export function GateScreen({
             <span className="check-row__text">
               <strong>Daily card reminders</strong>
               <span className="muted">
-                Sent at 7:00 PM, 9:00 PM, and 10:30 PM IST only if today’s card is not yet marked complete.
+                Sent at 7:00 PM, 9:00 PM, and 10:30 PM only if today’s card is not yet marked complete.
               </span>
             </span>
           </label>

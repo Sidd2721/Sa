@@ -102,17 +102,17 @@ export function CalendarScreen({ maintenanceMessage = null }: { maintenanceMessa
   return (
     <AppShell
       title="Calendar"
-      subtitle="Monday – Sunday (IST)"
+      subtitle="Monday – Sunday"
       showBack
-      backTo="/"
+      backTo="/progress"
       showNav
-      activeTab="today"
+      activeTab="week"
       isOffline={isOffline}
       maintenanceMessage={maintenanceMessage}
       mainTestId="screen-calendar"
     >
       {(session.status === 'loading' || calendar.status === 'loading') && (
-        <StatePanel kind="loading" title="Loading calendar" message="Preparing your IST calendar…" />
+        <StatePanel kind="loading" title="Loading calendar" message="Preparing your calendar…" />
       )}
 
       {(session.status === 'error' || calendar.status === 'error') && (
@@ -135,15 +135,15 @@ export function CalendarScreen({ maintenanceMessage = null }: { maintenanceMessa
         />
       )}
 
-      <div className="banner banner--warning" data-testid="calendar-scoring-provisional" role="status">
+      <section className="card card--compact" data-testid="calendar-scoring-confirmed" role="status">
         <div className="row-between">
-          <strong>Provisional scores: official chart pending</strong>
-          <span className="badge badge--gold">Provisional</span>
+          <strong>Calendar overview</strong>
+          <span className="badge badge--gold">Scores being confirmed</span>
         </div>
         <p className="caption">
-          Card completion and streak status are live; numerical marks appear once the official batch chart is published.
+          Daily marks show sleep, day rest, and morning program; wake and chanting remain marks pending.
         </p>
-      </div>
+      </section>
 
       <section className="card calendar-card" aria-label="Monthly sadhana calendar">
         <div className="row-between" style={{ paddingInline: '6px' }}>
@@ -171,67 +171,83 @@ export function CalendarScreen({ maintenanceMessage = null }: { maintenanceMessa
         </div>
 
         <div className="calendar-grid" role="grid" aria-label={monthTitle(viewYear, viewMonth)}>
-          {WEEKDAYS.map((day) => (
-            <div key={day} className="calendar-weekday" role="columnheader">
-              {day}
+          <div style={{ display: 'contents' }} role="row">
+            {WEEKDAYS.map((day) => (
+              <div key={day} className="calendar-weekday" role="columnheader">
+                {day}
+              </div>
+            ))}
+          </div>
+          {Array.from({ length: Math.ceil(cells.length / 7) }, (_, rowIndex) => (
+            <div key={`row-${rowIndex}`} style={{ display: 'contents' }} role="row">
+              {cells.slice(rowIndex * 7, rowIndex * 7 + 7).map((dateStr, colIdx) => {
+                if (!dateStr) {
+                  return <div key={`empty-${rowIndex}-${colIdx}`} role="gridcell" aria-hidden="true" />;
+                }
+                const queued = queuedMap.get(dateStr)?.payload;
+                const server = serverCardMap.get(dateStr);
+                const past = dateStr < todayIst;
+                const future = dateStr > todayIst;
+                const dayNum = Number(dateStr.slice(8, 10));
+                const isComplete = server?.complete || queued?.markComplete;
+                const isDraft = Boolean((server && !server.complete) || (queued && !queued.markComplete));
+
+                const statusClass = isComplete
+                  ? 'calendar-day--complete'
+                  : isDraft
+                    ? 'calendar-day--partial'
+                    : future
+                      ? 'calendar-day--future'
+                      : past
+                        ? 'calendar-day--missed'
+                        : '';
+
+                const readableLabel = new Intl.DateTimeFormat('en-GB', {
+                  weekday: 'long',
+                  day: 'numeric',
+                  month: 'long',
+                  year: 'numeric',
+                  timeZone: 'UTC',
+                }).format(new Date(`${dateStr}T00:00:00.000Z`));
+
+                const stateLabel = isComplete
+                  ? 'complete'
+                  : isDraft
+                    ? 'saved draft or waiting to send'
+                    : future
+                      ? 'upcoming date'
+                      : past
+                        ? 'not filled'
+                        : 'today';
+
+                return (
+                  <div key={dateStr} role="gridcell">
+                    <button
+                      type="button"
+                      className={`calendar-day ${statusClass} ${selectedDate === dateStr ? 'calendar-day--selected' : ''}`}
+                      aria-label={`${readableLabel}, ${stateLabel}`}
+                      aria-pressed={selectedDate === dateStr}
+                      aria-current={dateStr === todayIst ? 'date' : undefined}
+                      data-testid={`calendar-day-${dateStr}`}
+                      onClick={() => {
+                        setSelectedDate(dateStr);
+                        setSheetOpen(true);
+                      }}
+                    >
+                      <span>{dayNum}</span>
+                      {isComplete ? (
+                        <Check size={16} strokeWidth={1.75} aria-hidden="true" />
+                      ) : isDraft ? (
+                        <Clock size={16} strokeWidth={1.75} aria-hidden="true" />
+                      ) : past ? (
+                        <Minus size={16} strokeWidth={1.75} aria-hidden="true" />
+                      ) : null}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           ))}
-          {cells.map((dateStr, idx) => {
-            if (!dateStr) {
-              return <div key={`empty-${idx}`} aria-hidden="true" />;
-            }
-            const queued = queuedMap.get(dateStr)?.payload;
-            const server = serverCardMap.get(dateStr);
-            const past = dateStr < todayIst;
-            const future = dateStr > todayIst;
-            const dayNum = Number(dateStr.slice(8, 10));
-            const isComplete = server?.complete || queued?.markComplete;
-            const isDraft = Boolean((server && !server.complete) || (queued && !queued.markComplete));
-
-            const statusClass = isComplete
-              ? 'calendar-day--complete'
-              : isDraft
-                ? 'calendar-day--partial'
-                : future
-                  ? 'calendar-day--future'
-                  : past
-                    ? 'calendar-day--missed'
-                    : '';
-
-            const stateLabel = isComplete
-              ? 'complete'
-              : isDraft
-                ? 'draft or queued'
-                : future
-                  ? 'future date'
-                  : past
-                    ? 'missed or unfilled'
-                    : 'today';
-
-            return (
-              <button
-                key={dateStr}
-                type="button"
-                className={`calendar-day ${statusClass} ${selectedDate === dateStr ? 'calendar-day--selected' : ''}`}
-                aria-label={`${dateStr}, ${stateLabel}`}
-                aria-pressed={selectedDate === dateStr}
-                data-testid={`calendar-day-${dateStr}`}
-                onClick={() => {
-                  setSelectedDate(dateStr);
-                  setSheetOpen(true);
-                }}
-              >
-                <span>{dayNum}</span>
-                {isComplete ? (
-                  <Check size={16} strokeWidth={1.75} aria-hidden="true" />
-                ) : isDraft ? (
-                  <Clock size={16} strokeWidth={1.75} aria-hidden="true" />
-                ) : past ? (
-                  <Minus size={16} strokeWidth={1.75} aria-hidden="true" />
-                ) : null}
-              </button>
-            );
-          })}
         </div>
 
         {/* Icon + Color Legend */}
@@ -297,7 +313,7 @@ export function CalendarScreen({ maintenanceMessage = null }: { maintenanceMessa
               <div className="stack-sm">
                 <div className="row-between">
                   <p className="muted" style={{ margin: 0 }}>
-                    Server card: <strong>{selectedServer.complete ? 'Complete' : 'Saved draft'}</strong>
+                    Saved card: <strong>{selectedServer.complete ? 'Complete' : 'Saved draft'}</strong>
                   </p>
                   <div className="row-wrap">
                     {selectedServer.percentage !== null && (
@@ -310,35 +326,32 @@ export function CalendarScreen({ maintenanceMessage = null }: { maintenanceMessa
                 </div>
                 {selectedServer.earned !== null && selectedServer.maximum !== null && (
                   <p className="caption" style={{ margin: 0 }}>
-                    Total: <strong>{selectedServer.earned} / {selectedServer.maximum} pts</strong> (Soul {selectedServer.dimensions.soul ?? '—'}% · Body {selectedServer.dimensions.body ?? '—'}% · Seva {selectedServer.dimensions.seva ?? '—'}% · Reading {selectedServer.dimensions.reading ?? '—'}% · Hearing {selectedServer.dimensions.hearing ?? '—'}%)
+                    Marks: <strong>{selectedServer.earned} / {selectedServer.maximum}</strong>
                   </p>
                 )}
                 {selectedServer.entry && (
                   <div className="card card--compact" style={{ marginTop: '4px' }}>
-                    <strong className="caption">Recorded card &amp; points</strong>
+                    <strong className="caption">Recorded card</strong>
                     <div className="stack-sm" style={{ gap: '4px', marginTop: '6px' }}>
                       {([
                         ['sleep', 'Sleep time', String(selectedServer.entry.sleep ?? '—')],
                         ['wake', 'Wake time', String(selectedServer.entry.wake ?? '—')],
-                        ['chanting', 'Chanting rounds', selectedServer.entry.chanting != null ? `${selectedServer.entry.chanting}` : '—'],
-                        ['morning_program', 'Morning program', String(selectedServer.entry.morning_program ?? '—')],
-                        ['sloka', 'Sloka memorized', String(selectedServer.entry.sloka ?? '—')],
-                        ['reading', 'Reading (min)', selectedServer.entry.reading != null ? `${selectedServer.entry.reading} min` : '—'],
-                        ['hearing', 'Hearing (min)', selectedServer.entry.hearing != null ? `${selectedServer.entry.hearing} min` : '—'],
                         ['day_rest', 'Day rest (min)', selectedServer.entry.day_rest != null ? `${selectedServer.entry.day_rest} min` : '—'],
+                        ['chanting', 'Chanting rounds', selectedServer.entry.chanting != null ? `${selectedServer.entry.chanting}` : '—'],
+                        ['reading', 'Reading (min)', selectedServer.entry.reading != null ? `${selectedServer.entry.reading} min` : '—'],
+                        ['sp_lecture', 'SP lecture (min)', selectedServer.entry.sp_lecture != null ? `${selectedServer.entry.sp_lecture} min` : '—'],
+                        ['sm_lecture', 'SM lecture (min)', selectedServer.entry.sm_lecture != null ? `${selectedServer.entry.sm_lecture} min` : '—'],
+                        ['gs_ns_class', 'GS / NS class (min)', selectedServer.entry.gs_ns_class != null ? `${selectedServer.entry.gs_ns_class} min` : '—'],
+                        ['brahmachari_class', 'Brahmachari class (min)', selectedServer.entry.brahmachari_class != null ? `${selectedServer.entry.brahmachari_class} min` : '—'],
                         ['seva', 'Seva (min)', selectedServer.entry.seva != null ? `${selectedServer.entry.seva} min` : '—'],
-                      ] as const).map(([key, label, val]) => {
-                        const pts = selectedServer.breakdown?.[key];
-                        return (
-                          <div key={key} className="row-between" style={{ fontSize: '0.85rem' }}>
-                            <span className="muted">{label}</span>
-                            <span className="tabular-nums">
-                              <strong>{val}</strong>
-                              {pts ? <span className="caption"> ({pts.earned}/{pts.max})</span> : null}
-                            </span>
-                          </div>
-                        );
-                      })}
+                        ['preaching', 'Preaching (min)', selectedServer.entry.preaching != null ? `${selectedServer.entry.preaching} min` : '—'],
+                        ['sloka', 'Sloka count', selectedServer.entry.sloka != null ? `${selectedServer.entry.sloka}` : '—'],
+                      ] as const).filter(([, , val]) => val !== '—').map(([key, label, val]) => (
+                        <div key={key} className="row-between" style={{ fontSize: '0.85rem' }}>
+                          <span className="muted">{label}</span>
+                          <span className="tabular-nums"><strong>{val}</strong></span>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 )}
@@ -364,7 +377,7 @@ export function CalendarScreen({ maintenanceMessage = null }: { maintenanceMessa
                 </div>
                 <p className="caption">
                   {todayHook.lockedReason ??
-                    'Outside the 3-day editing window (today and previous 2 days in IST). Ask your center in-charge to unlock this date.'}
+                    'Outside the 3-day editing window (today and previous 2 days). Ask your center in-charge to unlock this date.'}
                 </p>
               </div>
             )}

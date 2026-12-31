@@ -1,9 +1,17 @@
-import { formatSupportCode } from '@sadhana/shared';
 import {
+  describeBatchScoringRules,
+  formatSupportCode,
+  validatePassword,
+} from '@sadhana/shared';
+import {
+  Award,
   Bell,
   Copy,
+  Eye,
+  EyeOff,
   FileText,
   History,
+  KeyRound,
   LogOut,
   Moon,
   ShieldCheck,
@@ -14,7 +22,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { configuredAuthClient } from '../auth/client';
 import { APP_VERSION } from '../config';
 import {
+  useCompletePasswordChange,
   useDeleteAccount,
+  useHomeSnapshot,
   useLoginHistory,
   useQueuedCards,
   useSaveNotificationPrefs,
@@ -45,14 +55,16 @@ export function SettingsScreen({
   subRoute,
   maintenanceMessage = null,
 }: {
-  subRoute?: 'history' | 'permissions' | 'delete';
+  subRoute?: 'history' | 'permissions' | 'password' | 'delete';
   maintenanceMessage?: string | null;
 }) {
   const session = useSession();
   const todayHook = useToday();
+  const homeSnapshot = useHomeSnapshot();
   const queuedCards = useQueuedCards();
   const loginHistory = useLoginHistory();
   const saveNotificationPrefs = useSaveNotificationPrefs();
+  const completePasswordChange = useCompletePasswordChange();
   const theme = useTheme();
   const authClient = useMemo(() => configuredAuthClient(), []);
 
@@ -60,6 +72,31 @@ export function SettingsScreen({
   const [signOutState, setSignOutState] = useState<'idle' | 'working' | 'done' | 'error'>('idle');
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const embeddedCommit = (import.meta.env as Record<string, string | undefined>).VITE_GIT_COMMIT?.trim() || '—';
+  const [buildCommit, setBuildCommit] = useState<string>(embeddedCommit);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [passwordFormError, setPasswordFormError] = useState<string | null>(null);
+  const [passwordSaved, setPasswordSaved] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/version.json', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: { commit?: string } | null) => {
+        if (!active) return;
+        const sha = typeof payload?.commit === 'string' && payload.commit.trim() ? payload.commit.trim() : '';
+        if (sha) setBuildCommit(sha);
+      })
+      .catch(() => {
+        // Keep embedded compile-time commit when offline or on native APK.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [remindersPref, setRemindersPref] = useState(() => Boolean(session.data?.remindersEnabled));
   const [announcementsPref, setAnnouncementsPref] = useState(() => Boolean(session.data?.announcementsEnabled));
@@ -91,7 +128,7 @@ export function SettingsScreen({
           <StatePanel kind="loading" title="Loading sign-in history" message="Checking recent sign-ins…" />
         )}
         {isOffline && (
-          <StatePanel kind="offline" title="Offline" message="Connect to load sign-in history from the server." />
+          <StatePanel kind="offline" title="Offline" message="Connect to load sign-in history." />
         )}
         {loginHistory.status === 'error' && loginHistory.error && (
           <StatePanel
@@ -115,7 +152,7 @@ export function SettingsScreen({
                 >
                   <div className="row-between">
                     <strong>{entry.provider ? entry.provider.toUpperCase() : 'Sign-in'}</strong>
-                    <span className="caption tabular-nums">{formatIstDateTime(entry.createdAt)} IST</span>
+                    <span className="caption tabular-nums">{formatIstDateTime(entry.createdAt)}</span>
                   </div>
                 </li>
               ))}
@@ -193,7 +230,7 @@ export function SettingsScreen({
             />
             <span className="check-row__text">
               <strong>Evening card reminders</strong>
-              <span className="muted">7:00 PM, 9:00 PM, and 10:30 PM IST on days your card is not yet complete.</span>
+              <span className="muted">7:00 PM, 9:00 PM, and 10:30 PM on days your card is not yet complete.</span>
             </span>
           </label>
 
@@ -223,8 +260,129 @@ export function SettingsScreen({
         <section className="card">
           <h2>Phone storage</h2>
           <p className="muted">
-            Unsent offline cards are stored locally on this phone keyed by your user ID until confirmed saved by the server. Queued items currently on this phone: <strong className="tabular-nums">{queuedCount}</strong>.
+            Unsent offline cards are stored locally on this phone keyed by your user ID until synced and confirmed. Queued items currently on this phone: <strong className="tabular-nums">{queuedCount}</strong>.
           </p>
+        </section>
+      </AppShell>
+    );
+  }
+
+  if (subRoute === 'password') {
+    const submitPasswordChange = async (event: React.FormEvent) => {
+      event.preventDefault();
+      setPasswordFormError(null);
+      setPasswordSaved(false);
+      const issues = validatePassword(newPassword);
+      if (issues.length > 0) {
+        setPasswordFormError(issues[0]!.message);
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setPasswordFormError('New password and confirmation do not match.');
+        return;
+      }
+      const ok = await completePasswordChange.run({ newPassword });
+      if (ok) {
+        setNewPassword('');
+        setConfirmPassword('');
+        setPasswordSaved(true);
+      }
+    };
+
+    return (
+      <AppShell
+        title="Change password"
+        subtitle="Update your sign-in password"
+        showBack
+        backTo="/settings"
+        singleColumn
+        isOffline={isOffline}
+        maintenanceMessage={maintenanceMessage}
+        mainTestId="screen-settings-password"
+      >
+        {isOffline && (
+          <StatePanel kind="offline" title="Offline" message="Connect to the internet to change your password." />
+        )}
+        {passwordSaved && (
+          <StatePanel
+            kind="saved"
+            title="Password updated"
+            message="Your new password is active."
+            testId="settings-password-saved"
+          />
+        )}
+        {(passwordFormError || completePasswordChange.error) && (
+          <StatePanel
+            kind="error"
+            title="Could not change password"
+            message={passwordFormError ?? completePasswordChange.error ?? 'Please try again.'}
+          />
+        )}
+        <section className="card">
+          <div className="row-wrap">
+            <KeyRound size={20} strokeWidth={1.75} aria-hidden="true" style={{ color: 'var(--teal)' }} />
+            <h1>Change password</h1>
+          </div>
+          <form className="stack-md" onSubmit={(event) => { void submitPasswordChange(event); }} noValidate>
+            <label className="field">
+              <span className="field__label">New password</span>
+              <div className="password-row">
+                <input
+                  data-testid="settings-new-password"
+                  type={showNewPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  minLength={8}
+                  value={newPassword}
+                  disabled={isOffline || completePasswordChange.state === 'saving'}
+                  onChange={(event) => setNewPassword(event.target.value)}
+                  required
+                />
+                <button
+                  type="button"
+                  className="btn btn--secondary password-toggle"
+                  aria-label={showNewPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showNewPassword}
+                  onClick={() => setShowNewPassword((prev) => !prev)}
+                >
+                  {showNewPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                  <span>{showNewPassword ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
+            </label>
+            <label className="field">
+              <span className="field__label">Confirm new password</span>
+              <div className="password-row">
+                <input
+                  data-testid="settings-confirm-password"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  minLength={8}
+                  value={confirmPassword}
+                  disabled={isOffline || completePasswordChange.state === 'saving'}
+                  onChange={(event) => setConfirmPassword(event.target.value)}
+                  required
+                />
+                <button
+                  type="button"
+                  className="btn btn--secondary password-toggle"
+                  aria-label={showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'}
+                  aria-pressed={showConfirmPassword}
+                  onClick={() => setShowConfirmPassword((prev) => !prev)}
+                >
+                  {showConfirmPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                  <span>{showConfirmPassword ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
+            </label>
+            <button
+              type="submit"
+              className="btn btn--primary btn--full"
+              data-testid="settings-password-submit"
+              disabled={isOffline || completePasswordChange.state === 'saving'}
+            >
+              {completePasswordChange.state === 'saving' ? 'Saving…' : 'Save new password'}
+            </button>
+          </form>
         </section>
       </AppShell>
     );
@@ -260,8 +418,10 @@ export function SettingsScreen({
 
   return (
     <AppShell
-      title="You"
+      title="Settings"
       subtitle="Install, account & preferences"
+      showBack
+      backTo="/"
       showNav
       activeTab="settings"
       singleColumn
@@ -312,9 +472,53 @@ export function SettingsScreen({
         </div>
       </section>
 
+      <section className="card" aria-labelledby="how-marks-work-heading" data-testid="settings-how-marks-work">
+        <div className="row-between">
+          <div className="row-wrap">
+            <Award size={20} strokeWidth={1.75} aria-hidden="true" style={{ color: 'var(--gold-text)' }} />
+            <h2 id="how-marks-work-heading">How marks work</h2>
+          </div>
+          {homeSnapshot.data?.profile.batchName && (
+            <span className="badge badge--gold">{homeSnapshot.data.profile.batchName}</span>
+          )}
+        </div>
+        {homeSnapshot.data?.batchSpec ? (
+          <div className="stack-md">
+            {describeBatchScoringRules(homeSnapshot.data.batchSpec).map((section) => (
+              <div key={section.title} className="stack-sm">
+                <strong className="field__label">{section.title}</strong>
+                <ul className="stack-sm" style={{ margin: 0, paddingLeft: '1.15rem' }}>
+                  {section.items.map((item) => (
+                    <li key={item} className="caption">{item}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="muted">
+            {homeSnapshot.status === 'loading'
+              ? 'Loading your batch scoring rules…'
+              : 'Your batch rules appear here once your profile is assigned to a batch.'}
+          </p>
+        )}
+      </section>
+
       <section className="card" aria-labelledby="account-links-heading">
         <h2 id="account-links-heading">Account &amp; legal</h2>
         <div className="stack-sm">
+          <a
+            className="btn btn--secondary"
+            data-testid="settings-change-password"
+            href="/settings/password"
+            onClick={(event) => {
+              event.preventDefault();
+              navigateTo('/settings/password');
+            }}
+          >
+            <KeyRound size={20} strokeWidth={1.75} aria-hidden="true" />
+            <span>Change password</span>
+          </a>
           <a
             className="btn btn--secondary"
             data-testid="settings-history"
@@ -382,6 +586,10 @@ export function SettingsScreen({
         <div className="row-between">
           <span className="muted">App version</span>
           <strong className="tabular-nums" data-testid="settings-app-version">{APP_VERSION}</strong>
+        </div>
+        <div className="row-between">
+          <span className="muted">Build commit</span>
+          <strong className="tabular-nums" data-testid="settings-app-commit">{buildCommit}</strong>
         </div>
         <div className="row-between">
           <span className="muted">Support code</span>

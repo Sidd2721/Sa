@@ -6,6 +6,7 @@ import {
   mapAuthError,
   sha256Hex,
   startWebGoogleOAuth,
+  verifyActiveSessionOnServer,
   verifyTokenHash,
   type AuthIntent,
   type SocialLoginBridge,
@@ -185,4 +186,43 @@ test('resolveSignInScreenState is password-only by default and allows an explici
   });
   assert.equal(v1GoogleOptIn.effectiveMode, 'sign-in');
   assert.equal(v1GoogleOptIn.googleAuthEnabled, true);
+});
+
+test('verifyActiveSessionOnServer signs out locally when server rejects session (password reset / suspended), preserves session offline', async () => {
+  let signOutScope: string | null = null;
+  const revokedClient = {
+    auth: {
+      async getUser() {
+        return { data: { user: null }, error: { message: 'User from sub claim in JWT does not exist', status: 403 } };
+      },
+      async signOut(opts?: { scope?: string }) {
+        signOutScope = opts?.scope ?? 'default';
+        return { error: null };
+      },
+    },
+  } as never;
+
+  const revokedResult = await verifyActiveSessionOnServer(revokedClient);
+  assert.equal(revokedResult.valid, false);
+  assert.equal(revokedResult.signedOut, true);
+  assert.equal(signOutScope, 'local');
+
+  let offlineSignedOut = false;
+  const offlineClient = {
+    auth: {
+      async getUser() {
+        return { data: { user: null }, error: { message: 'TypeError: Failed to fetch' } };
+      },
+      async signOut() {
+        offlineSignedOut = true;
+        return { error: null };
+      },
+    },
+  } as never;
+
+  const offlineResult = await verifyActiveSessionOnServer(offlineClient);
+  assert.equal(offlineResult.valid, true);
+  assert.equal(offlineResult.signedOut, false);
+  assert.equal(offlineResult.offline, true);
+  assert.equal(offlineSignedOut, false);
 });

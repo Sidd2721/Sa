@@ -11,14 +11,11 @@ type CommandHit = {
 };
 
 const SECTION_COMMANDS: readonly { id: AdminSection; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'center-scores', label: 'Center scores' },
+  { id: 'overview', label: 'Today' },
   { id: 'devotees', label: 'Devotees' },
-  { id: 'inactive', label: 'Inactive' },
-  { id: 'access', label: 'Access & invites' },
   { id: 'updates', label: 'Updates' },
-  { id: 'compose', label: 'Compose announcement' },
-  { id: 'settings', label: 'Settings & support' },
+  { id: 'access', label: 'Accounts' },
+  { id: 'settings', label: 'Settings' },
 ];
 
 export function CommandSearchModal({

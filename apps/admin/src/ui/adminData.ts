@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   INDIA_TIME_ZONE,
-  addDays,
   computedAge,
   indiaDate,
+  toCsv,
   weekStart,
   type AccountStatus,
   type DashboardDevotee,
@@ -49,7 +49,98 @@ export type AdminDevoteeRow = DashboardDevotee &
     supportCode: string | null;
     remindersEnabled?: boolean;
     announcementsEnabled?: boolean;
+    daysFilledThisWeek?: number;
+    filledThisWeek?: boolean;
+    weekPercentage?: number | null;
+    mustChangePassword?: boolean;
   }>;
+
+export type StaffFollowUpItem = Readonly<{
+  userId: string;
+  displayName: string;
+  centerName: string;
+  batchName: string;
+  status: AccountStatus;
+  lastEntryDate: DateString | null;
+  reason: string;
+  supportCode: string | null;
+}>;
+
+export type StaffParticipationDay = Readonly<{
+  date: DateString;
+  filledCount: number;
+  totalCount: number;
+}>;
+
+export type StaffWeakestPractice = Readonly<{
+  key: string;
+  label: string;
+  averagePct: number;
+  devoteeCount: number;
+}>;
+
+export type StaffDashboardOverview = Readonly<{
+  centerId: string | null;
+  centerName: string | null;
+  weekStart: DateString;
+  today: DateString;
+  updatedAt: string | null;
+  filledCount: number;
+  totalCount: number;
+  notFilledCount: number;
+  inactiveCount: number;
+  pendingCount: number;
+  pendingGuardianCount: number;
+  centerAverage: {
+    eligibleCount: number;
+    averagePercentage: number | null;
+    minMembersRequired: number;
+    computedAt: string | null;
+  };
+  followUp: readonly StaffFollowUpItem[];
+  participation14d: readonly StaffParticipationDay[];
+  weakestPractice: StaffWeakestPractice | null;
+}>;
+
+export type DevoteeWeekTargetProgress = Readonly<{
+  done: number;
+  target: number | null;
+  percentage: number | null;
+}>;
+
+export type DevoteeWeekSummary = Readonly<{
+  weekStart: DateString;
+  weekEnd: DateString;
+  asOfDate: DateString;
+  pastDays: number;
+  remainingDays: number;
+  batchId: string;
+  batchName: string;
+  excludeFromAverages: boolean;
+  rulesMissing: boolean;
+  targets: Readonly<Record<string, DevoteeWeekTargetProgress>>;
+  body: {
+    rawEarned: number;
+    flooredEarned: number;
+    maximum: number;
+    percentage: number | null;
+  };
+  morning: {
+    enabled: boolean;
+    earned: number;
+    maximum: number;
+    percentage: number | null;
+  };
+  dimensions: Readonly<Record<'soul' | 'body' | 'seva' | 'reading' | 'hearing', number | null>>;
+  overallPercentage: number | null;
+  filledDays: number;
+  days: ReadonlyArray<{
+    cardDate: DateString;
+    filled: boolean;
+    isComplete: boolean;
+    scorePercentage: number | null;
+  }>;
+}>;
 
 export type DevoteeCardRecord = Readonly<{
   id: string;
@@ -96,6 +187,11 @@ export type DevoteeDetailPayload = Readonly<{
   assignments: readonly DevoteeAssignmentRecord[];
   consents: readonly DevoteeConsentRecord[];
   cards: readonly DevoteeCardRecord[];
+  cardsTotal: number;
+  cardsLimit: number;
+  cardsOffset: number;
+  batchRules: Readonly<Record<string, unknown>> | null;
+  weeksSummary: readonly DevoteeWeekSummary[];
   unlockedDates: readonly { cardDate: DateString; reason: string; createdAt: string }[];
   loginEvents: readonly LoginEventRecord[];
 }>;
@@ -198,12 +294,28 @@ export type AdminDataset = {
   centerStats: CenterStatRow[];
   inactiveRows: InactiveDevoteeRow[];
   todayFilledUserIds: string[];
+  overview: StaffDashboardOverview | null;
   runtimeConfig: AppRuntimeConfig;
 };
 
 export type WriteHookResult<T> = WriteHook<T, boolean> & {
   reset: () => void;
 };
+
+export function formatDashboardDateTime(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: INDIA_TIME_ZONE,
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(parsed);
+}
 
 export function formatIstDateTime(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -265,6 +377,23 @@ export function findDisallowedBodyLinks(body: string): string | null {
   for (const match of matches) {
     if (!/^https:\/\//i.test(match)) {
       return `Only https:// links are allowed (found "${match}").`;
+    }
+  }
+  return null;
+}
+
+export function findDisallowedAnnouncementPersonalInfo(text: string): string | null {
+  if (/<[a-z!/][^>]*>/i.test(text)) {
+    return 'HTML markup is not allowed in announcements.';
+  }
+  if (/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(text)) {
+    return 'Announcements cannot include email addresses.';
+  }
+  const phoneCandidates = text.match(/(?:\+?\d[\d\s().-]{6,}\d)/g) ?? [];
+  for (const candidate of phoneCandidates) {
+    const digits = candidate.replace(/\D/g, '');
+    if (digits.length >= 8 && digits.length <= 15) {
+      return 'Announcements cannot include phone numbers.';
     }
   }
   return null;
@@ -499,8 +628,139 @@ const EMPTY_DATASET: AdminDataset = {
   centerStats: [],
   inactiveRows: [],
   todayFilledUserIds: [],
+  overview: null,
   runtimeConfig: EMPTY_RUNTIME_CONFIG,
 };
+
+function toNumOrNull(val: unknown): number | null {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'string' && val.trim() !== '') {
+    const parsed = Number(val);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+export function mapStaffDashboardOverview(
+  raw: Record<string, unknown> | null | undefined,
+  fallbackWeekStart: DateString,
+  fallbackToday: DateString,
+): StaffDashboardOverview | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const centerAvgRaw = (raw.center_average && typeof raw.center_average === 'object' ? raw.center_average : {}) as Record<string, unknown>;
+  const weakestRaw = raw.weakest_practice && typeof raw.weakest_practice === 'object' ? (raw.weakest_practice as Record<string, unknown>) : null;
+  const followUpRaw = Array.isArray(raw.follow_up) ? raw.follow_up : [];
+  const participationRaw = Array.isArray(raw.participation_14d) ? raw.participation_14d : [];
+
+  return {
+    centerId: typeof raw.center_id === 'string' ? raw.center_id : null,
+    centerName: typeof raw.center_name === 'string' ? raw.center_name : null,
+    weekStart: (typeof raw.week_start === 'string' && raw.week_start ? raw.week_start : fallbackWeekStart) as DateString,
+    today: (typeof raw.today === 'string' && raw.today ? raw.today : fallbackToday) as DateString,
+    updatedAt: typeof raw.updated_at === 'string' ? raw.updated_at : null,
+    filledCount: Number(raw.filled_count ?? 0),
+    totalCount: Number(raw.total_count ?? 0),
+    notFilledCount: Number(raw.not_filled_count ?? 0),
+    inactiveCount: Number(raw.inactive_count ?? 0),
+    pendingCount: Number(raw.pending_count ?? 0),
+    pendingGuardianCount: Number(raw.pending_guardian_count ?? 0),
+    centerAverage: {
+      eligibleCount: Number(centerAvgRaw.eligible_count ?? 0),
+      averagePercentage: toNumOrNull(centerAvgRaw.average_percentage),
+      minMembersRequired: Number(centerAvgRaw.min_members_required ?? 5),
+      computedAt: typeof centerAvgRaw.computed_at === 'string' ? centerAvgRaw.computed_at : null,
+    },
+    followUp: followUpRaw.map((item) => {
+      const r = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+      return {
+        userId: String(r.user_id ?? ''),
+        displayName: String(r.display_name ?? ''),
+        centerName: typeof r.center_name === 'string' ? r.center_name : 'Unassigned',
+        batchName: typeof r.batch_name === 'string' ? r.batch_name : '—',
+        status: (r.status as AccountStatus) ?? 'active',
+        lastEntryDate: (typeof r.last_entry_date === 'string' && r.last_entry_date ? r.last_entry_date : null) as DateString | null,
+        reason: String(r.reason ?? 'Follow up'),
+        supportCode: typeof r.support_code === 'string' ? r.support_code : null,
+      };
+    }),
+    participation14d: participationRaw.map((item) => {
+      const r = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+      return {
+        date: String(r.date ?? fallbackToday) as DateString,
+        filledCount: Number(r.filled_count ?? 0),
+        totalCount: Number(r.total_count ?? 0),
+      };
+    }),
+    weakestPractice: weakestRaw
+      ? {
+          key: String(weakestRaw.key ?? ''),
+          label: String(weakestRaw.label ?? ''),
+          averagePct: Number(weakestRaw.average_pct ?? 0),
+          devoteeCount: Number(weakestRaw.devotee_count ?? 0),
+        }
+      : null,
+  };
+}
+
+function mapWeekSummary(raw: Record<string, unknown>, fallbackDate: DateString): DevoteeWeekSummary | null {
+  if (!raw || typeof raw !== 'object' || !raw.week_start) return null;
+  const targetsRaw = (raw.targets && typeof raw.targets === 'object' ? raw.targets : {}) as Record<string, unknown>;
+  const targets: Record<string, DevoteeWeekTargetProgress> = {};
+  for (const [key, val] of Object.entries(targetsRaw)) {
+    const entry = (val && typeof val === 'object' ? val : {}) as Record<string, unknown>;
+    targets[key] = {
+      done: Number(entry.done ?? 0),
+      target: toNumOrNull(entry.target),
+      percentage: toNumOrNull(entry.percentage),
+    };
+  }
+  const bodyRaw = (raw.body && typeof raw.body === 'object' ? raw.body : {}) as Record<string, unknown>;
+  const morningRaw = (raw.morning && typeof raw.morning === 'object' ? raw.morning : {}) as Record<string, unknown>;
+  const dimsRaw = (raw.dimensions && typeof raw.dimensions === 'object' ? raw.dimensions : {}) as Record<string, unknown>;
+  const daysRaw = Array.isArray(raw.days) ? raw.days : [];
+  return {
+    weekStart: String(raw.week_start) as DateString,
+    weekEnd: String(raw.week_end ?? raw.week_start) as DateString,
+    asOfDate: String(raw.as_of_date ?? fallbackDate) as DateString,
+    pastDays: Number(raw.past_days ?? 0),
+    remainingDays: Number(raw.remaining_days ?? 0),
+    batchId: String(raw.batch_id ?? ''),
+    batchName: String(raw.batch_name ?? ''),
+    excludeFromAverages: raw.exclude_from_averages === true,
+    rulesMissing: raw.rules_missing === true,
+    targets,
+    body: {
+      rawEarned: Number(bodyRaw.raw_earned ?? 0),
+      flooredEarned: Number(bodyRaw.floored_earned ?? 0),
+      maximum: Number(bodyRaw.maximum ?? 0),
+      percentage: toNumOrNull(bodyRaw.percentage),
+    },
+    morning: {
+      enabled: morningRaw.enabled === true,
+      earned: Number(morningRaw.earned ?? 0),
+      maximum: Number(morningRaw.maximum ?? 0),
+      percentage: toNumOrNull(morningRaw.percentage),
+    },
+    dimensions: {
+      soul: toNumOrNull(dimsRaw.soul),
+      body: toNumOrNull(dimsRaw.body),
+      seva: toNumOrNull(dimsRaw.seva),
+      reading: toNumOrNull(dimsRaw.reading),
+      hearing: toNumOrNull(dimsRaw.hearing),
+    },
+    overallPercentage: toNumOrNull(raw.overall_percentage),
+    filledDays: Number(raw.filled_days ?? 0),
+    days: daysRaw.map((d) => {
+      const dr = (d && typeof d === 'object' ? d : {}) as Record<string, unknown>;
+      return {
+        cardDate: String(dr.card_date ?? fallbackDate) as DateString,
+        filled: dr.filled === true,
+        isComplete: dr.is_complete === true,
+        scorePercentage: toNumOrNull(dr.score_percentage),
+      };
+    }),
+  };
+}
 
 function mapDevoteeRow(raw: Record<string, unknown>, today: DateString): AdminDevoteeRow {
   const userId = String(raw.user_id ?? '');
@@ -523,7 +783,7 @@ function mapDevoteeRow(raw: Record<string, unknown>, today: DateString): AdminDe
     batchName: typeof raw.batch_name === 'string' ? raw.batch_name : '',
     joinedOn,
     excludedFromAverages: raw.excluded_from_averages === true,
-    percentage: typeof raw.percentage === 'number' ? raw.percentage : null,
+    percentage: toNumOrNull(raw.week_percentage) ?? toNumOrNull(raw.percentage),
     filledDates: Array.isArray(raw.filled_dates) ? (raw.filled_dates as DateString[]) : lastEntryDate ? [lastEntryDate] : [],
     lastActivityDate: (lastEntryDate ?? (lastSeenAt ? lastSeenAt.slice(0, 10) : null)) as DateString | null,
     status: (raw.status as AccountStatus) ?? 'pending',
@@ -535,6 +795,10 @@ function mapDevoteeRow(raw: Record<string, unknown>, today: DateString): AdminDe
     supportCode: typeof raw.support_code === 'string' ? raw.support_code : userId.replace(/-/g, '').slice(0, 8).toUpperCase(),
     remindersEnabled: raw.reminders_enabled === true,
     announcementsEnabled: raw.announcements_enabled === true,
+    daysFilledThisWeek: typeof raw.days_filled_this_week === 'number' ? raw.days_filled_this_week : Number(raw.days_filled_this_week ?? 0),
+    filledThisWeek: raw.filled_this_week === true,
+    weekPercentage: toNumOrNull(raw.week_percentage),
+    mustChangePassword: raw.must_change_password === true,
   };
 }
 
@@ -583,40 +847,43 @@ export function useAdminWorkspaceData(): AdminWorkspaceData {
 
     void (async () => {
       try {
-        const weekEnd = addDays(selectedWeekStart, 6);
         const [
           centersResult,
           batchesResult,
+          overviewRpc,
           devoteesRpc,
           staffMembersResult,
-          staffProfilesResult,
           rulesResult,
-          cardsResult,
           inactiveRpc,
-          auditRpc,
           announcementsRpc,
           centerScoresRpc,
           runtimeConfigRpc,
-          todayCardsResult,
         ] = await Promise.all([
           client.from('centers').select('id,name').order('name'),
           client.from('batches').select('id,center_id,name,exclude_from_averages').order('name'),
-          client.rpc('get_staff_devotees', { p_search: null, p_status: null, p_center_id: null, p_batch_id: null, p_limit: 50, p_offset: 0 }),
+          client.rpc('get_staff_dashboard_overview', { p_week_start: selectedWeekStart, p_center_id: null }),
+          client.rpc('get_staff_devotees', {
+            p_search: null,
+            p_status: null,
+            p_center_id: null,
+            p_batch_id: null,
+            p_limit: 50,
+            p_offset: 0,
+            p_sort: 'name_asc',
+            p_activity_filter: null,
+            p_week_start: selectedWeekStart,
+          }),
           client.from('staff_members').select('user_id,role,center_id,totp_enrolled_at'),
-          client.from('profiles').select('user_id,full_name,email,status,access_until'),
           client.from('score_rules').select('id,batch_id,effective_from,rules').order('effective_from', { ascending: false }),
-          client.from('cards').select('id,user_id,card_date,is_complete,score,entry,last_saved_at').gte('card_date', selectedWeekStart).lte('card_date', weekEnd).limit(5000),
-          client.rpc('get_staff_inactive_devotees', { p_center_id: null, p_limit: 200, p_offset: 0 }),
-          client.rpc('get_staff_audit_log', { p_limit: 100, p_offset: 0 }),
+          client.rpc('get_staff_inactive_devotees', { p_center_id: null, p_limit: 50, p_offset: 0 }),
           client.rpc('get_staff_announcements', { p_limit: 50, p_offset: 0 }),
           client.rpc('get_center_scores', { p_week_start: selectedWeekStart }),
           client.rpc('get_app_runtime_config'),
-          client.from('cards').select('user_id').eq('card_date', today).limit(5000),
         ]);
 
         if (!active) return;
 
-        const fatalError = centersResult.error ?? batchesResult.error ?? devoteesRpc.error;
+        const fatalError = centersResult.error ?? batchesResult.error ?? overviewRpc.error ?? devoteesRpc.error;
         if (fatalError) {
           setLiveError(formatStaffError(fatalError.message, 'Unable to load dashboard data.'));
           setLiveLoading(false);
@@ -633,66 +900,29 @@ export function useAdminWorkspaceData(): AdminWorkspaceData {
         const centerMap = new Map(centers.map((c) => [c.id, c.name]));
         const batchMap = new Map(batches.map((b) => [b.id, b]));
 
-        const cardsByUser: Record<string, DevoteeCardRecord[]> = {};
-        const datesByUser = new Map<string, DateString[]>();
-        const pctsByUser = new Map<string, number[]>();
-        for (const card of (cardsResult.data ?? []) as Array<{ id: string; user_id: string; card_date: string; is_complete: boolean; score: unknown; entry?: unknown; last_saved_at?: string | null }>) {
-          const score = card.score && typeof card.score === 'object' ? (card.score as Record<string, unknown>) : {};
-          const dims = score.dimensions && typeof score.dimensions === 'object' ? (score.dimensions as Record<string, unknown>) : score;
-          const rawPct = score.percentage;
-          const percentage = typeof rawPct === 'number' && Number.isFinite(rawPct) ? rawPct : null;
-          const readDim = (k: string) =>
-            typeof dims[k] === 'number' && Number.isFinite(dims[k] as number)
-              ? (dims[k] as number)
-              : typeof score[k] === 'number' && Number.isFinite(score[k] as number)
-                ? (score[k] as number)
-                : null;
-          const record: DevoteeCardRecord = {
-            id: card.id,
-            cardDate: card.card_date as DateString,
-            complete: card.is_complete === true,
-            scoreBlocked: score.blocked === true || percentage === null,
-            testOnly: score.test_only === true,
-            provisional: score.test_only === true || score.provisional === true,
-            percentage,
-            earned: typeof score.earned === 'number' && Number.isFinite(score.earned) ? score.earned : null,
-            maximum: typeof score.maximum === 'number' && Number.isFinite(score.maximum) ? score.maximum : null,
-            dimensions: {
-              soul: readDim('soul'),
-              body: readDim('body'),
-              seva: readDim('seva'),
-              reading: readDim('reading'),
-              hearing: readDim('hearing'),
-            },
-            entry: card.entry && typeof card.entry === 'object' && !Array.isArray(card.entry) ? (card.entry as Record<string, unknown>) : null,
-            lastSavedAt: typeof card.last_saved_at === 'string' ? card.last_saved_at : null,
-            unlocked: false,
-          };
-          (cardsByUser[card.user_id] ??= []).push(record);
-          const dateList = datesByUser.get(card.user_id) ?? [];
-          dateList.push(card.card_date as DateString);
-          datesByUser.set(card.user_id, dateList);
-          if (card.is_complete && percentage !== null) {
-            const pctList = pctsByUser.get(card.user_id) ?? [];
-            pctList.push(percentage);
-            pctsByUser.set(card.user_id, pctList);
-          }
-        }
+        const overview = mapStaffDashboardOverview(
+          overviewRpc.data && typeof overviewRpc.data === 'object' ? (overviewRpc.data as Record<string, unknown>) : null,
+          selectedWeekStart,
+          today,
+        );
 
         const devoteesPayload = (devoteesRpc.data && typeof devoteesRpc.data === 'object' ? devoteesRpc.data : {}) as {
           rows?: Array<Record<string, unknown>>;
         };
-        const devotees: AdminDevoteeRow[] = (devoteesPayload.rows ?? []).map((raw) => {
-          const mapped = mapDevoteeRow(raw, today);
-          const weekDates = datesByUser.get(mapped.userId);
-          const userPcts = pctsByUser.get(mapped.userId);
-          const avgPct = userPcts && userPcts.length ? userPcts.reduce((s, v) => s + v, 0) / userPcts.length : mapped.percentage;
-          return {
-            ...mapped,
-            filledDates: weekDates ?? mapped.filledDates,
-            percentage: avgPct,
-          };
-        });
+        const devotees: AdminDevoteeRow[] = (devoteesPayload.rows ?? []).map((raw) => mapDevoteeRow(raw, today));
+
+        const staffRowsRaw = (staffMembersResult.data ?? []) as Array<{
+          user_id: string;
+          role: 'in_charge' | 'admin';
+          center_id: string | null;
+          totp_enrolled_at: string | null;
+        }>;
+        const staffIds = staffRowsRaw.map((s) => s.user_id).filter(Boolean);
+        const staffProfilesResult = staffIds.length > 0
+          ? await client.from('profiles').select('user_id,full_name,email,status,access_until').in('user_id', staffIds)
+          : { data: [] };
+
+        if (!active) return;
 
         const profileMap = new Map(
           ((staffProfilesResult.data ?? []) as Array<{ user_id: string; full_name: string; email: string; status: AccountStatus; access_until: string | null }>).map((p) => [
@@ -700,12 +930,7 @@ export function useAdminWorkspaceData(): AdminWorkspaceData {
             p,
           ]),
         );
-        const staff: StaffMemberRow[] = ((staffMembersResult.data ?? []) as Array<{
-          user_id: string;
-          role: 'in_charge' | 'admin';
-          center_id: string | null;
-          totp_enrolled_at: string | null;
-        }>).map((s) => {
+        const staff: StaffMemberRow[] = staffRowsRaw.map((s) => {
           const p = profileMap.get(s.user_id);
           return {
             userId: s.user_id,
@@ -736,7 +961,7 @@ export function useAdminWorkspaceData(): AdminWorkspaceData {
             effectiveFrom: r.effective_from as DateString,
             requiredFields: req,
             isTestOnly,
-            blockedReason: isTestOnly ? 'Provisional scores: official chart pending' : 'Active chart',
+            blockedReason: isTestOnly ? 'Scores being confirmed' : 'Active chart',
           };
         });
 
@@ -754,18 +979,6 @@ export function useAdminWorkspaceData(): AdminWorkspaceData {
           joinedOn: (typeof row.joined_on === 'string' && row.joined_on ? row.joined_on : today) as DateString,
           lastEntryDate: (typeof row.last_entry_date === 'string' && row.last_entry_date ? row.last_entry_date : null) as DateString | null,
           lastSeenAt: typeof row.last_seen_at === 'string' ? row.last_seen_at : null,
-        }));
-
-        const auditPayload = (auditRpc.data && typeof auditRpc.data === 'object' ? auditRpc.data : {}) as {
-          rows?: Array<Record<string, unknown>>;
-        };
-        const auditLog: AuditLogRow[] = (auditPayload.rows ?? []).map((row) => ({
-          id: String(row.id ?? ''),
-          createdAt: String(row.created_at ?? ''),
-          actorLabel: typeof row.actor_email === 'string' && row.actor_email ? row.actor_email : String(row.actor_id ?? 'system'),
-          action: String(row.action ?? ''),
-          targetLabel: typeof row.target_email === 'string' && row.target_email ? row.target_email : String(row.target_user_id ?? '—'),
-          detailSummary: row.detail && typeof row.detail === 'object' ? JSON.stringify(row.detail) : String(row.detail ?? ''),
         }));
 
         const annPayload = (announcementsRpc.data && typeof announcementsRpc.data === 'object' ? announcementsRpc.data : {}) as {
@@ -810,27 +1023,21 @@ export function useAdminWorkspaceData(): AdminWorkspaceData {
         const runtimeConfig = mapRuntimeConfig(
           runtimeConfigRpc.data && typeof runtimeConfigRpc.data === 'object' ? (runtimeConfigRpc.data as Record<string, unknown>) : null,
         );
-        const todayFilledUserIds = Array.from(
-          new Set(
-            ((todayCardsResult.data ?? []) as Array<{ user_id?: unknown }>)
-              .map((row) => (typeof row.user_id === 'string' ? row.user_id : ''))
-              .filter(Boolean),
-          ),
-        );
 
         setDataset((current) => ({
           ...current,
           centers,
           batches,
           devotees,
-          cardsByUser,
+          cardsByUser: {},
           staff,
           scoringRules,
-          auditLog,
+          auditLog: [],
           announcements,
           centerStats,
           inactiveRows,
-          todayFilledUserIds,
+          todayFilledUserIds: devotees.filter((d) => d.filledDates.includes(today) || d.lastEntryDate === today).map((d) => d.userId),
+          overview,
           runtimeConfig,
         }));
         setLiveError(null);
@@ -898,11 +1105,32 @@ export function useAdminWorkspaceData(): AdminWorkspaceData {
 // Live Staff RPC helpers (called via hooks/actions, never directly from UI)
 // ============================================================================
 
+export async function fetchStaffDashboardOverviewRpc(
+  weekStartDate: DateString,
+  centerId?: string | null,
+): Promise<StaffDashboardOverview | null> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('AUTH_NOT_CONFIGURED');
+  const res = await client.rpc('get_staff_dashboard_overview', {
+    p_week_start: weekStartDate,
+    p_center_id: centerId && centerId !== 'all' ? centerId : null,
+  });
+  if (res.error) throw new Error(formatStaffError(res.error.message, 'Unable to load dashboard overview.'));
+  return mapStaffDashboardOverview(
+    res.data && typeof res.data === 'object' ? (res.data as Record<string, unknown>) : null,
+    weekStartDate,
+    indiaDate(new Date()) as DateString,
+  );
+}
+
 export async function fetchStaffDevoteesPageRpc(params: {
   search?: string;
   status?: string;
   centerId?: string;
   batchId?: string;
+  sort?: 'name_asc' | 'name_desc' | 'last_entry_desc' | 'last_entry_asc';
+  activityFilter?: 'all' | 'not_filled_week' | 'inactive_7d';
+  weekStart?: DateString;
   limit?: number;
   offset?: number;
   today: DateString;
@@ -916,6 +1144,9 @@ export async function fetchStaffDevoteesPageRpc(params: {
     p_batch_id: params.batchId && params.batchId !== 'all' ? params.batchId : null,
     p_limit: params.limit ?? 50,
     p_offset: params.offset ?? 0,
+    p_sort: params.sort ?? 'name_asc',
+    p_activity_filter: params.activityFilter && params.activityFilter !== 'all' ? params.activityFilter : null,
+    p_week_start: params.weekStart ?? null,
   });
   if (res.error) throw new Error(formatStaffError(res.error.message, 'Unable to load devotees.'));
   const payload = (res.data && typeof res.data === 'object' ? res.data : {}) as {
@@ -928,10 +1159,73 @@ export async function fetchStaffDevoteesPageRpc(params: {
   };
 }
 
-export async function fetchDevoteeDetailRpc(userId: string, today: DateString): Promise<DevoteeDetailPayload> {
+export async function exportStaffDevoteesCsvRpc(params: {
+  search?: string;
+  status?: string;
+  centerId?: string;
+  batchId?: string;
+  weekStart?: DateString;
+  today: DateString;
+}): Promise<{ csv: string; count: number }> {
   const client = getSupabaseClient();
   if (!client) throw new Error('AUTH_NOT_CONFIGURED');
-  const res = await client.rpc('get_staff_devotee_detail', { p_user_id: userId });
+  const pageSize = 100;
+  const allRows: AdminDevoteeRow[] = [];
+  let offset = 0;
+  let total = Infinity;
+
+  while (offset < total && offset < 10000) {
+    const res = await client.rpc('export_staff_devotees_page', {
+      p_search: params.search?.trim() || null,
+      p_status: params.status && params.status !== 'all' ? params.status : null,
+      p_center_id: params.centerId && params.centerId !== 'all' ? params.centerId : null,
+      p_batch_id: params.batchId && params.batchId !== 'all' ? params.batchId : null,
+      p_week_start: params.weekStart ?? null,
+      p_limit: pageSize,
+      p_offset: offset,
+    });
+    if (res.error) throw new Error(formatStaffError(res.error.message, 'Unable to export devotees CSV.'));
+    const payload = (res.data && typeof res.data === 'object' ? res.data : {}) as {
+      total?: number;
+      rows?: Array<Record<string, unknown>>;
+    };
+    total = Number(payload.total ?? 0);
+    const batch = (payload.rows ?? []).map((r) => mapDevoteeRow(r, params.today));
+    if (batch.length === 0) break;
+    allRows.push(...batch);
+    offset += batch.length;
+  }
+
+  const csv = toCsv(
+    allRows.map((row) => ({
+      Name: row.displayName,
+      Email: row.email,
+      Center: row.centerName || 'Unassigned',
+      Batch: row.batchName || '—',
+      Status: row.status,
+      DaysFilledThisWeek: row.daysFilledThisWeek ?? 0,
+      WeekPercentage: row.weekPercentage === null || row.weekPercentage === undefined ? '—' : `${row.weekPercentage}%`,
+      LastCardDate: row.lastEntryDate ?? '—',
+      SupportCode: row.supportCode ?? '—',
+    })),
+    ['Name', 'Email', 'Center', 'Batch', 'Status', 'DaysFilledThisWeek', 'WeekPercentage', 'LastCardDate', 'SupportCode'],
+  );
+  return { csv, count: allRows.length };
+}
+
+export async function fetchDevoteeDetailRpc(
+  userId: string,
+  today: DateString,
+  cardsLimit = 30,
+  cardsOffset = 0,
+): Promise<DevoteeDetailPayload> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('AUTH_NOT_CONFIGURED');
+  const res = await client.rpc('get_staff_devotee_detail', {
+    p_user_id: userId,
+    p_cards_limit: cardsLimit,
+    p_cards_offset: cardsOffset,
+  });
   if (res.error || !res.data || typeof res.data !== 'object') {
     throw new Error(formatStaffError(res.error?.message ?? 'Unable to load devotee profile.', 'Unable to load devotee profile.'));
   }
@@ -1002,7 +1296,23 @@ export async function fetchDevoteeDetailRpc(userId: string, today: DateString): 
     createdAt: String(raw.created_at ?? ''),
   }));
 
-  return { devotee, assignments, consents, cards, unlockedDates, loginEvents };
+  const weeksSummary = (Array.isArray(data.weeks_summary) ? data.weeks_summary : [])
+    .map((w) => mapWeekSummary((w && typeof w === 'object' ? w : {}) as Record<string, unknown>, today))
+    .filter((w): w is DevoteeWeekSummary => Boolean(w));
+
+  return {
+    devotee,
+    assignments,
+    consents,
+    cards,
+    cardsTotal: Number(data.cards_total ?? cards.length),
+    cardsLimit: Number(data.cards_limit ?? cardsLimit),
+    cardsOffset: Number(data.cards_offset ?? cardsOffset),
+    batchRules: data.batch_rules && typeof data.batch_rules === 'object' ? (data.batch_rules as Record<string, unknown>) : null,
+    weeksSummary,
+    unlockedDates,
+    loginEvents,
+  };
 }
 
 export async function staffInviteRpc(input: {
@@ -1071,6 +1381,42 @@ export async function staffActionRpc(
     p_payload: payload,
   });
   if (res.error) throw new Error(formatStaffError(res.error.message, `Unable to complete ${action}.`));
+}
+
+export async function staffMoveBatchRpc(input: {
+  userId: string;
+  batchId: string;
+  centerId?: string | null;
+  fromDate?: DateString | null;
+}): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('AUTH_NOT_CONFIGURED');
+  const res = await client.rpc('staff_move_batch', {
+    p_user_id: input.userId,
+    p_batch_id: input.batchId,
+    p_from_date: input.fromDate ?? null,
+    p_center_id: input.centerId ?? null,
+  });
+  if (res.error) throw new Error(formatStaffError(res.error.message, 'Unable to move devotee batch.'));
+}
+
+export async function adminMigrateLegacyBatchRpc(input: {
+  fromBatchId: string;
+  toBatchId: string;
+  fromDate?: DateString | null;
+}): Promise<{ migratedCount: number }> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('AUTH_NOT_CONFIGURED');
+  const res = await client.rpc('admin_migrate_legacy_batch', {
+    p_from_batch_id: input.fromBatchId,
+    p_to_batch_id: input.toBatchId,
+    p_from_date: input.fromDate ?? '2026-12-28',
+  });
+  if (res.error || !res.data || typeof res.data !== 'object') {
+    throw new Error(formatStaffError(res.error?.message ?? 'Unable to migrate batch members.', 'Unable to migrate batch members.'));
+  }
+  const data = res.data as Record<string, unknown>;
+  return { migratedCount: Number(data.migrated_count ?? 0) };
 }
 
 export async function staffReactivateRpc(userId: string): Promise<void> {
@@ -1423,6 +1769,8 @@ export type AnnouncementPublishResult = {
 export async function publishAnnouncementRpc(input: AnnouncementPublishInput): Promise<AnnouncementPublishResult> {
   const client = getSupabaseClient();
   if (!client) throw new Error('AUTH_NOT_CONFIGURED');
+  const personalInfoError = findDisallowedAnnouncementPersonalInfo(`${input.title}\n${input.body}`);
+  if (personalInfoError) throw new Error(personalInfoError);
   const bodyError = findDisallowedBodyLinks(input.body);
   if (bodyError) throw new Error(bodyError);
   const safeLink = input.linkUrl ? validateHttpsLink(input.linkUrl) : null;

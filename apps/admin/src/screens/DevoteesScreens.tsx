@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { AccountStatus, DateString } from '@sadhana/shared';
+import { toCsv, type AccountStatus, type DateString } from '@sadhana/shared';
 import { BlockedBanner } from '../ui/BlockedBanner';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { RowActionMenu } from '../ui/RowActionMenu';
 import { CategoryRadarChart, ScoreChart, TrendAreaChart, scoreTierInfo } from '../ui/ScoreChart';
 import { StatePanel, WriteStateBanner } from '../ui/StatePanel';
 import {
   confirmGuardianRpc,
   createAccountWithFunction,
+  exportStaffDevoteesCsvRpc,
   fetchDevoteeDetailRpc,
   fetchStaffDevoteesPageRpc,
-  formatIstDateTime,
+  formatDashboardDateTime,
   formatStaffError,
   resetTempPasswordWithFunction,
   staffActionRpc,
+  staffMoveBatchRpc,
   staffReactivateRpc,
   useAdminWriteAction,
   useOnlineStatus,
@@ -24,35 +27,33 @@ import {
 } from '../ui/adminData';
 
 const PAGE_SIZE = 50;
+const CARDS_PAGE_SIZE = 30;
 
-export function DevoteesScreen({
+const TARGET_FIELD_LABELS: Record<string, string> = {
+  reading: 'Reading',
+  sp_lecture: 'SP lecture',
+  sm_lecture: 'SM lecture',
+  gs_ns_class: 'GS / NS class',
+  brahmachari_class: 'Brahmachari class',
+  seva: 'Seva',
+  preaching: 'Preaching',
+  sloka: 'Sloka',
+};
+
+export function CreateAccountPanel({
   workspace,
   staffRole = 'admin',
   staffCenterId = null,
-  onSelectDevotee,
+  onCreated,
 }: {
   workspace: AdminWorkspaceData;
   staffRole?: 'in_charge' | 'admin';
   staffCenterId?: string | null;
-  onSelectDevotee: (userId: string) => void;
+  onCreated?: () => void;
 }) {
-  const { readStatus, readError, lockedReason, retry, dataset, previewMode, mutateDataset } = workspace;
+  const { dataset, previewMode, mutateDataset, retry } = workspace;
   const online = useOnlineStatus();
 
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | AccountStatus>('all');
-  const [centerFilter, setCenterFilter] = useState('all');
-  const [batchFilter, setBatchFilter] = useState('all');
-  const [page, setPage] = useState(1);
-
-  const [serverPage, setServerPage] = useState<{ total: number; rows: AdminDevoteeRow[]; loading: boolean; error: string | null }>({
-    total: 0,
-    rows: [],
-    loading: false,
-    error: null,
-  });
-
-  const [showInvite, setShowInvite] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteCenter, setInviteCenter] = useState(() => (staffRole === 'in_charge' && staffCenterId ? staffCenterId : ''));
   const [inviteBatch, setInviteBatch] = useState('');
@@ -65,33 +66,6 @@ export function DevoteesScreen({
       setInviteCenter(staffCenterId);
     }
   }, [staffRole, staffCenterId, inviteCenter]);
-
-  const loadLivePage = useCallback(async () => {
-    if (previewMode || !online || readStatus !== 'ready') return;
-    setServerPage((prev) => ({ ...prev, loading: true, error: null }));
-    try {
-      const res = await fetchStaffDevoteesPageRpc({
-        search,
-        status: statusFilter,
-        centerId: centerFilter,
-        batchId: batchFilter,
-        limit: PAGE_SIZE,
-        offset: (page - 1) * PAGE_SIZE,
-        today: workspace.today,
-      });
-      setServerPage({ total: res.total, rows: res.rows, loading: false, error: null });
-    } catch (cause) {
-      setServerPage((prev) => ({
-        ...prev,
-        loading: false,
-        error: formatStaffError(cause, 'Unable to load devotees.'),
-      }));
-    }
-  }, [previewMode, online, readStatus, search, statusFilter, centerFilter, batchFilter, page, workspace.today]);
-
-  useEffect(() => {
-    void loadLivePage();
-  }, [loadLivePage]);
 
   const createAccountHook = useAdminWriteAction<{
     email: string;
@@ -134,11 +108,12 @@ export function DevoteesScreen({
         ok: true,
         userId: newUserId,
         email: normalized,
-        temporaryPassword: 'TEST_ONLY-TempPass!1',
+        temporaryPassword: 'PreviewTempPass!1',
         mustChangePassword: true,
       });
       setCopiedCreatedPassword(false);
       setInviteEmail('');
+      onCreated?.();
     },
     async (input) => {
       const created = await createAccountWithFunction({
@@ -150,6 +125,245 @@ export function DevoteesScreen({
       setCreatedCredential(created);
       setCopiedCreatedPassword(false);
       setInviteEmail('');
+      onCreated?.();
+      retry();
+      return true;
+    },
+  );
+
+  return (
+    <div className="card stack" data-testid="invite-panel">
+      <h2>Create devotee account</h2>
+      <p className="muted">
+        Creates an account immediately with a one-time temporary password. In-charges may create devotee accounts only in their own center.
+      </p>
+      <WriteStateBanner state={createAccountHook.state} error={createAccountHook.error} testIdPrefix="invite-write" />
+      {createdCredential && (
+        <div className="banner banner-warn stack" role="status" data-testid="temp-password-once">
+          <strong>Temporary password — shown once</strong>
+          <p style={{ margin: 0 }}>
+            Account created for <strong>{createdCredential.email}</strong>. Share this password directly with the devotee now; it cannot be shown again after you dismiss or refresh.
+          </p>
+          <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+            <code className="mono">{createdCredential.temporaryPassword}</code>
+            <div className="row-wrap">
+              <button
+                type="button"
+                data-testid="copy-temp-password"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(createdCredential.temporaryPassword);
+                  setCopiedCreatedPassword(true);
+                }}
+              >
+                {copiedCreatedPassword ? 'Copied' : 'Copy password'}
+              </button>
+              <button
+                type="button"
+                data-testid="dismiss-temp-password"
+                onClick={() => setCreatedCredential(null)}
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <form
+        className="filter-bar"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void createAccountHook.run({ email: inviteEmail, centerId: inviteCenter, batchId: inviteBatch, role: inviteRole });
+        }}
+      >
+        <label className="field">
+          Email
+          <input
+            type="email"
+            required
+            data-testid="invite-email"
+            value={inviteEmail}
+            onChange={(e) => setInviteEmail(e.target.value)}
+            placeholder="devotee@example.org"
+          />
+        </label>
+        <label className="field">
+          Center
+          <select
+            data-testid="invite-center"
+            value={inviteCenter}
+            disabled={staffRole === 'in_charge' && Boolean(staffCenterId)}
+            onChange={(e) => { setInviteCenter(e.target.value); setInviteBatch(''); }}
+            required
+          >
+            <option value="">Select center</option>
+            {(staffRole === 'admin'
+              ? dataset.centers
+              : dataset.centers.filter((c) => !staffCenterId || c.id === staffCenterId)
+            ).map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          Batch
+          <select data-testid="invite-batch" value={inviteBatch} onChange={(e) => setInviteBatch(e.target.value)} required>
+            <option value="">Select batch</option>
+            {dataset.batches.filter((b) => !inviteCenter || b.centerId === inviteCenter).map((b) => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          Role
+          <select
+            data-testid="invite-role"
+            value={staffRole === 'in_charge' ? 'devotee' : inviteRole}
+            disabled={staffRole === 'in_charge'}
+            onChange={(e) => setInviteRole(e.target.value as 'devotee' | 'in_charge' | 'admin')}
+          >
+            <option value="devotee">Devotee</option>
+            {staffRole === 'admin' && <option value="in_charge">In-charge (admin only)</option>}
+            {staffRole === 'admin' && <option value="admin">Admin (admin only)</option>}
+          </select>
+        </label>
+        <button type="submit" className="btn-primary" data-testid="invite-submit" disabled={!inviteEmail.trim() || !inviteCenter || !inviteBatch || createAccountHook.state === 'saving'}>
+          {createAccountHook.state === 'saving' ? 'Creating…' : 'Create account'}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+export function DevoteesScreen({
+  workspace,
+  staffRole = 'admin',
+  staffCenterId = null,
+  onSelectDevotee,
+}: {
+  workspace: AdminWorkspaceData;
+  staffRole?: 'in_charge' | 'admin';
+  staffCenterId?: string | null;
+  onSelectDevotee: (userId: string) => void;
+}) {
+  const { readStatus, readError, lockedReason, retry, dataset, previewMode, mutateDataset } = workspace;
+  const online = useOnlineStatus();
+
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | AccountStatus>('all');
+  const [centerFilter, setCenterFilter] = useState('all');
+  const [batchFilter, setBatchFilter] = useState('all');
+  const [activityFilter, setActivityFilter] = useState<'all' | 'not_filled_week' | 'inactive_7d'>('all');
+  const [sortOrder, setSortOrder] = useState<'name_asc' | 'name_desc' | 'last_entry_desc' | 'last_entry_asc'>('name_asc');
+  const [page, setPage] = useState(1);
+
+  const [serverPage, setServerPage] = useState<{ total: number; rows: AdminDevoteeRow[]; loading: boolean; error: string | null }>({
+    total: 0,
+    rows: [],
+    loading: false,
+    error: null,
+  });
+
+  const [showInvite, setShowInvite] = useState(false);
+  const [rowSuspendTarget, setRowSuspendTarget] = useState<AdminDevoteeRow | null>(null);
+  const [rowReactivateTarget, setRowReactivateTarget] = useState<AdminDevoteeRow | null>(null);
+
+  const loadLivePage = useCallback(async () => {
+    if (previewMode || !online || readStatus !== 'ready') return;
+    setServerPage((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const res = await fetchStaffDevoteesPageRpc({
+        search,
+        status: statusFilter,
+        centerId: centerFilter,
+        batchId: batchFilter,
+        activityFilter,
+        sort: sortOrder,
+        weekStart: workspace.selectedWeekStart,
+        limit: PAGE_SIZE,
+        offset: (page - 1) * PAGE_SIZE,
+        today: workspace.today,
+      });
+      setServerPage({ total: res.total, rows: res.rows, loading: false, error: null });
+    } catch (cause) {
+      setServerPage((prev) => ({
+        ...prev,
+        loading: false,
+        error: formatStaffError(cause, 'Unable to load devotees.'),
+      }));
+    }
+  }, [previewMode, online, readStatus, search, statusFilter, centerFilter, batchFilter, activityFilter, sortOrder, workspace.selectedWeekStart, page, workspace.today]);
+
+  useEffect(() => {
+    void loadLivePage();
+  }, [loadLivePage]);
+
+  const exportCsvWrite = useAdminWriteAction<void>(
+    previewMode,
+    online,
+    () => {
+      const csv = toCsv(
+        previewFiltered.map((row) => ({
+          Name: row.displayName,
+          Email: row.email,
+          Center: row.centerName || 'Unassigned',
+          Batch: row.batchName || '—',
+          Status: row.status,
+          LastCardDate: row.lastEntryDate ?? '—',
+          SupportCode: row.supportCode ?? '—',
+        })),
+        ['Name', 'Email', 'Center', 'Batch', 'Status', 'LastCardDate', 'SupportCode'],
+      );
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `sadhana-devotees-${workspace.today}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    },
+    async () => {
+      const res = await exportStaffDevoteesCsvRpc({
+        search,
+        status: statusFilter,
+        centerId: centerFilter,
+        batchId: batchFilter,
+        weekStart: workspace.selectedWeekStart,
+        today: workspace.today,
+      });
+      const blob = new Blob([res.csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `sadhana-devotees-${workspace.today}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+      return true;
+    },
+  );
+
+  const rowActionWrite = useAdminWriteAction<{ kind: 'suspend' | 'reactivate'; userId: string }>(
+    previewMode,
+    online,
+    (input) => {
+      mutateDataset((curr) => ({
+        ...curr,
+        devotees: curr.devotees.map((d) =>
+          d.userId === input.userId
+            ? { ...d, status: input.kind === 'suspend' ? 'suspended' : 'active' }
+            : d,
+        ),
+      }));
+      setRowSuspendTarget(null);
+      setRowReactivateTarget(null);
+    },
+    async (input) => {
+      if (input.kind === 'suspend') {
+        await staffActionRpc('suspend', input.userId);
+        setRowSuspendTarget(null);
+      } else {
+        await staffReactivateRpc(input.userId);
+        setRowReactivateTarget(null);
+      }
       await loadLivePage();
       retry();
       return true;
@@ -188,112 +402,32 @@ export function DevoteesScreen({
           <h1 id="devotees-heading">Devotees</h1>
           <p className="muted">Paginated directory (50 per page). Search by name, email, or support code.</p>
         </div>
-        <button type="button" className="btn-primary" data-testid="toggle-invite-panel" onClick={() => setShowInvite((v) => !v)}>
-          {showInvite ? 'Close create account' : 'Create devotee account'}
-        </button>
+        <div className="row-wrap">
+          <button
+            type="button"
+            data-testid="devotees-export-csv"
+            disabled={exportCsvWrite.state === 'saving'}
+            onClick={() => void exportCsvWrite.run()}
+          >
+            {exportCsvWrite.state === 'saving' ? 'Exporting…' : 'Export CSV'}
+          </button>
+          <button type="button" className="btn-primary" data-testid="toggle-invite-panel" onClick={() => setShowInvite((v) => !v)}>
+            {showInvite ? 'Close create account' : 'Create devotee account'}
+          </button>
+        </div>
       </div>
 
       {showInvite && (
-        <div className="card stack" data-testid="invite-panel">
-          <h2>Create devotee account</h2>
-          <p className="muted">
-            Creates an account immediately with a one-time temporary password. In-charges may create devotee accounts only in their own center.
-          </p>
-          <WriteStateBanner state={createAccountHook.state} error={createAccountHook.error} testIdPrefix="invite-write" />
-          {createdCredential && (
-            <div className="banner banner-warn stack" role="status" data-testid="temp-password-once">
-              <strong>Temporary password — shown once</strong>
-              <p style={{ margin: 0 }}>
-                Account created for <strong>{createdCredential.email}</strong>. Share this password directly with the devotee now; it cannot be shown again after you dismiss or refresh.
-              </p>
-              <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
-                <code className="mono">{createdCredential.temporaryPassword}</code>
-                <div className="row-wrap">
-                  <button
-                    type="button"
-                    data-testid="copy-temp-password"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(createdCredential.temporaryPassword);
-                      setCopiedCreatedPassword(true);
-                    }}
-                  >
-                    {copiedCreatedPassword ? 'Copied' : 'Copy password'}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="dismiss-temp-password"
-                    onClick={() => setCreatedCredential(null)}
-                  >
-                    Done
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-          <form
-            className="filter-bar"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void createAccountHook.run({ email: inviteEmail, centerId: inviteCenter, batchId: inviteBatch, role: inviteRole });
-            }}
-          >
-            <label className="field">
-              Email
-              <input
-                type="email"
-                required
-                data-testid="invite-email"
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
-                placeholder="devotee@example.org"
-              />
-            </label>
-            <label className="field">
-              Center
-              <select
-                data-testid="invite-center"
-                value={inviteCenter}
-                disabled={staffRole === 'in_charge' && Boolean(staffCenterId)}
-                onChange={(e) => { setInviteCenter(e.target.value); setInviteBatch(''); }}
-                required
-              >
-                <option value="">Select center</option>
-                {(staffRole === 'admin'
-                  ? dataset.centers
-                  : dataset.centers.filter((c) => !staffCenterId || c.id === staffCenterId)
-                ).map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              Batch
-              <select data-testid="invite-batch" value={inviteBatch} onChange={(e) => setInviteBatch(e.target.value)} required>
-                <option value="">Select batch</option>
-                {dataset.batches.filter((b) => !inviteCenter || b.centerId === inviteCenter).map((b) => (
-                  <option key={b.id} value={b.id}>{b.name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              Role
-              <select
-                data-testid="invite-role"
-                value={staffRole === 'in_charge' ? 'devotee' : inviteRole}
-                disabled={staffRole === 'in_charge'}
-                onChange={(e) => setInviteRole(e.target.value as 'devotee' | 'in_charge' | 'admin')}
-              >
-                <option value="devotee">Devotee</option>
-                {staffRole === 'admin' && <option value="in_charge">In-charge (admin only)</option>}
-                {staffRole === 'admin' && <option value="admin">Admin (admin only)</option>}
-              </select>
-            </label>
-            <button type="submit" className="btn-primary" data-testid="invite-submit" disabled={!inviteEmail.trim() || !inviteCenter || !inviteBatch || createAccountHook.state === 'saving'}>
-              {createAccountHook.state === 'saving' ? 'Creating…' : 'Create account'}
-            </button>
-          </form>
-        </div>
+        <CreateAccountPanel
+          workspace={workspace}
+          staffRole={staffRole}
+          staffCenterId={staffCenterId}
+          onCreated={() => void loadLivePage()}
+        />
       )}
+
+      <WriteStateBanner state={exportCsvWrite.state} error={exportCsvWrite.error} testIdPrefix="devotees-export-write" />
+      <WriteStateBanner state={rowActionWrite.state} error={rowActionWrite.error} testIdPrefix="devotees-row-write" />
 
       <div className="card filter-bar" role="search" aria-label="Filter devotees">
         <label className="field">
@@ -333,6 +467,23 @@ export function DevoteesScreen({
             ))}
           </select>
         </label>
+        <label className="field">
+          Activity
+          <select data-testid="devotees-filter-activity" value={activityFilter} onChange={(e) => { setActivityFilter(e.target.value as 'all' | 'not_filled_week' | 'inactive_7d'); setPage(1); }}>
+            <option value="all">All activity</option>
+            <option value="not_filled_week">Not filled this week</option>
+            <option value="inactive_7d">Inactive 7+ days</option>
+          </select>
+        </label>
+        <label className="field">
+          Sort
+          <select data-testid="devotees-sort" value={sortOrder} onChange={(e) => { setSortOrder(e.target.value as 'name_asc' | 'name_desc' | 'last_entry_desc' | 'last_entry_asc'); setPage(1); }}>
+            <option value="name_asc">Name (A–Z)</option>
+            <option value="name_desc">Name (Z–A)</option>
+            <option value="last_entry_desc">Latest card first</option>
+            <option value="last_entry_asc">Oldest card first</option>
+          </select>
+        </label>
       </div>
 
       <StatePanel
@@ -360,6 +511,7 @@ export function DevoteesScreen({
                       <th>Email</th>
                       <th>Center &amp; Batch</th>
                       <th>Status</th>
+                      <th>This week</th>
                       <th>Last card</th>
                       <th>Support code</th>
                       <th>Action</th>
@@ -368,16 +520,48 @@ export function DevoteesScreen({
                   <tbody>
                     {pageRows.map((row) => (
                       <tr key={row.userId}>
-                        <td><strong>{row.displayName}</strong></td>
+                        <td>
+                          <button type="button" className="btn-ghost" style={{ padding: '4px 8px', minHeight: '44px', justifyContent: 'flex-start' }} onClick={() => onSelectDevotee(row.userId)}>
+                            <strong>{row.displayName || row.email}</strong>
+                          </button>
+                        </td>
                         <td className="mono">{row.email}</td>
                         <td>{row.centerName || 'Unassigned'} · {row.batchName || '—'}</td>
                         <td><span className="badge badge-neutral">{row.status}</span></td>
+                        <td className="mono">{row.daysFilledThisWeek ?? 0}d {row.weekPercentage != null ? `(${row.weekPercentage}%)` : ''}</td>
                         <td className="mono">{row.lastEntryDate ?? '—'}</td>
                         <td className="mono">{row.supportCode ?? '—'}</td>
                         <td>
-                          <button type="button" data-testid={`open-profile-${row.userId}`} onClick={() => onSelectDevotee(row.userId)}>
-                            View profile
-                          </button>
+                          <div className="row-wrap">
+                            <button type="button" data-testid={`open-profile-${row.userId}`} onClick={() => onSelectDevotee(row.userId)}>
+                              View profile
+                            </button>
+                            <RowActionMenu
+                              label={`Actions for ${row.displayName || row.email}`}
+                              testId={`devotee-row-menu-${row.userId}`}
+                              actions={[
+                                {
+                                  id: 'profile',
+                                  label: 'Open profile',
+                                  onSelect: () => onSelectDevotee(row.userId),
+                                },
+                                row.status === 'suspended'
+                                  ? {
+                                      id: 'reactivate',
+                                      label: 'Reactivate account',
+                                      testId: `row-reactivate-${row.userId}`,
+                                      onSelect: () => setRowReactivateTarget(row),
+                                    }
+                                  : {
+                                      id: 'suspend',
+                                      label: 'Suspend account',
+                                      testId: `row-suspend-${row.userId}`,
+                                      danger: true,
+                                      onSelect: () => setRowSuspendTarget(row),
+                                    },
+                              ]}
+                            />
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -395,7 +579,27 @@ export function DevoteesScreen({
                     <p className="mono muted" style={{ margin: 0 }}>{row.email}</p>
                     <p className="muted" style={{ margin: 0 }}>{row.centerName || 'Unassigned'} · {row.batchName || '—'}</p>
                     <p className="muted" style={{ margin: 0 }}>Last card: {row.lastEntryDate ?? '—'} · Support code: {row.supportCode ?? '—'}</p>
-                    <button type="button" onClick={() => onSelectDevotee(row.userId)}>View profile</button>
+                    <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                      <button type="button" onClick={() => onSelectDevotee(row.userId)}>View profile</button>
+                      <RowActionMenu
+                        label={`Actions for ${row.displayName || row.email}`}
+                        testId={`devotee-mobile-menu-${row.userId}`}
+                        actions={[
+                          row.status === 'suspended'
+                            ? {
+                                id: 'reactivate',
+                                label: 'Reactivate account',
+                                onSelect: () => setRowReactivateTarget(row),
+                              }
+                            : {
+                                id: 'suspend',
+                                label: 'Suspend account',
+                                danger: true,
+                                onSelect: () => setRowSuspendTarget(row),
+                              },
+                        ]}
+                      />
+                    </div>
                   </article>
                 ))}
               </div>
@@ -411,6 +615,44 @@ export function DevoteesScreen({
           </>
         )}
       </StatePanel>
+
+      <ConfirmDialog
+        open={Boolean(rowSuspendTarget)}
+        title="Confirm account suspension"
+        summary={rowSuspendTarget ? `Suspend ${rowSuspendTarget.displayName} (${rowSuspendTarget.email})?` : ''}
+        changes={[
+          'Prevents sign-in and daily card access until restored by staff.',
+          'Existing access ends cleanly.',
+        ]}
+        confirmLabel="Suspend account"
+        testId="confirm-row-suspend-dialog"
+        busy={rowActionWrite.state === 'saving'}
+        onCancel={() => setRowSuspendTarget(null)}
+        onConfirm={() => {
+          if (rowSuspendTarget) {
+            void rowActionWrite.run({ kind: 'suspend', userId: rowSuspendTarget.userId });
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(rowReactivateTarget)}
+        title="Confirm account reactivation"
+        summary={rowReactivateTarget ? `Reactivate ${rowReactivateTarget.displayName} (${rowReactivateTarget.email})?` : ''}
+        changes={[
+          'Restores active access to daily cards and center updates.',
+        ]}
+        confirmLabel="Reactivate account"
+        danger={false}
+        testId="confirm-row-reactivate-dialog"
+        busy={rowActionWrite.state === 'saving'}
+        onCancel={() => setRowReactivateTarget(null)}
+        onConfirm={() => {
+          if (rowReactivateTarget) {
+            void rowActionWrite.run({ kind: 'reactivate', userId: rowReactivateTarget.userId });
+          }
+        }}
+      />
     </section>
   );
 }
@@ -446,6 +688,7 @@ export function DevoteeProfileScreen({
   const [showGuardianForm, setShowGuardianForm] = useState(false);
   const [confirmSuspend, setConfirmSuspend] = useState(false);
   const [confirmReactivate, setConfirmReactivate] = useState(false);
+  const [cardsOffset, setCardsOffset] = useState(0);
   const [confirmResetPassword, setConfirmResetPassword] = useState(false);
   const [resetCredential, setResetCredential] = useState<ResetTempPasswordResult | null>(null);
   const [copiedResetPassword, setCopiedResetPassword] = useState(false);
@@ -456,14 +699,14 @@ export function DevoteeProfileScreen({
     setDetailLoading(true);
     setDetailError(null);
     try {
-      const payload = await fetchDevoteeDetailRpc(userId, workspace.today);
+      const payload = await fetchDevoteeDetailRpc(userId, workspace.today, CARDS_PAGE_SIZE, cardsOffset);
       setDetail(payload);
     } catch (cause) {
       setDetailError(formatStaffError(cause, 'Unable to load devotee profile.'));
     } finally {
       setDetailLoading(false);
     }
-  }, [previewMode, online, userId, workspace.today]);
+  }, [previewMode, online, userId, workspace.today, cardsOffset]);
 
   useEffect(() => {
     void loadLiveDetail();
@@ -472,6 +715,8 @@ export function DevoteeProfileScreen({
   const fallbackDevotee = dataset.devotees.find((d) => d.userId === userId) ?? null;
   const devotee = detail?.devotee ?? fallbackDevotee;
   const cards = detail?.cards ?? ((userId && dataset.cardsByUser[userId]) || []);
+  const cardsTotal = detail?.cardsTotal ?? cards.length;
+  const weeksSummary = detail?.weeksSummary ?? [];
   const loginEvents = detail?.loginEvents ?? ((userId && dataset.loginEventsByUser[userId]) || []);
   const assignments = detail?.assignments ?? [];
   const consents = detail?.consents ?? [];
@@ -479,9 +724,12 @@ export function DevoteeProfileScreen({
 
   useEffect(() => {
     setAccessUntilInput(devotee?.accessUntil ?? '');
-  }, [devotee?.userId, devotee?.accessUntil]);
+    if (devotee?.centerId && !moveCenter) setMoveCenter(devotee.centerId);
+    if (devotee?.batchId && !moveBatch) setMoveBatch(devotee.batchId);
+  }, [devotee?.userId, devotee?.accessUntil, devotee?.centerId, devotee?.batchId, moveCenter, moveBatch]);
 
   useEffect(() => {
+    setCardsOffset(0);
     setResetCredential(null);
     setConfirmResetPassword(false);
     setCopiedResetPassword(false);
@@ -588,10 +836,11 @@ export function DevoteeProfileScreen({
       } else if (input.kind === 'access_until') {
         await staffActionRpc('access_until', devotee.userId, { access_until: accessUntilInput || null });
       } else if (input.kind === 'move') {
-        await staffActionRpc('move', devotee.userId, {
-          center_id: moveCenter,
-          batch_id: moveBatch,
-          from_date: moveFromDate || workspace.today,
+        await staffMoveBatchRpc({
+          userId: devotee.userId,
+          batchId: moveBatch,
+          centerId: moveCenter || devotee.centerId || null,
+          fromDate: moveFromDate || workspace.today,
         });
       } else if (input.kind === 'unlock') {
         await staffActionRpc('unlock_date', devotee.userId, {
@@ -633,15 +882,20 @@ export function DevoteeProfileScreen({
   const formatEntrySummary = (entry: Readonly<Record<string, unknown>> | null | undefined): string => {
     if (!entry) return '—';
     const parts: string[] = [];
-    if (entry.wake) parts.push(`Wake ${String(entry.wake)}`);
     if (entry.sleep) parts.push(`Sleep ${String(entry.sleep)}`);
+    if (entry.wake) parts.push(`Wake ${String(entry.wake)}`);
+    if (entry.day_rest != null) parts.push(`Rest ${String(entry.day_rest)}m`);
     if (entry.chanting != null) parts.push(`${String(entry.chanting)}r`);
     if (entry.reading != null) parts.push(`Read ${String(entry.reading)}m`);
-    if (entry.hearing != null) parts.push(`Hear ${String(entry.hearing)}m`);
+    if (entry.sp_lecture != null) parts.push(`SP ${String(entry.sp_lecture)}m`);
+    if (entry.sm_lecture != null) parts.push(`SM ${String(entry.sm_lecture)}m`);
+    if (entry.gs_ns_class != null) parts.push(`GS/NS ${String(entry.gs_ns_class)}m`);
+    if (entry.brahmachari_class != null) parts.push(`BC ${String(entry.brahmachari_class)}m`);
     if (entry.seva != null) parts.push(`Seva ${String(entry.seva)}m`);
-    if (entry.morning_program) parts.push(`MP: ${String(entry.morning_program)}`);
-    if (entry.sloka) parts.push(`Sloka: ${String(entry.sloka)}`);
-    if (entry.day_rest != null) parts.push(`Rest ${String(entry.day_rest)}m`);
+    if (entry.preaching != null) parts.push(`Preach ${String(entry.preaching)}m`);
+    if (entry.sloka != null) parts.push(`Sloka ${String(entry.sloka)}`);
+    const morningDone = ['mangal_aarti', 'narasimha_aarti', 'tulasi_aarti', 'guru_puja', 'morning_class'].filter((k) => entry[k] === true).length;
+    if (morningDone > 0) parts.push(`Morning ${morningDone}/5`);
     return parts.length > 0 ? parts.join(' · ') : '—';
   };
 
@@ -663,7 +917,7 @@ export function DevoteeProfileScreen({
           <div className="row-wrap">
             {averagePct !== null && (
               <span className={`badge ${scoreTierInfo(averagePct).badgeClass}`} data-testid="profile-overall-score">
-                Avg {averagePct}% · {scoreTierInfo(averagePct).label} (Provisional)
+                Avg {averagePct}% · {scoreTierInfo(averagePct).label}
               </span>
             )}
             {devotee.supportCode && (
@@ -746,13 +1000,28 @@ export function DevoteeProfileScreen({
                               <td className="muted" style={{ fontSize: '0.85rem' }}>{formatEntrySummary(card.entry)}</td>
                               <td>
                                 <span className={`badge ${card.scoreBlocked || card.testOnly ? 'badge-warn' : 'badge-ok'}`}>
-                                  {card.scoreBlocked || card.testOnly ? 'Provisional' : 'Scored'}
+                                  {card.scoreBlocked || card.testOnly ? 'Scores being confirmed' : 'Scored'}
                                 </span>
                               </td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
+                    </div>
+                  )}
+                  {cardsTotal > CARDS_PAGE_SIZE && (
+                    <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                      <span className="muted">
+                        Showing {cardsOffset + 1}–{Math.min(cardsOffset + cards.length, cardsTotal)} of {cardsTotal} cards
+                      </span>
+                      <div className="row-wrap">
+                        <button type="button" disabled={cardsOffset <= 0} onClick={() => setCardsOffset((o) => Math.max(0, o - CARDS_PAGE_SIZE))}>
+                          Newer cards
+                        </button>
+                        <button type="button" disabled={cardsOffset + CARDS_PAGE_SIZE >= cardsTotal} onClick={() => setCardsOffset((o) => o + CARDS_PAGE_SIZE)}>
+                          Older cards
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -782,7 +1051,7 @@ export function DevoteeProfileScreen({
                     <input type="date" value={unlockDate} onChange={(e) => setUnlockDate(e.target.value as DateString)} required />
                   </label>
                   <label className="field">
-                    Reason (audited)
+                    Reason
                     <input type="text" value={unlockReason} minLength={2} maxLength={500} onChange={(e) => setUnlockReason(e.target.value)} required placeholder="Travel / illness" />
                   </label>
                   <button type="submit" data-testid="unlock-date-submit" disabled={unlockReason.trim().length < 2 || profileWrite.state === 'saving'}>
@@ -795,6 +1064,59 @@ export function DevoteeProfileScreen({
             {tab === 'scores' && (
               <div className="stack" role="tabpanel" data-testid="profile-panel-scores">
                 <BlockedBanner area="scoring" />
+                {weeksSummary.length > 0 && (
+                  <div className="card stack" data-testid="profile-4-weeks">
+                    <h2>Last 4 weeks</h2>
+                    <div className="table-wrap">
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>Week</th>
+                            <th>Batch</th>
+                            <th>Filled</th>
+                            <th>Overall</th>
+                            <th>Soul / Body / Seva</th>
+                            <th>Reading / Hearing</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {weeksSummary.map((wk) => (
+                            <tr key={wk.weekStart}>
+                              <td className="mono">{wk.weekStart} to {wk.weekEnd}</td>
+                              <td>{wk.batchName}</td>
+                              <td className="mono">{wk.filledDays}/7</td>
+                              <td className="mono">{wk.overallPercentage === null ? '—' : `${wk.overallPercentage}%`}</td>
+                              <td className="mono">
+                                {wk.dimensions.soul ?? '—'}% / {wk.dimensions.body ?? '—'}% / {wk.dimensions.seva ?? '—'}%
+                              </td>
+                              <td className="mono">
+                                {wk.dimensions.reading ?? '—'}% / {wk.dimensions.hearing ?? '—'}%
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {weeksSummary[0] && (
+                  <div className="card stack" data-testid="profile-weekly-targets">
+                    <h2>Current week batch targets ({weeksSummary[0].batchName})</h2>
+                    <div className="grid-cards">
+                      {Object.entries(weeksSummary[0].targets)
+                        .filter(([, item]) => item.target !== null)
+                        .map(([key, item]) => (
+                          <div className="card-subtle stack" key={key}>
+                            <strong>{TARGET_FIELD_LABELS[key] ?? key}</strong>
+                            <span className="mono">{item.done} / {item.target} {key === 'sloka' ? 'slokas' : 'min'}</span>
+                            <span className="badge badge-neutral">{item.percentage ?? 0}% so far</span>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid">
                   <ScoreChart
                     title="5-Category Average (Soul, Body, Seva, Reading, Hearing)"
@@ -834,7 +1156,7 @@ export function DevoteeProfileScreen({
                     {dataset.announcements.filter((a) => !a.deletedAt).map((post) => (
                       <li className="card-subtle" key={post.id}>
                         <strong>{post.title}</strong>
-                        <p className="muted">{formatIstDateTime(post.publishAt)} · {post.audienceLabel}</p>
+                        <p className="muted">{formatDashboardDateTime(post.publishAt)} · {post.audienceLabel}</p>
                       </li>
                     ))}
                   </ul>
@@ -847,7 +1169,7 @@ export function DevoteeProfileScreen({
                 <div className="card stack">
                   <h2>Card &amp; Sadhana Activity</h2>
                   <p className="muted">
-                    Last seen: {formatIstDateTime(devotee.lastSeenAt)} · Last entry date: {devotee.lastEntryDate ?? '—'} · Recent cards: {cards.length}
+                    Last seen: {formatDashboardDateTime(devotee.lastSeenAt)} · Last entry date: {devotee.lastEntryDate ?? '—'} · Recent cards: {cards.length}
                   </p>
                   {cards.length === 0 ? (
                     <p className="muted">No card activity recorded for this devotee yet.</p>
@@ -855,13 +1177,13 @@ export function DevoteeProfileScreen({
                     <div className="table-wrap">
                       <table className="data-table">
                         <thead>
-                          <tr><th>Card Date</th><th>Saved At (IST)</th><th>Score</th><th>Summary</th></tr>
+                          <tr><th>Card Date</th><th>Saved At</th><th>Score</th><th>Summary</th></tr>
                         </thead>
                         <tbody>
                           {cards.slice(0, 15).map((card) => (
                             <tr key={card.id}>
                               <td className="mono">{card.cardDate}</td>
-                              <td className="mono">{formatIstDateTime(card.lastSavedAt ?? null)}</td>
+                              <td className="mono">{formatDashboardDateTime(card.lastSavedAt ?? null)}</td>
                               <td className="mono">{card.percentage === null ? '—' : `${card.percentage}%`}</td>
                               <td className="muted" style={{ fontSize: '0.85rem' }}>{formatEntrySummary(card.entry)}</td>
                             </tr>
@@ -880,12 +1202,12 @@ export function DevoteeProfileScreen({
                     <div className="table-wrap">
                       <table className="data-table">
                         <thead>
-                          <tr><th>Timestamp (IST)</th><th>Provider</th></tr>
+                          <tr><th>Date &amp; time</th><th>Method</th></tr>
                         </thead>
                         <tbody>
                           {loginEvents.map((ev) => (
                             <tr key={ev.id}>
-                              <td className="mono">{formatIstDateTime(ev.createdAt)}</td>
+                              <td className="mono">{formatDashboardDateTime(ev.createdAt)}</td>
                               <td>{ev.provider}</td>
                             </tr>
                           ))}
@@ -909,7 +1231,7 @@ export function DevoteeProfileScreen({
                               <td>{c.kind}</td>
                               <td className="mono">{c.version}</td>
                               <td>{c.granted ? 'Yes' : 'No'}</td>
-                              <td className="mono">{formatIstDateTime(c.confirmedAt ?? c.createdAt)}</td>
+                              <td className="mono">{formatDashboardDateTime(c.confirmedAt ?? c.createdAt)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -1007,38 +1329,38 @@ export function DevoteeProfileScreen({
                   </button>
                 </div>
 
-                {staffRole === 'admin' && (
-                  <div className="filter-bar">
+                <div className="filter-bar">
+                  {staffRole === 'admin' && (
                     <label className="field">
-                      Move to center (admin only)
+                      Move to center
                       <select value={moveCenter} onChange={(e) => { setMoveCenter(e.target.value); setMoveBatch(''); }}>
                         <option value="">Select center</option>
                         {dataset.centers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                       </select>
                     </label>
-                    <label className="field">
-                      Move to batch
-                      <select value={moveBatch} onChange={(e) => setMoveBatch(e.target.value)}>
-                        <option value="">Select batch</option>
-                        {dataset.batches.filter((b) => !moveCenter || b.centerId === moveCenter).map((b) => (
-                          <option key={b.id} value={b.id}>{b.name}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="field">
-                      Effective from date
-                      <input type="date" value={moveFromDate} onChange={(e) => setMoveFromDate(e.target.value as DateString)} />
-                    </label>
-                    <button
-                      type="button"
-                      data-testid="profile-move-assignment"
-                      disabled={!moveCenter || !moveBatch || profileWrite.state === 'saving'}
-                      onClick={() => void profileWrite.run({ kind: 'move' })}
-                    >
-                      Move assignment
-                    </button>
-                  </div>
-                )}
+                  )}
+                  <label className="field">
+                    Move to batch
+                    <select data-testid="profile-move-batch-select" value={moveBatch} onChange={(e) => setMoveBatch(e.target.value)}>
+                      <option value="">Select batch</option>
+                      {dataset.batches.filter((b) => !(moveCenter || devotee.centerId) || b.centerId === (moveCenter || devotee.centerId)).map((b) => (
+                        <option key={b.id} value={b.id}>{b.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field">
+                    Effective from date
+                    <input type="date" value={moveFromDate} onChange={(e) => setMoveFromDate(e.target.value as DateString)} />
+                  </label>
+                  <button
+                    type="button"
+                    data-testid="profile-move-assignment"
+                    disabled={!moveBatch || profileWrite.state === 'saving'}
+                    onClick={() => void profileWrite.run({ kind: 'move' })}
+                  >
+                    Move batch
+                  </button>
+                </div>
 
                 {assignments.length > 0 && (
                   <div className="stack">

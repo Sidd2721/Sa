@@ -7,16 +7,16 @@ type BlockedBannerProps = {
 
 export function BlockedBanner({ area, testId }: BlockedBannerProps) {
   return (
-    <aside className="banner banner-warn" data-testid={testId ?? `blocked-banner-${area}`} role="note">
+    <aside className="banner banner-neutral" data-testid={testId ?? `blocked-banner-${area}`} role="note">
       <div className="row-wrap">
-        <span className="badge badge-kumkum">
+        <span className="badge badge-warn" data-testid="scores-being-confirmed-badge">
           <AlertTriangle size={14} strokeWidth={1.75} aria-hidden="true" />
-          Provisional scoring
+          Scores being confirmed
         </span>
-        <strong>Provisional scores: official chart pending</strong>
+        <strong>Wake and chanting marks remain pending confirmation</strong>
       </div>
       <p style={{ margin: 0 }}>
-        Official batch score charts have not been published yet. Daily cards are saved normally, and scores shown here are provisional until the official chart is configured.
+        Batch practice targets are active. Wake times and chanting rounds are recorded on daily cards while their marks are being confirmed.
       </p>
     </aside>
   );

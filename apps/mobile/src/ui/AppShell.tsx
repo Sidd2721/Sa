@@ -1,12 +1,12 @@
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { AlertTriangle, ArrowLeft, Bell, CloudOff, Home, NotebookPen, RefreshCw, UserRound } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Bell, CalendarDays, CloudOff, Home, RefreshCw, Settings } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { goBack, navigateTo } from './navigation';
 import { useServiceWorkerUpdate } from './swUpdate';
 import { useTheme } from './theme';
 
-export type NavTab = 'today' | 'card' | 'updates' | 'settings';
+export type NavTab = 'today' | 'week' | 'updates' | 'settings';
 
 type AppShellProps = {
   title: string;
@@ -15,6 +15,7 @@ type AppShellProps = {
   backTo?: string;
   showNav?: boolean;
   activeTab?: NavTab;
+  unreadUpdates?: boolean;
   isOffline?: boolean;
   maintenanceMessage?: string | null;
   singleColumn?: boolean;
@@ -23,16 +24,15 @@ type AppShellProps = {
 };
 
 const navItems: ReadonlyArray<{
-  id: NavTab;
+  id: 'today' | 'week' | 'updates';
   label: string;
   path: string;
   testId: string;
   Icon: typeof Home;
 }> = [
-  { id: 'today', label: 'Home', path: '/', testId: 'nav-today', Icon: Home },
-  { id: 'card', label: 'Card', path: '/card', testId: 'nav-card', Icon: NotebookPen },
+  { id: 'today', label: 'Today', path: '/', testId: 'nav-today', Icon: Home },
+  { id: 'week', label: 'Week', path: '/progress', testId: 'nav-week', Icon: CalendarDays },
   { id: 'updates', label: 'Updates', path: '/announcements', testId: 'nav-updates', Icon: Bell },
-  { id: 'settings', label: 'You', path: '/settings', testId: 'nav-settings', Icon: UserRound },
 ];
 
 export function AppShell({
@@ -42,6 +42,7 @@ export function AppShell({
   backTo = '/',
   showNav = false,
   activeTab,
+  unreadUpdates = false,
   isOffline = false,
   maintenanceMessage = null,
   singleColumn = false,
@@ -142,6 +143,18 @@ export function AppShell({
               <span>Offline</span>
             </span>
           )}
+          {(showNav || activeTab === 'settings') && (
+            <button
+              type="button"
+              className="btn btn--ghost top-bar__gear"
+              aria-label="Settings"
+              aria-current={activeTab === 'settings' ? 'page' : undefined}
+              data-testid="nav-settings"
+              onClick={() => navigateTo('/settings')}
+            >
+              <Settings size={22} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          )}
         </div>
       </header>
 
@@ -184,6 +197,7 @@ export function AppShell({
           <aside className="side-rail" aria-label="Primary navigation" data-testid="side-rail">
             {navItems.map(({ id, label, path, testId, Icon }) => {
               const isCurrent = activeTab === id;
+              const showUnread = id === 'updates' && unreadUpdates;
               return (
                 <button
                   key={id}
@@ -191,9 +205,13 @@ export function AppShell({
                   className="btn side-rail__item"
                   data-testid={`${testId}-rail`}
                   aria-current={isCurrent ? 'page' : undefined}
+                  aria-label={showUnread ? `${label}, unread` : label}
                   onClick={() => navigateTo(path)}
                 >
-                  <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+                  <span className="nav-icon-wrap">
+                    <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+                    {showUnread && <span className="nav-unread-dot" data-testid="nav-updates-unread-rail" aria-hidden="true" />}
+                  </span>
                   <span>{label}</span>
                 </button>
               );
@@ -215,6 +233,7 @@ export function AppShell({
         <nav className="floating-tab-bar" aria-label="Primary navigation" data-testid="bottom-nav">
           {navItems.map(({ id, label, path, testId, Icon }) => {
             const isCurrent = activeTab === id;
+            const showUnread = id === 'updates' && unreadUpdates;
             return (
               <button
                 key={id}
@@ -222,9 +241,13 @@ export function AppShell({
                 className="floating-tab-bar__item"
                 data-testid={testId}
                 aria-current={isCurrent ? 'page' : undefined}
+                aria-label={showUnread ? `${label}, unread` : label}
                 onClick={() => navigateTo(path)}
               >
-                <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+                <span className="nav-icon-wrap">
+                  <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+                  {showUnread && <span className="nav-unread-dot" data-testid="nav-updates-unread" aria-hidden="true" />}
+                </span>
                 <span>{label}</span>
               </button>
             );
