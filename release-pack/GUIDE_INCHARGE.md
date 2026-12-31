@@ -1,25 +1,20 @@
-# Sadhana — Version 1 In-Charge & Admin One-Page Guide
+# Sadhana — Release 1 In-Charge & Admin One-Page Guide
 
 > [!NOTE]
-> Version 1 connects directly to live Supabase RPCs and Edge Functions with **no preview/demo mode**. Until official scoring charts and syllabus lists are supplied, score tiles show **"Provisional scores: official chart pending"** and Syllabus, Scoring Rules, Audit Log, and CSV bulk invite screens are hidden.
+> Release 1 connects directly to server-side Admin RPCs with **Password + TOTP (`aal2`)** authentication, server-paginated lists, and consistent **"Updated at"** dashboard KPIs.
 
 ## 1. Staff Sign-In & TOTP (`aal2`)
 
-1. Open `https://sadhana-admin-delta.vercel.app` and sign in with Google or your staff **Email** and **Password**. Staff access still requires **TOTP (`aal2`)** after sign-in.
-2. **TOTP (`aal2`) Required:**
-   - **First-time enrollment:** Scan the on-screen QR code (or copy the manual secret) into your authenticator app and enter the 6-digit code.
-   - **Returning sign-in:** Enter your 6-digit authenticator code. Sessions lock automatically after 30 minutes of inactivity.
-3. **Scope:** **In-charges** manage **only their own center** and can create/reset `devotee` accounts there. Creating/renaming centers or batches, posting to batches/all centers, and runtime settings belong to **admins** only.
+1. Open `https://sadhana-admin-delta.vercel.app` and sign in with your staff **Email** and **Password**.
+2. **TOTP (`aal2`) Required:** Scan the QR code on first login (or enter the 6-digit code from your authenticator app on returning logins). Inactive sessions lock after 30 minutes.
+3. **Scope:** **In-charges** manage **only their own center** and create/reset `devotee` accounts there. Creating/renaming centers or batches, moving devotees across centers, and posting to batches/all centers belong to **admins** only.
 
-## 2. Version 1 Dashboard Workflows
+## 2. Five Dashboard Tabs (`Today` / `Devotees` / `Updates` / `Accounts` / `Settings`)
 
-| Section | What You Do | Key Safety Rules |
+| Tab | What You Do | Key Rules |
 |---|---|---|
-| **Overview (`Who filled today`)** | Monitor **Filled today X of Y**, center averages, and the **Who filled today** section showing active devotees who filled vs pending today. | Averages hide (`—`) below 5 eligible devotees and exclude marked batches (`Sahadev`). |
-| **Create Devotee Account** | Open **Devotees** -> **Create devotee account**, choose email, center, batch, and role (`devotee` only for in-charges). | Returns a **one-time temporary password** (`temp-password-once`). Copy and share it securely right away — it is shown **only once**, and the devotee must change it on first sign-in. |
-| **Reset Temporary Password** | Open **Devotee profile -> Access** and click **Reset temporary password** (with confirmation dialog). | Generates a new **one-time temporary password** (`profile-temp-password-once`) and forces a password change on next login. |
-| **Devotees & Card History** | Search devotees (50/page, including by **Support code**), view card history, **unlock a late card date**, move batches (admin), suspend/reactivate, or set `access_until`. | Opening a profile logs a `profile_views` entry. Under-18 approval is refused until guardian consent is confirmed. |
-| **Inactive (`>7 days`)** | Follow up with devotees inactive over 7 days. | Private pastoral care list — do not rank or share publicly. |
-| **Centers & Batches** | Admins can create centers/batches and rename `TEST*` centers/batches (`admin_rename_center` / `admin_rename_batch`). | Admin + `aal2` only. |
-| **Updates & Compose** | Publish immediate one-way announcements (plain text + `https://` links only) or delete an announcement. | **Never include names, scores, emails, or phone numbers** in announcements. No media/file uploads or scheduled posts in v1. |
-| **Settings & support** | Look up a user's short **Support code**; admins can set the **maintenance banner**, **minimum Android version / APK URL**, and pause switches. | Changes take effect immediately across client apps. |
+| **Today** | Monitor **Filled X of Y**, **Not filled**, **Inactive**, **Follow up** list (names + reason + **Copy** button), **14-day participation**, and **Weakest practice**, with **Updated at** timestamp. | Server-computed totals use the exact same eligible set (`Sahadev` & `Sahadev Working` excluded from averages; averages hide below 5 eligible members). Stats refresh automatically every 5 minutes and immediately on moves/suspensions/approvals. |
+| **Devotees** | Server-paginated search & filters across your scope; open any devotee's page showing **4 weeks**, **weekly targets**, **cards**, **scores**, and **activity**; unlock a late date, change batch (moving from old `TEST` batches to the 10 official batches), or suspend via the **row menu** (with confirmation). | Batch/center moves preserve historical cards and assignments per date. Opening a profile logs a `profile_views` audit entry. |
+| **Updates** | Publish one-way announcements (plain text + `https://` links) to your center (or batch/all-center for admins). | Ordinary words like `"marks"`, `"phone"`, and `"email"` are allowed; real email addresses, digit phone numbers, and raw HTML are blocked. |
+| **Accounts** | **Create devotee account** (copy and share the **one-time temporary password** securely), **Reset temporary password**, approve adults / confirm under-18 guardian consent, or **Suspend / Reactivate** via the row menu. | Temporary passwords are shown **only once** and force a password change on next login. Under-18 approval is refused until guardian consent is confirmed. |
+| **Settings** | Manage centers and batches (create/rename), look up a devotee's **Support code**, check app version & commit (`/version.json`), and configure runtime switches/maintenance message. | Admins only for org/runtime switches; `scores being confirmed` badge stays visible where policy items remain open. |

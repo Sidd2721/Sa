@@ -1,37 +1,36 @@
-# Sadhana Client Sign-Off & Real Phone Acceptance Sheet
+# Sadhana Release 1 Client Sign-Off & Real Phone Acceptance Sheet
 
 > [!IMPORTANT]
-> Owner-only and physical-device checks stay **`NOT VERIFIED`** until the owner/client tester runs them on the final signed release APK and live Vercel URLs and reports the result.
+> Owner-only and physical-device checks stay **`NOT VERIFIED`** until the owner/client tester runs them on the final signed Release 1 APK and live Vercel URLs and reports the result.
 
-- **Release APK Version:** `1.0.0` (`versionCode 1`)
-- **APK SHA-256:** `PENDING (Phase 8 release build)`
+- **Release 1 APK Version:** `PENDING` *(target bump e.g. `1.0.5` / `versionCode 6`)*
+- **APK SHA-256:** `PENDING (Phase 4 Release 1 build)`
 - **Mobile URL:** `https://sadhana-mobile.vercel.app`
 - **Admin URL:** `https://sadhana-admin-delta.vercel.app`
 
-| # | Test Scenario (Phase 9 & TOP-UP J) | Expected Result | Status | Tester / Date / Notes |
+| # | Release 1 Acceptance Scenario | Expected Result | Status | Tester / Date / Notes |
 |---:|---|---|---|---|
-| 1 | Fresh install | Uninstall any debug build first; release APK installs cleanly without crash | NOT VERIFIED | |
-| 2 | Google login | Native Google Sign-In completes, cancel & no-network show clear messages, uninvited email clearly states not invited | NOT VERIFIED | |
-| 3 | Email sign-up and reset | Confirmation / password reset `token_hash` links open web confirm/reset page on another browser/device and verify only on button tap | NOT VERIFIED | |
-| 4 | Consent and profile | Privacy, Terms, Reminders & Announcements consents save cleanly; profile saves name, birth date, optional phone | NOT VERIFIED | |
-| 5 | Invite and approval | Invited pending devotee activates cleanly; under-18 approval blocked until guardian consent confirmed | NOT VERIFIED | |
-| 6 | Save a card | Today card saves & marks complete when required fields are filled; shows `"Provisional scores: official chart pending"` | NOT VERIFIED | |
-| 7 | See the same card in Vercel admin | Signed-in `aal2` staff sees the devotee's card & `Filled X of Y` in `https://sadhana-admin-delta.vercel.app` | NOT VERIFIED | |
-| 8 | Edit it | Editing today/yesterday/2-days-ago updates revision cleanly; stale 2-phone edit shows conflict dialog with both versions | NOT VERIFIED | |
-| 9 | Offline save then reconnect | Airplane mode save shows queued state; reconnecting auto-drains without duplicate or crossing accounts | NOT VERIFIED | |
-| 10 | Announcement in all 3 app states | Foreground, background, and closed-app notification tap opens `/announcements/:id` and marks seen/ack | NOT VERIFIED | |
-| 11 | Reminder, and none after completion | 7:00 PM / 9:00 PM / 10:30 PM IST reminder arrives when incomplete, and skips once today's card is complete | NOT VERIFIED | |
-| 12 | Suspend blocks access | Suspending devotee blocks data access immediately while still allowing sign-out & account deletion | NOT VERIFIED | |
-| 13 | Reboot keeps login | Phone reboot keeps session signed in via Android Keystore secure storage | NOT VERIFIED | |
-| 14 | Sign out | Local sign-out clears auth cleanly (warns if unsent offline cards exist) | NOT VERIFIED | |
-| 15 | Delete account | Re-authenticated account deletion removes personal data and keeps account deleted | NOT VERIFIED | |
-| 16 | Low-end Android phone (TOP-UP J) | Usable layout at 360 px & 200% font, keyboard does not cover inputs, Android back button behaves properly | NOT VERIFIED | |
-| 17 | Android 13+ permission refused (TOP-UP J) | Denying `POST_NOTIFICATIONS` does not crash; card saving and in-app Updates continue working | NOT VERIFIED | |
-| 18 | iPhone Safari Add to Home Screen (TOP-UP J) | Opens in Safari, installs to Home Screen, logs in, saves card, and survives reopen/offline | NOT VERIFIED | |
-| 19 | Upgrade APK `1.0.0` -> higher `versionCode` (TOP-UP J) | Upgrading over existing release APK preserves login session and queued offline cards | NOT VERIFIED | |
-| 20 | Unaided first-time user (TOP-UP J) | One person who did not build it completes first login and saves a card unaided | NOT VERIFIED | |
+| 1 | Fresh install & `/version.json` | Uninstall debug APK first; Release 1 APK installs cleanly (`debuggable=false`) and matches `/version.json` | NOT VERIFIED | |
+| 2 | Admin creates account (`Accounts` tab) | Admin (`aal2`) creates devotee in one of 10 official batches; one-time temporary password shown once | NOT VERIFIED | |
+| 3 | Forced password change | Devotee signs in with Email + Temp Password, sets new password (`>= 8` chars), `must_change_password` cleared | NOT VERIFIED | |
+| 4 | Consent, profile & reminder perm | Privacy/Terms/Profile save cleanly; Android 13+ notification refusal does not crash | NOT VERIFIED | |
+| 5 | Batch fields & "Same as yesterday" | Only batch fields shown; "Same as yesterday" copies ONLY `sleep`, `wake`, `day_rest` | NOT VERIFIED | |
+| 6 | Strict validation & earned marks | Field validation errors stay on field (not queued); valid save shows earned marks & why | NOT VERIFIED | |
+| 7 | Week tab & 10-batch scoring | 7 dots, weekly bars (`"so far this week"`), Soul/Body/Seva/Reading/Hearing, calendar, `Sahadev` excluded | NOT VERIFIED | |
+| 8 | Admin 5-tab match & Follow up | `Today` (`Filled X of Y`, `Updated at`, Follow up + Copy, 14-day, weakest practice) & `Devotees` 4-week view match | NOT VERIFIED | |
+| 9 | Offline draft, kill & reconnect | Draft survives kill; `"Waiting to send"` drains on reconnect; 2-phone edit shows 409 conflict | NOT VERIFIED | |
+| 10 | Updates & relaxed filter | Announcements allow `"marks"`/`"phone"`/`"email"` + `https://`; block real email/phone digits/HTML | NOT VERIFIED | |
+| 11 | Local Android IST reminders | Fires at `19:00`/`21:00`/`22:30` IST with app closed; cancels today when card marked complete | NOT VERIFIED | |
+| 12 | Reboot & schema version guard | Reboot keeps Keystore login; mismatched `schema_version` fails with `"Please update the app"` | NOT VERIFIED | |
+| 13 | Suspend & reset on signed-in phone | Suspended/reset user loses access immediately on signed-in phone; can still sign out or delete | NOT VERIFIED | |
+| 14 | 360px / 200% / Dark / Back / Keyboard | Usable light & dark layouts, 44px+ targets, keyboard safe, hardware back works cleanly | NOT VERIFIED | |
+| 15 | Sign out, Delete & `adb logcat` | Password-reauth delete removes account; `adb logcat` has zero crashes and zero PII | NOT VERIFIED | |
+| 16 | iPhone Safari PWA | Installs via Safari Add to Home Screen; login, save, reopen, and offline drain work | NOT VERIFIED | |
+| 17 | Encrypted backup & restore drill | Nightly AES-256-GCM backup (`auth` + `public`) restores to isolated TEST; deleted user stays deleted | NOT VERIFIED | |
+| 18 | Unaided first-time tester | One person who did not build it completes first login and saves a card unaided | NOT VERIFIED | |
 
 **Client Sign-Off:**
 - Name & Role: ______________________________
 - Date: ______________________________
+- Open Scoring Policy Questions Confirmed (`OPEN_SCORING_QUESTIONS.md`): `YES / NO`
 - UAT Decision (`APPROVED FOR NEXT STAGE` / `CHANGES NEEDED`): ______________________________

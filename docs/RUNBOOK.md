@@ -1,88 +1,136 @@
-# Sadhana operations runbook
+# Sadhana Operations Runbook
 
-This runbook is written for TEST first. Live deploys require manual approval and
-must never receive TEST_ONLY score rules or seed data.
+This runbook applies to **TEST** (`bejrmaqxujrtezgezqiw`, Mumbai) first. **Never** run migrations, seeds, or restore scripts against **LIVE** without explicit owner `APPROVE LIVE`.
 
-## Deploy migrations and functions
+---
+
+## 1. Deploy
+
+### A. Database Migrations, Seed & Edge Functions (Supabase TEST)
+
+1. Set credentials locally in PowerShell (never commit or paste secrets into chat):
+   ```powershell
+   $env:SUPABASE_ACCESS_TOKEN = '<Test-scoped Supabase PAT>'
+   $env:SUPABASE_TEST_POOLER_URL = 'postgresql://postgres.bejrmaqxujrtezgezqiw:<URL_ENCODED_DB_PASSWORD>@aws-0-ap-south-1.pooler.supabase.com:5432/postgres'
+   $env:CRON_SHARED_SECRET = '<random shared secret>'
+   ```
+2. Inspect remote migration history and run a dry-run **before** pushing:
+   ```powershell
+   supabase migration list --db-url $env:SUPABASE_TEST_POOLER_URL
+   supabase db push --db-url $env:SUPABASE_TEST_POOLER_URL --include-all --include-seed --dry-run
+   ```
+3. Apply migrations and idempotent seed to TEST:
+   ```powershell
+   supabase db push --db-url $env:SUPABASE_TEST_POOLER_URL --include-all --include-seed --yes
+   ```
+4. Set Edge Function secrets and deploy active functions (`--no-verify-jwt` so Supabase ES256 JWTs are verified inside each function via `auth.getUser()` / `current_staff_context()`):
+   ```powershell
+   supabase secrets set --project-ref bejrmaqxujrtezgezqiw `
+     ALLOWED_WEB_ORIGINS="https://localhost,https://sadhana-mobile.vercel.app,https://sadhana-admin-delta.vercel.app" `
+     CRON_SHARED_SECRET="$env:CRON_SHARED_SECRET" --yes
+
+   foreach ($fn in 'save-entry','delete-account','create-account') {
+     supabase functions deploy $fn --project-ref bejrmaqxujrtezgezqiw --use-api --no-verify-jwt
+   }
+   ```
+5. Verify Auth settings (Dashboard -> Authentication):
+   - Public sign-up **OFF** (`enable_signup = false`), Email provider **ON**, Google provider **hidden/OFF** for Release 1, TOTP MFA **ON**, Site URL = `https://sadhana-mobile.vercel.app`, Redirect URLs include `https://sadhana-mobile.vercel.app/**` and `https://sadhana-admin-delta.vercel.app/**`.
+
+### B. Web Apps (Vercel)
+
+- Root monorepo deploys (`sadhana-mobile` -> `https://sadhana-mobile.vercel.app`, `sadhana-admin` -> `https://sadhana-admin-delta.vercel.app`):
+  ```powershell
+  vercel deploy --prod --yes --project sadhana-mobile
+  vercel deploy --prod --yes --project sadhana-admin --archive=tgz
+  ```
+- Confirm `/version.json` reflects the deployed commit SHA and `npm run test:e2e` security headers match (`no-cache` on `index.html`/`sw.js`, `X-Robots-Tag: noindex, nofollow` on admin).
+
+### C. Signed Android Release APK
+
+1. Confirm `apps/mobile/.env.local` targets TEST (`bejrmaqxujrtezgezqiw.supabase.co`, `VITE_SADHANA_ENV=test`) and `apps/mobile/android/app/google-services.json` is present locally.
+2. Load signing credentials from `C:\dev\Sadhana-keys\keystore-secrets.env` into process env, build & verify:
+   ```powershell
+   npm run build:phone --workspace apps/mobile
+   Push-Location apps\mobile; npx cap sync android; Push-Location android
+   .\gradlew.bat :app:assembleRelease --no-daemon
+   Pop-Location; Pop-Location
+   apksigner verify --print-certs --verbose apps\mobile\android\app\build\outputs\apk\release\app-release.apk
+   aapt2 dump badging apps\mobile\android\app\build\outputs\apk\release\app-release.apk | Select-String "package:|targetSdkVersion:|application-debuggable"
+   ```
+
+---
+
+## 2. Roll Back
+
+- **Web Apps (Vercel):** In Vercel Dashboard -> **Deployments**, trigger **Instant Rollback** to the previous known-good production deployment (`index.html` and `sw.js` use `no-cache, no-store, must-revalidate` so clients refresh cleanly).
+- **Database Migrations:** **Never** edit or delete an already-applied migration. Create a new forward corrective migration (`YYYYMMDDNNNN_revert_<reason>.sql`), verify with `npm run db:static-check` and `npm run test:db`, dry-run, and push.
+- **Scoring Rules:** Use the admin re-score rollback (`rollback_rescore(p_run_id)`) rather than ad-hoc SQL edits.
+- **Runtime Emergency Switches:** An `admin` (`aal2`) can immediately set `maintenance_message`, `pause_reminders`, `pause_announcements`, `pause_signup`, or raise `min_android_code` via `admin_set_app_config` / Admin Settings without redeploying.
+- **Android APK:** Android refuses `versionCode` downgrades. Publish fixes as `versionCode + 1` signed with the **same** release keystore (`C:\dev\Sadhana-keys\sadhana-release.jks`).
+
+---
+
+## 3. Encrypted Nightly Backup & Restore Drill (Including `auth` Accounts)
+
+> [!CAUTION]
+> Keep `BACKUP_ENCRYPTION_KEY` (>= 16 chars) **outside GitHub** (password manager / external secret store). Never restore into LIVE.
+
+### Nightly Encrypted Backup (`scripts/backup-db.mjs`)
+
+`scripts/backup-db.mjs` dumps both `--schema=public` and `--schema=auth` via `pg_dump` (`--clean --if-exists --no-owner --no-privileges`) and encrypts with **AES-256-GCM** (`scryptSync` key derivation + 16-byte salt + 12-byte IV + 16-byte auth tag):
 
 ```powershell
-$env:SUPABASE_ACCESS_TOKEN = '<Test-scoped Management token from the password manager; never chat>'
-$env:SUPABASE_TEST_DB_PASSWORD = '<Test database password from the password manager; never chat>'
-supabase link --project-ref $env:SUPABASE_PROJECT_REF_TEST --password $env:SUPABASE_TEST_DB_PASSWORD
-supabase migration list --linked
-supabase db push --linked --include-all --include-seed --yes
-supabase functions deploy save-entry --project-ref $env:SUPABASE_PROJECT_REF_TEST
-supabase functions deploy delete-account --project-ref $env:SUPABASE_PROJECT_REF_TEST
-supabase functions deploy send-push --project-ref $env:SUPABASE_PROJECT_REF_TEST --no-verify-jwt
-supabase functions deploy send-reminders --project-ref $env:SUPABASE_PROJECT_REF_TEST --no-verify-jwt
+$env:SUPABASE_DB_URL = '<Session pooler connection string>'
+$env:BACKUP_ENCRYPTION_KEY = '<32+ char key from password manager>'
+node scripts/backup-db.mjs
 ```
 
-## Configure Turnstile for Auth
+- Default output: `.temp/backups/sadhana-backup-<timestamp>.sql.enc` (gitignored; upload to encrypted off-site storage).
+- Media note: Release 1 has no user media/file uploads; R2 media backup remains out of scope until uploads are enabled.
 
-In the TEST Supabase Dashboard, open Authentication → Bot and Abuse Protection,
-enable CAPTCHA protection, select Cloudflare Turnstile, and set the Turnstile
-secret from the TEST environment secret `TURNSTILE_SECRET_KEY`. Set the public
-site key only as `VITE_TURNSTILE_SITE_KEY` in the TEST web build environment.
-The secret must never be prefixed with `VITE_`, committed, or bundled.
+### Restore Drill (`scripts/restore-test-db.mjs`)
 
-The mobile auth form renders the Turnstile widget and passes its one-use token to
-Supabase sign-in, invited sign-up, and password-reset calls. Supabase must still
-perform the server-side CAPTCHA check; a client widget alone is not a security
-boundary.
-
-After TEST verification, use a separate live environment and a manually approved
-pipeline. Do not reuse TEST database passwords or seed data.
-
-## Rollback
-
-Stop the deployment, disable the affected function or feature flag, inspect the
-last migration, and restore the previous web bundle. Never edit an applied
-migration; write a new corrective migration. Account deletion is irreversible.
-
-## Restore
-
-Nightly encrypted `pg_dump` must include the database and Supabase Auth accounts.
-Restore only into the TEST project, verify a restored user can sign in, and verify
-that accounts deleted before the backup remain deleted. Media backup policy is
-BLOCKED until the R2 bucket and encryption key are supplied.
-
-## Rotate keys
-
-Create replacement Supabase, SMTP, FCM, Cloudflare/R2 and Sentry secrets in the
-owner secret manager; update TEST first; deploy; verify; then revoke the old keys.
-Never place keys in `.env.example`, source, bundles, logs, or this document.
-
-## Add or recover an admin
-
-Run `node scripts/first-admin.mjs` only with an owner-approved TEST project and
-the required environment variables. A second admin must perform recovery; there
-is no production bypass for missing TOTP.
-
-## Current BLOCKED owner checks
-
-- Docker Linux engine is not running for `supabase db reset --local`.
-- The supplied Supabase PAT must be verified against TEST (`bejrmaqxujrtezgezqiw`)
-  before deployment. Do not push to Live. The deploy workflow accepts either the
-  IPv4 Session pooler URL or the Test database password and uses `supabase link`
-  as the fallback.
-- Cloudflare account authentication works, but no Pages project exists and R2 is
-  disabled. Enable R2, create a TEST bucket, and name the Pages/Workers projects.
-- OAuth, SMTP, FCM, Play signing, Cloudflare/R2 and legal/release inputs remain
-  owner-provided and unverified.
-
-## Test notification scheduling
-
-Set `FIREBASE_SERVICE_ACCOUNT_JSON` and `CRON_SHARED_SECRET` only in Supabase Test Edge Function secrets when push/reminder delivery is being enabled. Never put the service-account JSON, its private key, or the cron secret in a frontend environment, repository, APK, or chat message. The core Test deployment does not require `CRON_SHARED_SECRET`; if it is absent, `send-push` and `send-reminders` remain fail-closed and the local reminder fallback can still be used.
-
-For the database cron migration, create Vault secrets named `sadhana_functions_base_url` (the Test project URL) and `sadhana_cron_shared_secret` (the same value as `CRON_SHARED_SECRET`). The migration creates one due-announcement job every minute and reminder jobs at 13:30, 15:30 and 17:00 UTC. If the hosted project does not expose `pg_cron`/`pg_net`, configure the equivalent Supabase scheduled invocations manually and keep the same secret names.
-
-Deploy the workers with:
+Prove restore **only into a local Postgres or isolated TEST database** (`ALLOW_RESTORE_INTO_TEST=1`, refuses `SUPABASE_PROJECT_REF_LIVE`):
 
 ```powershell
-supabase functions deploy send-push --project-ref $env:SUPABASE_PROJECT_REF_TEST --no-verify-jwt
-supabase functions deploy send-reminders --project-ref $env:SUPABASE_PROJECT_REF_TEST --no-verify-jwt
+$env:SUPABASE_TEST_DB_URL = '<local or isolated TEST postgres URL>'
+$env:BACKUP_ENCRYPTION_KEY = '<same decryption key>'
+$env:BACKUP_FILE_PATH = '.temp\backups\sadhana-backup-<timestamp>.sql.enc'
+$env:ALLOW_RESTORE_INTO_TEST = '1'
+$env:VERIFY_RESTORED_EMAIL = '<known active user email>'
+$env:VERIFY_DELETED_EMAIL = '<user deleted before backup>'
+node scripts/restore-test-db.mjs
 ```
 
-Schedule `send-push` every minute with `x-cron-secret` and an empty JSON body. Schedule `send-reminders` at 19:00, 21:00 and 22:30 Asia/Kolkata, which are UTC slots `13:30`, `15:30` and `17:00`. The worker rejects every other slot, records `push_runs`, skips completed cards and removes invalid FCM tokens. The Test project must use the same Supabase database for the consumer and admin apps.
+Verification criteria for every drill:
+1. `auth.users` and `public.profiles` row counts are restored cleanly.
+2. `VERIFY_RESTORED_EMAIL` exists and **can sign in** via Supabase Auth.
+3. `VERIFY_DELETED_EMAIL` (deleted before the backup) **stays deleted** (`count = 0`).
 
-The admin dashboard invokes `send-push` with the signed-in staff session after `create_announcement`; the RPC requires an active staff account with verified TOTP (`aal2`). In-charges are restricted to their own center by the database function.
+---
+
+## 4. Add an Admin (`scripts/first-admin.mjs`)
+
+Never seed passwords in `supabase/seed.sql` and never share admin passwords. Create each admin individually:
+
+```powershell
+$env:SUPABASE_URL = 'https://bejrmaqxujrtezgezqiw.supabase.co'
+$env:SUPABASE_SECRET_KEY = '<Test secret/service_role key>'
+$env:FIRST_ADMIN_EMAIL = '<admin email>'
+$env:FIRST_ADMIN_NAME = '<admin full name>'
+node scripts/first-admin.mjs
+```
+
+- When run interactively, `first-admin.mjs` prompts locally for an initial password (`>= 12` chars) or accepts `FIRST_ADMIN_PASSWORD` from process env, creates/promotes the `admin` row in `staff_members`, and activates their `profiles` row.
+- On first sign-in to `https://sadhana-admin-delta.vercel.app`, the admin scans the on-screen TOTP QR code (or copies the manual secret) and verifies a 6-digit code to set `staff_members.totp_enrolled_at` (`aal2`).
+
+---
+
+## 5. Recover a Lost TOTP Phone
+
+- Maintain **at least two independent active `aal2` admins** at all times.
+- There is **no** RLS or `aal2` bypass for staff endpoints. If an admin loses their authenticator phone:
+  1. A **second active `aal2` admin** verifies the admin's identity out-of-band.
+  2. Using Supabase Auth Admin API / Dashboard -> Authentication -> Users -> MFA Factors (or a privileged admin recovery action), delete the lost verified TOTP factor from `auth.mfa_factors` and clear `staff_members.totp_enrolled_at` for that user only.
+  3. The admin signs in again with their password on `https://sadhana-admin-delta.vercel.app`; `AdminSignIn` automatically presents the **TOTP Enrollment** screen so they enroll a new authenticator app and regain `aal2` access.
+  4. Record the recovery action in the audit log.

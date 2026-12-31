@@ -6,11 +6,11 @@
 
 - Scope remained `C:\dev\Sadhana` and Supabase Test ref
   `bejrmaqxujrtezgezqiw`; no Live database or Live dashboard setting was changed.
-- Direct `supabase migration list --db-url` reconciliation passed: all 18 local
-  migration versions (`0001` through `202612300007`) match the remote Test history.
-- `supabase db push --db-url ... --include-all --include-seed --dry-run` reported
-  no pending migrations; only `supabase/seed.sql` was pending for the repeatable
-  seed phase.
+- Direct `supabase migration list --linked` reconciliation passed: all 20 local
+  migration versions (`0001` through `202612300010`) match the remote Test history.
+- `supabase db push --linked --include-all --include-seed --dry-run` reported no
+  pending migrations; only the repeatable `supabase/seed.sql` hash update was
+  pending.
 - The first seed attempt exposed a real repeat-run defect (`score_rule_date_overlap`).
   Fixed `supabase/seed.sql` to update an existing TEST_ONLY rule before inserting,
   then reran the Test-only seed successfully. No users or passwords are in the seed.
@@ -26,11 +26,11 @@
   temporary users.
 - Read-only HTTP checks for both deployed Vercel apps and `/privacy`/`/terms`
   returned HTTP 200 with CSP, HSTS and `X-Frame-Options: DENY`.
-- Current Test APK `release-pack/sadhana-v1.0.3-code4.apk` was rebuilt from the
+- Current Test APK `release-pack/sadhana-v1.0.4-code5.apk` was rebuilt from the
   password-only v1 source and verified: SHA-256
-  `140EC86F86081D6F2BA6738E6996B2DFF1D3804FB1D5CFFE56947B55E133C25D`,
+  `22EB007E1803578C9F42087F6F87EC8484C2FBDF071CAA476159874242F070F`,
   APK Signature Scheme v2, one signer, package `org.sadhana.app`,
-  `versionCode=4`, `versionName=1.0.3`, `minSdk=26`, `targetSdk=36`.
+  `versionCode=5`, `versionName=1.0.4`, `minSdk=26`, `targetSdk=36`.
 - Test Auth URL Configuration was updated in the Test dashboard only: Site URL is
   `https://sadhana-mobile.vercel.app`; mobile and admin `/auth/callback` URLs were
   added and the dashboard reported both entries saved.
@@ -57,14 +57,21 @@
   `7tgEyfX31kFNtVwKqTU9GwncSuAn` and admin deployment
   `6VmiGkSXca6rJEe2TxveX1i5NiUo`; both are READY and aliased to the intended
   production URLs. The hosted v1 Google buttons are hidden.
+- Test-only `supabase config push` is now explicit and verified: Vercel site and
+  callback URLs, `enable_signup=false`, TOTP enrollment/verification enabled,
+  original API schemas and vector storage disabled. Public Auth settings return
+  HTTP 200 with `disable_signup=true`; the Google provider remains configured
+  for a future opt-in release but is hidden in v1 clients.
 
 ### COMMANDS RUN
 
-- `supabase migration list --db-url <Test pooler URL>` — PASS, 18/18 local = remote.
-- `supabase db push --db-url <Test pooler URL> --include-all --include-seed --dry-run`
-  — PASS, no migrations pending; seed listed.
-- `supabase db push --db-url <Test pooler URL> --include-all --include-seed --yes`
-  — first run exposed `score_rule_date_overlap`; after the seed fix, rerun EXIT 0.
+- `supabase migration list --linked` — PASS, 20/20 local = remote through
+  `202612300010`.
+- `supabase db push --linked --include-all --include-seed --dry-run` — PASS, no
+  pending migrations; only the seed hash was listed.
+- `supabase db push --linked --include-all --include-seed --yes` — PASS, updated
+  the repeatable `supabase/seed.sql` hash on Test; no accounts or passwords were
+  seeded.
 - `npm run test:db` — PASS, 38/38; `node scripts/check-database.mjs` — PASS,
   28 public tables with RLS and explicit grants. `npm run verify` passed lint,
   typecheck, unit suites `5 + 25 + 34 + 18`, static checks and database
@@ -89,9 +96,9 @@
 - Mobile/admin auth tests after the v1 scope change — PASS; Google is disabled
   unless explicitly enabled by a build environment flag.
 - `npm run build:phone --workspace apps/mobile` + `:app:assembleRelease` — PASS;
-  signed Test APK rebuilt, copied to `release-pack/sadhana-v1.0.3-code4.apk`,
+  signed Test APK rebuilt, copied to `release-pack/sadhana-v1.0.4-code5.apk`,
   and verified with APK Signature Scheme v2 and `aapt2` (`org.sadhana.app`,
-  `versionCode=4`, `versionName=1.0.3`, `minSdk=26`, `targetSdk=36`).
+  `versionCode=5`, `versionName=1.0.4`, `minSdk=26`, `targetSdk=36`).
 - `vercel deploy --prod --yes --project sadhana-mobile` — PASS, READY and
   aliased to `https://sadhana-mobile.vercel.app`; `vercel deploy --prod --yes
   --project sadhana-admin --archive=tgz` — PASS, READY and aliased to
@@ -99,12 +106,13 @@
 - `node scripts/qa-hosted-verify.mjs` — PASS, 13 public checks; mobile/admin
   Google buttons are hidden in v1. Read-only HTTP checks for `/`, `/privacy`
   and `/terms` — PASS, HTTP 200 with CSP, HSTS and `X-Frame-Options: DENY`.
+- `supabase config push --project-ref bejrmaqxujrtezgezqiw --yes` — PASS,
+  Test-only auth/API/storage settings applied; public `/auth/v1/settings` probe
+  — PASS, HTTP 200, `disable_signup=true`, Google provider state reported
+  separately without printing keys.
 
 ### NOT DONE
 
-- The Test Auth public-signup switch is still not verified as disabled. The public
-  Auth settings endpoint currently reports `disable_signup=false`; the Test
-  provider setting must be changed/verified before invite-only UAT is claimed.
 - Test currently has two persistent `admin`-role accounts with verified TOTP;
   exact owner identity matching is not asserted by the read-only count. Real
   device sign-in still needs owner verification.
@@ -130,20 +138,17 @@
   fail-closed while migrations, auth, card saving and admin flows can deploy.
 - v1 auth boundary: Google is disabled by default in both client builds and is
   only enabled with an explicit build flag; FCM remains disabled in v1.
+- `supabase/config.toml`: hosted Test-only site, callback, signup, MFA, API
+  schema and storage-vector settings are explicit so a future config push cannot
+  silently replace them with localhost/default values.
 
 ### NEXT
 
-1. In Test only, set **Authentication → Sign In / Providers → Email → Allow new
-   users to sign up** off, save, and verify the public setting becomes
-   `disable_signup=true`.
-2. Confirm that the two verified Test admin accounts are the owner-selected
+1. Confirm that the two verified Test admin accounts are the owner-selected
    accounts, then perform the real-device admin sign-in check.
-3. Keep scheduled push/Vault, real-device, native Google/FCM and official scoring
+2. Keep scheduled push/Vault, real-device, native Google/FCM and official scoring
    inputs as explicit blockers until their evidence exists. `CRON_SHARED_SECRET`
    is only required when enabling scheduled push/reminder delivery.
-4. When network access returns, deploy the current source from `apps/mobile` and
-   `apps/admin` with `vercel --prod --yes`, then re-run the hosted HTTP/security
-   checks and confirm Google remains hidden by default.
 
 ## BUILDER REFERENCE
 
