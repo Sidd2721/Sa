@@ -132,6 +132,13 @@ Deno.serve(async (request) => {
     }
 
     const userId = createdAuth.data.user.id;
+    const rollbackAuthUser = async () => {
+      try {
+        await admin.auth.admin.deleteUser(userId);
+      } catch {
+        // Best-effort cleanup so failed steps do not leave an orphaned auth user.
+      }
+    };
     const staffRole = role === 'devotee' ? null : role;
     const expiresAt = new Date(Date.now() + 14 * 86_400_000).toISOString();
 
@@ -149,6 +156,7 @@ Deno.serve(async (request) => {
       { onConflict: 'email' },
     );
     if (inviteRes.error) {
+      await rollbackAuthUser();
       await reportFunctionError('create-account', inviteRes.error.message, { step: 'invitations' });
       return json({ error: 'Unable to record invitation for the new account.' }, 500);
     }
@@ -167,6 +175,8 @@ Deno.serve(async (request) => {
       { onConflict: 'user_id' },
     );
     if (profileRes.error) {
+      await admin.from('invitations').delete().eq('email', email);
+      await rollbackAuthUser();
       await reportFunctionError('create-account', profileRes.error.message, { step: 'profiles' });
       return json({ error: 'Unable to save profile for the new account.' }, 500);
     }
@@ -181,6 +191,9 @@ Deno.serve(async (request) => {
         { onConflict: 'user_id' },
       );
       if (staffRes.error) {
+        await admin.from('profiles').delete().eq('user_id', userId);
+        await admin.from('invitations').delete().eq('email', email);
+        await rollbackAuthUser();
         await reportFunctionError('create-account', staffRes.error.message, { step: 'staff_members' });
         return json({ error: 'Unable to assign staff role.' }, 500);
       }
@@ -200,6 +213,10 @@ Deno.serve(async (request) => {
         batch_id: batchId,
       });
       if (assignRes.error) {
+        if (staffRole) await admin.from('staff_members').delete().eq('user_id', userId);
+        await admin.from('profiles').delete().eq('user_id', userId);
+        await admin.from('invitations').delete().eq('email', email);
+        await rollbackAuthUser();
         await reportFunctionError('create-account', assignRes.error.message, { step: 'devotee_assignments' });
         return json({ error: 'Unable to create initial batch assignment.' }, 500);
       }

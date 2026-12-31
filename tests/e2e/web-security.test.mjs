@@ -51,14 +51,21 @@ function assertCacheHeaders(config, label, { requireSw }) {
   assert.match(assetsCache, /immutable/, `${label} /assets/(.*) must be immutable`);
 }
 
+function assertSpaRewriteExcludingVersion(config, label) {
+  const spaRule = (config.rewrites ?? []).find((r) => r.destination === '/index.html');
+  assert.ok(spaRule, `${label} vercel.json must define SPA rewrite to /index.html`);
+  const pattern = new RegExp(`^${spaRule.source}$`);
+  assert.ok(pattern.test('/today'), `${label} SPA rewrite must match app routes like /today`);
+  assert.ok(!pattern.test('/version.json'), `${label} SPA rewrite must exclude /version.json`);
+  const versionCache = headerMapFor(config, '/version.json').get('Cache-Control') ?? '';
+  assert.match(versionCache, /no-cache/, `${label} /version.json must disable caching`);
+}
+
 test('apps/mobile/vercel.json has SPA rewrite, strict headers, and cache rules', async () => {
   const mobileConfig = JSON.parse(
     await readFile(new URL('../../apps/mobile/vercel.json', import.meta.url), 'utf8'),
   );
-  assert.ok(
-    (mobileConfig.rewrites ?? []).some((r) => r.source === '/(.*)' && r.destination === '/index.html'),
-    'mobile vercel.json must define SPA rewrite to /index.html',
-  );
+  assertSpaRewriteExcludingVersion(mobileConfig, 'mobile');
   assertCommonSecurityHeaders(headerMapFor(mobileConfig, '/(.*)'), 'mobile');
   assertCacheHeaders(mobileConfig, 'mobile', { requireSw: true });
 });
@@ -67,10 +74,7 @@ test('apps/admin/vercel.json and index.html enforce SPA rewrite, security header
   const adminConfig = JSON.parse(
     await readFile(new URL('../../apps/admin/vercel.json', import.meta.url), 'utf8'),
   );
-  assert.ok(
-    (adminConfig.rewrites ?? []).some((r) => r.source === '/(.*)' && r.destination === '/index.html'),
-    'admin vercel.json must define SPA rewrite to /index.html',
-  );
+  assertSpaRewriteExcludingVersion(adminConfig, 'admin');
   const globalHeaders = headerMapFor(adminConfig, '/(.*)');
   assertCommonSecurityHeaders(globalHeaders, 'admin');
   assert.equal(globalHeaders.get('X-Robots-Tag'), 'noindex, nofollow', 'admin must send X-Robots-Tag: noindex, nofollow');

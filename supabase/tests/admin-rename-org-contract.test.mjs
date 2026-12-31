@@ -23,13 +23,11 @@ test('202612300006 adds admin_rename_center and admin_rename_batch with empty se
   }
 });
 
-test('seed.sql uses TEST* center and batch names for UAT', async () => {
+test('seed.sql uses TEST* centers and idempotent official batches for UAT', async () => {
   const seed = await readFile(seedPath, 'utf8');
   assert.match(seed, /'TEST Center 1'/);
   assert.match(seed, /'TEST Center 2'/);
-  assert.match(seed, /'TEST Batch A'/);
-  assert.match(seed, /'TEST Sahadev'/);
-  assert.match(seed, /'TEST Batch B'/);
+  assert.match(seed, /private\.seed_official_batches_for_center/);
 });
 
 test('deploy-test.yml supports pooler or linked-password Test deployment and sets ALLOWED_WEB_ORIGINS', async () => {

@@ -13,8 +13,11 @@ const MAX_REQUEST_BYTES = 24576;
 const MAX_PAYLOAD_BYTES = 16384;
 
 function mapLockedReason(message: string): string | undefined {
+  if (message.includes('historical_date_read_only')) {
+    return 'Cards before 28 December 2026 are archived and read-only.';
+  }
   if (message.includes('date_locked')) {
-    return 'Only today and the previous 2 days (IST) are open for editing unless unlocked by your center in-charge.';
+    return 'Only today and the previous 2 days (India time) are open for editing unless unlocked by your center in-charge.';
   }
   if (message.includes('account_not_active')) {
     return 'Your account is not active or your access period has expired.';
@@ -28,9 +31,27 @@ function mapLockedReason(message: string): string | undefined {
   return undefined;
 }
 
+function parseFieldError(message: string): { field?: string; detail?: string } {
+  const invalidMatch = /invalid_field:([^:]+):(.+)/.exec(message);
+  if (invalidMatch) {
+    return { field: invalidMatch[1], detail: invalidMatch[2].trim() };
+  }
+  const missingMatch = /required_fields_missing:([a-z0-9_]+)/i.exec(message);
+  if (missingMatch) {
+    return { field: missingMatch[1] };
+  }
+  return {};
+}
+
 function mapSafeSaveError(message: string): string {
+  if (message.includes('app_update_required')) {
+    return 'Please update the app to save your card.';
+  }
+  if (message.includes('historical_date_read_only')) {
+    return 'Cards before 28 December 2026 are archived and read-only.';
+  }
   if (message.includes('date_locked')) {
-    return 'Only today and the previous 2 days (IST) are open for editing unless unlocked by your center in-charge.';
+    return 'Only today and the previous 2 days (India time) are open for editing unless unlocked by your center in-charge.';
   }
   if (message.includes('account_not_active')) {
     return 'Your account is not active or your access period has expired.';
@@ -38,11 +59,15 @@ function mapSafeSaveError(message: string): string {
   if (message.includes('no_assignment')) {
     return 'Your account is not assigned to a center and batch yet.';
   }
+  const parsed = parseFieldError(message);
+  if (parsed.detail) {
+    return parsed.detail;
+  }
   if (message.includes('required_fields_missing')) {
     return 'All required fields for your batch must be filled before marking complete.';
   }
   if (message.includes('score_rule_missing')) {
-    return 'Scoring rules are not configured for this date yet.';
+    return 'Scoring rules are not configured for your batch yet. Please contact your center in-charge.';
   }
   if (message.includes('invalid_payload')) {
     return 'Please check your card values and try again.';
@@ -120,15 +145,33 @@ Deno.serve(async (request) => {
     if (error.code === 'P0429' || error.message.includes('rate_limit_exceeded')) {
       return json({ error: 'Too many save requests. Please wait a moment and try again.' }, 429);
     }
+    if (error.message.includes('app_update_required')) {
+      return json(
+        {
+          error: 'Please update the app to save your card.',
+          code: 'app_update_required',
+          updateRequired: true,
+        },
+        426,
+      );
+    }
     const lockedReason = mapLockedReason(error.message);
     if (error.code === '40001' || error.message.includes('stale_card')) {
       return json({ error: 'conflict', ...(lockedReason ? { lockedReason } : {}) }, 409);
     }
-    const status = error.message.includes('account_not_active') ? 403 : 422;
-    if (status >= 500 || !lockedReason) {
+    const fieldError = parseFieldError(error.message);
+    const status = error.message.includes('account_not_active') || error.message.includes('historical_date_read_only') ? 403 : 422;
+    if (status >= 500 || (!lockedReason && !fieldError.field)) {
       await reportFunctionError('save-entry', error.message, { status, code: error.code });
     }
-    return json({ error: mapSafeSaveError(error.message), ...(lockedReason ? { lockedReason } : {}) }, status);
+    return json(
+      {
+        error: mapSafeSaveError(error.message),
+        ...(fieldError.field ? { field: fieldError.field, validationError: true } : {}),
+        ...(lockedReason ? { lockedReason } : {}),
+      },
+      status,
+    );
   }
 
   if (data && typeof data === 'object' && (data as { state?: string; status?: string }).state === 'conflict') {

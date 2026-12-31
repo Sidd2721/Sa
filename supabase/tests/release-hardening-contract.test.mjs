@@ -11,21 +11,19 @@ const sendPushPath = new URL('../functions/send-push/index.ts', import.meta.url)
 const sendRemindersPath = new URL('../functions/send-reminders/index.ts', import.meta.url);
 const corsPath = new URL('../functions/_shared/cors.ts', import.meta.url);
 
-test('Phase 1B: hosted seed.sql has NO users or passwords and no bracket placeholders', async () => {
+test('Phase 1B: hosted seed.sql has NO users or passwords, NO open_test_access, and seeds official 10 batches cleanly', async () => {
   const seed = await readFile(seedPath, 'utf8');
   assert.doesNotMatch(seed, /auth\.users/i);
   assert.doesNotMatch(seed, /insert into public\.profiles/i);
   assert.doesNotMatch(seed, /insert into public\.staff_members/i);
   assert.doesNotMatch(seed, /TEST_ONLY_password/i);
+  assert.doesNotMatch(seed, /open_test_access/i);
   assert.doesNotMatch(seed, /\[organization name\]|\[grievance email\]|\[effective date\]/i);
 
   assert.match(seed, /TEST Center 1/);
   assert.match(seed, /TEST Center 2/);
-  assert.match(seed, /TEST Batch A/);
-  assert.match(seed, /TEST Sahadev/);
-  assert.match(seed, /TEST Batch B/);
   assert.match(seed, /insert into public\.channels/i);
-  assert.match(seed, /insert into public\.score_rules/i);
+  assert.match(seed, /private\.seed_official_batches_for_center/i);
   assert.match(seed, /insert into public\.legal_documents/i);
   assert.match(seed, /insert into public\.app_config/i);
 });
