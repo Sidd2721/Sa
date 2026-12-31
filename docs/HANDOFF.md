@@ -6,9 +6,9 @@
 
 - Landed Scoring Finish D1–D3 + data-driven Wake/Chanting bands (`5b4eb7e`), lighter warm light-theme palette `#FFFDF3`→`#F8EBB8` / `#FFFFFF` / `#FFF8DF` + clear mark display (`b15d929`), and Android `1.0.7` / `versionCode 8` (`72903f1`, tagged `v1.0.3-uat`) on `origin/main` and `origin/release/final` (`CI` `52980274190` & `Security` `52980274162` green).
 - Rechecked hosted TEST (`bejrmaqxujrtezgezqiw`): `supabase migration list --linked` **`27/27`** (`0001`..`202612310002` `local === remote`), all 10 official batches active across both centers, `disable_signup: true`, `open_test_access` & `test_google_trial` absent, real-Postgres `scoring-finish-real-postgres.sql` & `release1-real-postgres.sql` PASS, temp devotee RLS probe `otherProfilesRead=0`, `otherCardsRead=0`, `directCardWriteStatus=403` (`auth.users` `26 -> 26`).
-- Deployed both Vercel production apps from `72903f1` (Google buttons hidden):
+- Deployed both Vercel production apps from `72903f1` with Google auth UI enabled (`VITE_ENABLE_GOOGLE_AUTH=true`, `VITE_GOOGLE_AUTH_ENABLED=true`):
   - Mobile (`dpl_5DeHNcfe5EgyrWZ5UmUAqMjuMtN2`): `https://sadhana-mobile.vercel.app/version.json` -> `{"app":"sadhana-mobile","version":"1.0.7","androidCode":8,"commit":"72903f1"}`
-  - Admin (`dpl_DC1iKz6su5DF7ucCxniUZQMBM55Q`): `https://sadhana-admin-delta.vercel.app/version.json` -> `{"app":"sadhana-admin","version":"0.1.0","commit":"72903f1"}`
+  - Admin (`dpl_6bVNGGLvoja8G9frZEz1q6xEcDLH`): `https://sadhana-admin-delta.vercel.app/version.json` -> `{"app":"sadhana-admin","version":"0.1.0","commit":"72903f1"}`
 - Built, signed, and verified `release-pack/sadhana-v1.0.7-code8.apk` (`6,086,562` bytes, gitignored; SHA-256 `29A23EA87F24CB8D1A3F136CDB6EA662AF4C05A07FCBC954E26FE2754C39F951`; `apksigner` v2 verified, `aapt2`: `org.sadhana.app`, `versionCode='8'`, `versionName='1.0.7'`, `targetSdkVersion='36'`, non-debuggable, TEST host only).
 - Verified lighter UI visually (`9/9` `test-reports/qa/warmer-*.png`, `overflowX=false`, D2 `75/95` & D3 `25/95` Body `0%`, temp users `26 -> 26`).
 
