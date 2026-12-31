@@ -1,109 +1,231 @@
 # Sadhana
 
-Sadhana is an Android-first devotee application, installable iPhone web app, and staff/admin dashboard for daily sadhana cards. Devotees log sleep, wake, chanting, reading, hearing, morning program, sloka, day rest, and seva. Server-side rules calculate **Soul, Body, Seva, Reading, and Hearing** scores in India Standard Time (`Asia/Kolkata`). In-charges manage their own center; administrators manage all centers and batches.
+**Sadhana** is an Android-first devotee application, installable iPhone web app (PWA), and staff/admin dashboard for daily spiritual practice tracking. Devotees record 9 daily facts (sleep time, wake time, day rest, morning program, chanting rounds, reading, lectures/classes, sloka count, and seva) in India Standard Time (`Asia/Kolkata`). All scoring, date locking, and access control are enforced server-side in Supabase Postgres.
+
+> [!NOTE]
+> **Security & Distribution Policy:** This repository is public (`Sidd2721/Sa`). Passwords, `.env*` secrets, keystores, and binary `.apk` files are **never** committed to Git or uploaded to public GitHub releases. The signed UAT APK (`release-pack/sadhana-v1.0.7-code8.apk`) is distributed privately with its SHA-256 checksum verified below.
 
 ---
 
-## Current Status & Live Environments
+## Live UAT Environment & Release Status
 
-| Target | Address / Artifact | Current Status |
+| Target | Location / Identifier | Current Status |
 |---|---|---|
-| **Devotee Web App (Vercel)** | https://sadhana-mobile.vercel.app | **Live (Google + Email)** — Google Sign-In + Email/temp-password login, forced first-login password change, consent, profile, daily card, offline queue, progress/calendar, announcements, settings, account deletion |
-| **Admin Dashboard (Vercel)** | https://sadhana-admin-delta.vercel.app | **Live (Google + Email + TOTP)** — Google Sign-In or Password + TOTP (`aal2`), `noindex`, create devotee & one-time temp password, reset temp password, who filled today, devotee list & card history, inactive list, center averages, manage centers/batches, text/`https://` announcements |
-| **Supabase TEST Backend** | `bejrmaqxujrtezgezqiw.supabase.co` | **Deployed & Verified** — All 18 migrations (`0001`..`202612300007`), userless TEST seed (`TEST Center 1/2`, `TEST Batch A/B`, `TEST Sahadev`), 5 Edge Functions (`save-entry`, `delete-account`, `create-account`, `send-push`, `send-reminders`), CORS allow-list, **18/18** hosted RBAC tests, hosted `save-entry` `200`/`409` sync loop |
-| **Signed Release APK** | [`release-pack/sadhana-v1.0.3-code4.apk`](release-pack/README.md) (gitignored) | **Built & Verified** — `org.sadhana.app`, `versionName 1.0.3`, `versionCode 4`, `targetSdk 36`, `apksigner` v2 verified, `debuggable=false`, SHA-256 `9428DC4D8D34E0264123C957DD1E3A3B894C45495B860B8F4A3A129FA2AEF89E` |
-| **Client UAT Verdict** | [release-pack/PHONE_UAT_CHECKLIST.md](release-pack/PHONE_UAT_CHECKLIST.md) | **READY FOR OWNER PHONE & TOTP TEST** (enroll Admin TOTP on Vercel Admin + complete physical Android/iPhone checklist) |
-| **Production Verdict** | [docs/inputs/README.md](docs/inputs/README.md) | **NO-GO** (pending official score chart, golden cards, syllabus, verified SMTP domain, and `APPROVE LIVE`) |
+| **Devotee Web App (Vercel)** | https://sadhana-mobile.vercel.app | **Live** (`/version.json` -> `1.0.7` / `8` / `72903f1`, Email + Password login, Google hidden) |
+| **Admin Dashboard (Vercel)** | https://sadhana-admin-delta.vercel.app | **Live** (`/version.json` -> `0.1.0` / `72903f1`, Password + TOTP `aal2`, `noindex`) |
+| **Supabase TEST Backend** | `bejrmaqxujrtezgezqiw.supabase.co` | **Deployed & Verified** (`27/27` migrations `0001`..`202612310002`, 10 official batches, 5 Edge Functions) |
+| **Signed Release APK** | `release-pack/sadhana-v1.0.7-code8.apk` *(local / private)* | **Verified** (`org.sadhana.app`, `versionName 1.0.7`, `versionCode 8`, `targetSdk 36`, `apksigner` v2, non-debuggable, SHA-256 `29A23EA87F24CB8D1A3F136CDB6EA662AF4C05A07FCBC954E26FE2754C39F951`) |
+| **Client UAT Verdict** | [release-pack/PHONE_UAT_CHECKLIST.md](release-pack/PHONE_UAT_CHECKLIST.md) | **READY FOR OWNER PHYSICAL PHONE TESTING** |
+| **Production Verdict** | [release-pack/OPEN_SCORING_QUESTIONS.md](release-pack/OPEN_SCORING_QUESTIONS.md) | **NOT READY** (pending physical phone UAT, 6 temple scoring confirmations, backup/restore drill, and `APPROVE LIVE`) |
 
 ---
 
-## Repository Structure
+## System Architecture
+
+```mermaid
+flowchart LR
+    subgraph Clients["Client Apps (India Time / Offline-First)"]
+        M["Mobile App & PWA<br/>React + Vite + Capacitor (org.sadhana.app)"]
+        A["Staff / Admin Dashboard<br/>React + Vite (noindex, TOTP AAL2)"]
+    end
+
+    subgraph Edge["Supabase Edge Functions (Deno, Strict CORS)"]
+        SE["POST /functions/v1/save-entry"]
+        CA["POST /functions/v1/create-account"]
+        DA["POST /functions/v1/delete-account"]
+    end
+
+    subgraph DB["Supabase Postgres (29 Public Tables, RLS Enabled)"]
+        Auth["Supabase Auth + MFA (TOTP)"]
+        Core["profiles, staff_members, centers, batches,<br/>cards, entry_revisions, score_rules"]
+        Cron["pg_cron (5-min stale center_stats refresh)"]
+    end
+
+    M -->|"Single-call get_my_home_snapshot"| DB
+    M -->|"Save / Offline Drain (schema_version=2)"| SE
+    M -->|"Self-delete reauth"| DA
+    A -->|"Create / Reset Temp Password"| CA
+    A -->|"Paginated RPCs (AAL2 + Center Scope)"| DB
+    SE --> Core
+    CA --> Auth
+    CA --> Core
+    DA --> Auth
+    Cron --> Core
+```
+
+### How It Works Under the Hood
+1. **Authentication & Account Provisioning:** Public sign-up is disabled (`disable_signup = true`) and open test access is removed. Staff create accounts via the `create-account` Edge Function, which issues a pre-confirmed user with a one-time temporary password and sets `must_change_password = true`.
+2. **Server-Only Scoring & Date Windows:** `save-entry` validates the caller's active status, `schema_version >= 2`, field ranges, and the 3-day editable window (today and the previous 2 days in `Asia/Kolkata`, plus any admin-unlocked date) before calling `save_sadhana_entry`. Scores are computed strictly on the server from `score_rules` (`effective_from = '2026-12-28'`).
+3. **Offline-First Sync:** Network failures queue locally per user (`sadhana.offline-queue.v1`) and drain automatically on reconnect, app resume, or session restore. Server validation (`422`), schema (`426`), or stale-version (`409`) responses never enter the offline queue and surface directly on screen.
+4. **Deferred Rollups:** Saving a card marks only `(center_id, week_start)` dirty in `center_stats_dirty`; a 5-minute `pg_cron` job (`sadhana-refresh-center-stats-5min`) recalculates affected center averages without slowing down evening card saves.
+
+---
+
+## User Guide (For Everyday Users & Staff)
+
+### Basic Devotee Journey
+
+```mermaid
+flowchart TD
+    S["Open App / Web<br/>sadhana-mobile.vercel.app"] --> L["1. Sign In<br/>Email + password from your center"]
+    L --> P{"First login?"}
+    P -- "Yes" --> CP["2. Set New Password<br/>Required once on first sign-in"]
+    P -- "No" --> C["3. Review Consent & Profile<br/>Privacy, Terms, Birth Date (18+ / Guardian)"]
+    CP --> C
+    C --> T["4. Today Screen<br/>Fill Rest, Morning, Practice, Classes, Seva, Sloka"]
+    T --> D{"Online?"}
+    D -- "Yes" --> SV["Saved immediately!<br/>See Marks Earned & Why"]
+    D -- "No" --> Q["Waiting to send<br/>Draft kept safely on phone & syncs later"]
+    SV --> W["5. Week Tab<br/>View Soul, Body, Seva, Reading, Hearing & 8-week trend"]
+```
+
+#### Step-by-Step for Devotees
+1. **Install or Open:**
+   - **Android:** Install `sadhana-v1.0.7-code8.apk` (allow unknown apps if prompted).
+   - **iPhone:** Open https://sadhana-mobile.vercel.app in **Safari** → **Share** → **Add to Home Screen**.
+2. **Sign In:** Enter the email and temporary password provided by your center in-charge or admin. *(Forgot password? Ask your center in-charge to reset it.)*
+3. **Complete Setup:** Set your own password if prompted, accept Privacy & Terms, and fill in your name and birth date. *(Devotees under 18 require guardian confirmation by staff before active card entry.)*
+4. **Fill Today's Card (`Today` tab):**
+   - Only fields belonging to your batch are shown.
+   - Tap **Same as yesterday** to copy *only* Sleep time, Wake time, and Day rest.
+   - Drafts auto-save locally on every change. Tap **Save & mark complete** when done to see your marks breakdown (e.g., `Sleep 20 of 25`, `Morning 30 of 45`, `Wake-up: marks not set yet`).
+5. **Track Progress (`Week`, `Updates`, and Gear `Settings`):**
+   - **Week:** Check your 7-day dots, weekly targets (`Reading 90 of 150 min (60%)`), 5 dimension cards with plain explanations, calendar, and center average (visible once a center has 5+ eligible members).
+   - **Updates:** Read center and batch announcements.
+   - **Settings (gear icon):** Change password, toggle local Android evening reminders (`19:00`, `21:00`, `22:30` IST), view **How marks work**, sign-in history, Privacy/Terms, or delete your account.
+
+#### Step-by-Step for Center In-Charges & Admins (`sadhana-admin-delta.vercel.app`)
+1. **Sign In + TOTP:** Log in with your staff email & password, then enroll or enter your 6-digit authenticator code (Google Authenticator / Authy / 1Password) to reach `aal2`.
+2. **Today Tab:** Review **Filled X of Y**, **14-day participation**, **Weakest practice**, and **Follow up** (with one-click **Copy list**).
+3. **Accounts & Devotees:** Create devotee accounts (copying the one-time temporary password shown once), reset passwords, inspect a person's 4-week history and cards, unlock a missed date with an audit reason, move batches, or suspend/reactivate via the row menu.
+
+#### Existing Hosted TEST Accounts
+*(Passwords are never stored in this repository; ask the project owner or use Admin → Accounts → Reset password.)*
+- **Owner / Admin accounts:** `avadutsakpal6428@gmail.com` (`aal2` TOTP enrolled), `avadutsakpal27@gmail.com`, `avadutairtel@gmail.com`.
+- **10 TEST staff/devotee accounts (`@test.isckon`):** `radha_govinda`, `krishna_flute`, `vrindavan_seva`, `gopal_bhakta`, `yamuna_das`, `japa_mala`, `gaura_nitai`, `gita_student`, `kirtan_prem`, `shyam_sundar` (all `@test.isckon`, `active` + `admin` role for testing both apps).
+
+---
+
+## Tech Stack & Repository Structure
+
+| Layer | Technology |
+|---|---|
+| **Mobile & PWA (`apps/mobile`)** | React 19, TypeScript, Vite 8, Capacitor 9 (`@capacitor/app`, `@capacitor/local-notifications`, `@capgo/capacitor-social-login`), Android SDK 36 (`org.sadhana.app`) |
+| **Admin Dashboard (`apps/admin`)** | React 19, TypeScript, Vite 8 |
+| **Shared Domain (`packages/shared`)** | Pure TypeScript scoring engine, 10-batch specs, validation, IST date helpers, auth gate router, PII scrubber |
+| **Backend (`supabase/`)** | Postgres with strict RLS (29 public tables), 27 ordered migrations (`0001`..`202612310002`), Deno Edge Functions (`verify_jwt = false`, in-function JWT & AAL2 verification), `pg_cron` |
+| **Hosting & CI** | Vercel (Mobile & Admin PWAs), GitHub Actions (`CI`, `Security and dependency checks`, `deploy-test.yml`), `gitleaks` |
 
 ```text
 Sadhana/
 ├── apps/
-│   ├── mobile/                 # Consumer React + TypeScript + Vite + Capacitor Android app (org.sadhana.app)
-│   │   ├── android/            # Native Android Gradle project, Keystore-backed secure storage, backup rules
-│   │   └── src/                # Screens, auth, offline queue, local IST reminders, data hooks
-│   └── admin/                  # Staff/Admin React + TypeScript + Vite dashboard (Password + TOTP / AAL2)
-│       └── src/                # Overview, who filled today, devotees, center/batch management, updates
+│   ├── mobile/                 # Devotee React + Capacitor Android/PWA app (org.sadhana.app)
+│   └── admin/                  # Staff/Admin dashboard (Password + TOTP AAL2)
 ├── packages/
-│   └── shared/                 # Shared validation, India-time helpers, scoring engine, auth gates, error mapping
+│   └── shared/                 # Official 10-batch rules, validation, IST helpers, PII scrubber
 ├── supabase/
-│   ├── migrations/             # Ordered forward SQL migrations (0001..202612300007)
-│   ├── functions/              # Edge Functions (save-entry, create-account, delete-account, send-push, send-reminders)
-│   ├── tests/                  # SQL security tests & Deno/Node contract tests
-│   └── seed.sql                # Userless idempotent TEST seed (centers, batches, channels, TEST_ONLY rules, legal)
-├── scripts/                    # Hosted RBAC/Playwright QA harnesses, first-admin setup, bulk CSV creator, secret scan
+│   ├── migrations/             # 27 forward migrations (0001..202612310002)
+│   ├── functions/              # save-entry, create-account, delete-account, send-push, send-reminders
+│   ├── tests/                  # Real Postgres SQL + contract tests
+│   └── seed.sql                # Idempotent seed (centers, 10 batches/center, official rules >= 2026-12-28)
 ├── tests/
-│   ├── e2e/                    # Auth-gate & web security header E2E checks
-│   └── security/               # 11 automated security attack suites
-├── release-pack/               # Signed APK handover docs, 1-page devotee/in-charge guides, phone checklist, known limits
-├── workers/                    # Cloudflare Workers (DEFERRED TO PRODUCTION; Vercel is used for UAT)
-├── docs/                       # Blueprint, corrections, permissions, QA_REGISTER.md, FINAL_STATUS.md, HANDOFF.md
-├── store/                      # Play Store listing metadata and privacy/terms alignment
-└── .github/workflows/          # CI, security/dependency checks, Android release build, guarded TEST deploy
+│   ├── e2e/                    # Auth gate & security header checks
+│   └── security/               # 11 automated attack-suite tests
+├── scripts/                    # Hosted verification, backup/restore, first-admin, secret scan
+├── docs/                       # FINAL_PROMPT.md, FINAL_STATUS.md, RUNBOOK.md, HANDOFF.md
+└── release-pack/               # Devotee & In-Charge guides, checklist, open questions, APK metadata
 ```
 
 ---
 
-## Version 1 Scope (Client UAT)
+## API & Database RPC Reference
 
-### Included in Version 1
-- **Devotee App & PWA:** Email + temporary password login, server-enforced forced password change on first login (`must_change_password`), legal/notification consent, profile & age check (with under-18 guardian lock), daily sadhana card with server-side provisional scoring, offline queue with automatic sync & conflict resolution, weekly progress/pending & calendar, announcements feed, local Capacitor daily reminders on Android (`19:00`, `21:00`, `22:30` IST scheduled 30 days ahead and cancelled upon daily completion), settings, login history, sign out, delete account, Privacy Policy, and Terms of Use.
-- **Admin Dashboard:** Password + TOTP (`aal2`) sign-in (no public admin sign-up), create devotee account (pre-confirmed with one-time random temporary password), reset temporary password, suspend/reactivate, who filled today, searchable devotee directory & card history, inactive list, center averages, create & rename centers/batches, and text/`https://` announcement publishing.
+### Edge Functions (`/functions/v1/*`)
+All Edge Functions enforce strict origin allow-listing (`https://localhost`, `https://sadhana-mobile.vercel.app`, `https://sadhana-admin-delta.vercel.app`), validate caller JWTs inside the function, and scrub PII from error logs.
 
-### Deferred to Production (`DEFERRED TO PRODUCTION`)
-- Public sign-up, email verification/reset (Resend SMTP), Turnstile CAPTCHA, FCM server push & cron dispatch, Syllabus, photo/document upload (R2), scoring-rule editor, scheduled posts, acknowledgements, Audit Log screen, CSV bulk invite UI, Play `.aab`, R8/ProGuard shrinking, k6 load testing, and live backup/restore drills. Cloudflare Workers deployment remains guarded and requires explicit Test workflow execution.
+| Endpoint | Auth Required | Purpose & Key Responses |
+|---|---|---|
+| `POST /functions/v1/save-entry` | Bearer JWT (`active` profile) | Saves/completes a daily card (`cardDate`, `payload` with `schema_version: 2`, `markComplete`, `clientVersion`). Returns `200` with server-computed `score` & `version`, `409` on optimistic-lock conflict, `422` on field validation error, `426` on old `schema_version`, `403` on locked/historical/inactive account, `429` on rate limit. |
+| `POST /functions/v1/create-account` | Bearer JWT + Staff `aal2` | `action: "create"` creates a confirmed Auth user, `profiles` (`must_change_password = true`), `invitations`, and `devotee_assignments` (rolls back Auth user on failure), returning a one-time random temporary password. `action: "reset_password"` issues a new one-time temp password (`in_charge` scoped to own center `devotee` role). |
+| `POST /functions/v1/delete-account` | Bearer JWT + fresh re-auth | Permanently removes caller's account, cards, consents, and personal data (`audit_log` actor anonymized). |
+| `POST /functions/v1/send-push` | `x-cron-secret` | Legacy cron endpoint (unscheduled in Release 1; fails closed `403` without secret). |
+| `POST /functions/v1/send-reminders` | `x-cron-secret` | Legacy cron endpoint (unscheduled in Release 1; fails closed `403` without secret). |
+
+### Key Postgres RPCs (`public.*`)
+`anon` execute is revoked on every function except `public.get_app_runtime_config()`.
+
+| RPC | Caller | Purpose |
+|---|---|---|
+| `get_app_runtime_config()` | `anon`, `authenticated` | Returns `min_android_code` (`6`), `min_card_schema_version` (`2`), `maintenance_message`, feature switches. |
+| `get_my_home_snapshot(p_card_date)` | `authenticated` | **Single-call Home loader**: returns today's lock/edit status, profile, batch rules, saved card, `yesterday_rest` (`sleep`, `wake`, `day_rest`), weekly summary (D1 unfilled-today excluded), center average, and unread update count. |
+| `save_sadhana_entry(...)` | `authenticated` | Strict SQL key/type/range validator, optimistic lock (`client_version`), revision history (`entry_revisions`), server scoring, and stale-marking in `center_stats_dirty`. |
+| `record_app_open()` / `record_login_event(p_provider)` / `get_my_login_history(p_limit)` | `authenticated` | Updates `last_seen_at`, records rate-limited login events, and reads 12-month sign-in history. |
+| `get_staff_dashboard_overview(p_week_start, p_center_id)` | Staff `aal2` | Server-computed `X of Y` participation, 14-day bars, weakest practice, follow-up list with reasons, and `updated_at`. |
+| `get_staff_devotees(...)` / `export_staff_devotees_page(...)` | Staff `aal2` | Server-paginated, center-scoped devotee directory with search, status/batch/activity filters, sorting, and CSV export. |
+| `get_staff_devotee_detail(p_user_id, p_cards_limit, p_cards_offset)` | Staff `aal2` | Full person profile, 4-week summaries, batch targets, paginated cards with entry/score details, consents, and login history. |
+| `staff_actions(...)` / `staff_move_batch(...)` / `admin_migrate_legacy_batch(...)` | Staff / Admin `aal2` | Approve, confirm guardian, suspend/reactivate, unlock date, and move devotees between batches/centers (triggering stats refresh + audit log). |
+| `create_announcement(...)` / `sync_posts(...)` | Staff `aal2` / `authenticated` | Publishes text/`https://` updates (blocking real email addresses, phone digit sequences, and HTML) and syncs updates delta-first. |
 
 ---
 
-## Security Invariants
+## Official 10-Batch Scoring Rules (`effective_from = 2026-12-28`)
 
-1. **Row Level Security (RLS)** is enabled on all `28` public tables with explicit least-privilege grants.
-2. **Clients never write** scores, `role`, `status`, `center_id`, `batch_id`, `joined_on`, or `must_change_password`.
-3. **Server-decided IST dates & scoring:** `save-entry` computes India Standard Time (`Asia/Kolkata`) dates, batch rules, revisions, and `409` conflicts server-side.
-4. **Staff TOTP (`aal2`):** All staff/admin RPCs and `create-account` verify active staff status + TOTP `aal2` in the database; in-charges are strictly scoped to their own center and `devotee` role.
-5. **No secrets in bundles or repo:** Only `VITE_*` publishable keys reach client builds; `secret-scan`, `gitleaks`, and PII-scrubbed error reporting are enforced in CI.
-6. **TEST-only isolation:** `TEST_ONLY` scoring rules carry a visible provisional banner and fail closed in live production builds.
+- **Weekly targets** (minutes/week; `sloka` is weekly count; `Brahmacharis` preaching is `360/day`; `-` hides the item):
+  - `Sahadev` (`exclude_from_averages`): Read `60`, SPlec `60`, Seva `60`, Sloka `1`
+  - `Sahadev Working` (`exclude_from_averages`): Read `120`, SPlec `60`, Seva `120`, Sloka `1`, Morning `yes`
+  - `Nakula`: Read `150`, SPlec `60`, Seva `120`, Sloka `1`, Rest `A`, Morning `yes`
+  - `Nakula Working`: Read `180`, SPlec `60`, Seva `120`, Sloka `2`, Rest `A`, Morning `yes`
+  - `Arjuna`: Read `210`, SPlec `60`, SMlec `60`, GS/NS `60`, Seva `150`, Preach `60`, Sloka `1`, Rest `B`, Morning `yes`
+  - `Arjuna Working`: Read `300`, SPlec `60`, SMlec `60`, GS/NS `60`, Seva `150`, Preach `90`, Sloka `2`, Rest `B`, Morning `yes`
+  - `Bhima`: Read `270`, SPlec `60`, SMlec `60`, GS/NS `60`, Seva `150`, Preach `60`, Sloka `2`, Rest `B`, Morning `yes`
+  - `Bhima Working`: Read `300`, SPlec `60`, SMlec `60`, GS/NS `60`, Seva `150`, Preach `150`, Sloka `2`, Rest `B`, Morning `yes`
+  - `Yudhishthira`: Read `300`, SPlec `90`, SMlec `90`, GS/NS `90`, Seva `150`, Preach `150`, Sloka `2`, Rest `B`, Morning `yes`
+  - `Brahmacharis`: Read `420`, SPlec `90`, SMlec `90`, BChari `270`, Seva `210`, Preach `360/day`, Sloka `2`, Rest `B`, Morning `yes`
+- **Daily Marks:** Sleep (`<22:30` = `25`, `-5` per 15 min, `<12:00` counts as after midnight), Rest A (`<60` = `25`, `60–90` = `20`, `>90` = `0`), Rest B (`<45` = `25`, `45–60` = `20`, `>60` = `0`), Morning (`Mangal 10 + Narasimha 5 + Tulasi 5 + Guru Puja 5 + Class 20 = 45`). Wake-up & Chanting are configurable in `score_rules` and remain `marks not set yet` until confirmed.
 
 ---
 
-## Local Verification & Development
+## Local Setup, Testing & Deployment
 
-Prerequisites: Node.js 20+, npm, Android SDK + Java 17/21 (for Android builds), Supabase CLI, Vercel CLI.
+### Prerequisites
+- Node.js `20+`, npm `10+`, Git
+- Supabase CLI (for `bejrmaqxujrtezgezqiw` TEST operations), Vercel CLI (for web deploys)
+- Android Studio / Android SDK (`compileSdk`/`targetSdk 36`) + Java 17/21 (for APK builds)
 
+### 1. Environment Configuration
+Copy `.env.example` to `apps/mobile/.env.local` and `apps/admin/.env.local` with **publishable** TEST keys only:
+```ini
+VITE_SADHANA_ENV=test
+VITE_SUPABASE_URL=https://bejrmaqxujrtezgezqiw.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=<your-publishable-key>
+VITE_GOOGLE_AUTH_ENABLED=false
+VITE_ENABLE_GOOGLE_AUTH=false
+```
+
+### 2. Run Full Verification Suite
 ```powershell
 npm ci
-npm run verify                  # lint, typecheck, unit tests, static DB check, DB contract tests, web builds
-npm run test:e2e                # auth-gate & web security header E2E checks
+npm run verify                  # lint, typecheck, unit tests, db:static-check, test:db, web builds
+npm run test:e2e                # auth-gate & security header tests
 node --test tests/security/*.test.mjs
 npm run secret-scan
 npm audit --audit-level=high
 ```
 
-Run local web dev servers:
-
+### 3. Build Signed Release Android APK (`org.sadhana.app`)
+Load your local outside-repo keystore env (`SADHANA_KEYSTORE_PATH`, `SADHANA_KEYSTORE_PASSWORD`, `SADHANA_KEY_ALIAS`, `SADHANA_KEY_PASSWORD`) and build from the target commit:
 ```powershell
-npm run dev:mobile
-npm run dev:admin
-```
-
-Build Android Test APKs (`org.sadhana.app`):
-
-```powershell
-npm run android:doctor
-npm run android:build:test
-npm run android:apk             # debug APK -> apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+$env:VITE_GIT_COMMIT = (git rev-parse --short=7 HEAD)
+npm run build --workspace apps/mobile
+cd apps/mobile; npx cap sync android
+cd android; .\gradlew.bat :app:assembleRelease --no-daemon
 ```
 
 ---
 
-## Handover & Next Guides
+## Further Documentation
 
-- **Install & Checksums:** [release-pack/README.md](release-pack/README.md)
-- **Devotee Quick Guide:** [release-pack/GUIDE_DEVOTEE.md](release-pack/GUIDE_DEVOTEE.md)
-- **Admin / In-Charge Quick Guide:** [release-pack/GUIDE_INCHARGE.md](release-pack/GUIDE_INCHARGE.md)
-- **Phone & iPhone Test Checklist:** [release-pack/PHONE_UAT_CHECKLIST.md](release-pack/PHONE_UAT_CHECKLIST.md)
-- **Known Limits:** [release-pack/KNOWN_LIMITS.md](release-pack/KNOWN_LIMITS.md)
-- **Detailed QA & Hosted Status:** [docs/FINAL_STATUS.md](docs/FINAL_STATUS.md) · [docs/QA_REGISTER.md](docs/QA_REGISTER.md)
+- **Status Ledger:** [docs/FINAL_STATUS.md](docs/FINAL_STATUS.md)
+- **Operations & Recovery Runbook:** [docs/RUNBOOK.md](docs/RUNBOOK.md)
+- **Handover Pack & Checklists:** [release-pack/README.md](release-pack/README.md) · [release-pack/GUIDE_DEVOTEE.md](release-pack/GUIDE_DEVOTEE.md) · [release-pack/GUIDE_INCHARGE.md](release-pack/GUIDE_INCHARGE.md) · [release-pack/PHONE_UAT_CHECKLIST.md](release-pack/PHONE_UAT_CHECKLIST.md)
+- **Open Scoring Questions:** [release-pack/OPEN_SCORING_QUESTIONS.md](release-pack/OPEN_SCORING_QUESTIONS.md)
