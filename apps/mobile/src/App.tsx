@@ -10,7 +10,7 @@ import './styles/mobile.css';
 import { useAppRuntimeConfig, useSession } from './data/hooks';
 import { AppShell } from './ui/AppShell';
 import { StatePanel } from './ui/StatePanel';
-import { navigateTo, useLocationPath } from './ui/navigation';
+import { navigateTo, shouldRedirectFromSignIn, useLocationPath } from './ui/navigation';
 import { useTheme } from './ui/theme';
 
 const SignInScreen = lazy(() => import('./screens/SignInScreen').then((m) => ({ default: m.SignInScreen })));
@@ -95,6 +95,18 @@ export function App() {
     }
   }, [pathname, session.data?.userId]);
 
+  const signedInOnSignInRoute = shouldRedirectFromSignIn(pathname, {
+    status: session.status,
+    userId: session.data?.userId,
+    sessionWasPreviouslyEstablished: session.data?.sessionWasPreviouslyEstablished,
+  });
+
+  useEffect(() => {
+    if (signedInOnSignInRoute) {
+      navigateTo('/', true);
+    }
+  }, [signedInOnSignInRoute]);
+
   // Minimum Android version gate (F-h2 / TOP-UP G) — legal pages remain accessible.
   if (
     runtimeConfig.data?.updateRequired &&
@@ -113,8 +125,8 @@ export function App() {
     );
   }
 
-  // Strict v1 public routes ONLY bypass session auth.
-  if (V1_PUBLIC_ROUTES.has(pathname)) {
+  // Strict v1 public routes ONLY bypass session auth (unless already signed in on /sign-in).
+  if (V1_PUBLIC_ROUTES.has(pathname) && !signedInOnSignInRoute) {
     return (
       <Suspense fallback={<LoadingFallback maintenanceMessage={maintenanceMessage} />}>
         {pathname === '/privacy' ? (

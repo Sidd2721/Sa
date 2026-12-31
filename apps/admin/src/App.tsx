@@ -248,18 +248,11 @@ export function App() {
 
   return (
     <div data-testid="dashboard-state">
-      {gate === 'sign-in' && (
+      {(gate === 'sign-in' || gate === 'totp') && (
         <AdminSignIn
-          initialError={callbackError}
-          onClearError={() => setCallbackError(null)}
-          onAuthenticated={completeStaffSignIn}
-        />
-      )}
-
-      {gate === 'totp' && (
-        <AdminSignIn
-          initialStep="totp-enrollment"
-          initialEmail={staffEmail ?? ''}
+          key="staff-auth"
+          initialStep={gate === 'totp' ? 'totp-enrollment' : 'password'}
+          initialEmail={gate === 'totp' ? (staffEmail ?? '') : ''}
           initialError={callbackError}
           onClearError={() => setCallbackError(null)}
           onAuthenticated={completeStaffSignIn}
@@ -298,7 +291,7 @@ export function App() {
             )}
             {auth.forbiddenReason && <p className="muted" data-testid="forbidden-reason">{auth.forbiddenReason}</p>}
             <button type="button" className="btn-primary" data-testid="forbidden-sign-out" onClick={signOut}>
-              Sign out &amp; switch Google account
+              Sign out
             </button>
           </div>
         </main>

@@ -208,47 +208,152 @@ export async function verifyStaffTotp(challenge: TotpChallenge, code: string): P
   if (result.error) throw new Error(result.error.message);
 }
 
-export async function startStaffTotpEnrollment(): Promise<TotpEnrollmentStart> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error(missingConfigurationError() ?? 'AUTH_NOT_CONFIGURED');
+export type StaffTotpEnrollmentClientLike = StaffAuthClientLike & {
+  auth: StaffAuthClientLike['auth'] & {
+    mfa: StaffAuthClientLike['auth']['mfa'] & {
+      listFactors: () => Promise<{
+        data: {
+          totp: Array<{ id: string; status: string }>;
+          all: Array<{ id: string; factor_type: string; status: string }>;
+        };
+        error: { message: string } | null;
+      }>;
+      challenge: (params: { factorId: string }) => Promise<{
+        data: { id: string };
+        error: { message: string } | null;
+      }>;
+      enroll: (params: { factorType: 'totp'; friendlyName: string }) => Promise<{
+        data: { id: string; totp: { qr_code: string; secret: string; uri: string } } | null;
+        error: { message: string } | null;
+      }>;
+      unenroll: (params: { factorId: string }) => Promise<{
+        error: { message: string } | null;
+      }>;
+    };
+  };
+};
 
+type EnrollmentDedupState = {
+  userId: string | null;
+  inFlight: Promise<TotpEnrollmentStart> | null;
+  cached: TotpEnrollmentData | null;
+  cachedAt: number;
+};
+
+const enrollmentStateByClient = new WeakMap<object, EnrollmentDedupState>();
+
+function getEnrollmentState(client: object): EnrollmentDedupState {
+  let state = enrollmentStateByClient.get(client);
+  if (!state) {
+    state = { userId: null, inFlight: null, cached: null, cachedAt: 0 };
+    enrollmentStateByClient.set(client, state);
+  }
+  return state;
+}
+
+export function clearTotpEnrollmentCache(client: object | null | undefined): void {
+  if (!client) return;
+  const state = enrollmentStateByClient.get(client);
+  if (state) {
+    state.inFlight = null;
+    state.cached = null;
+    state.cachedAt = 0;
+    state.userId = null;
+  }
+}
+
+export async function startStaffTotpEnrollmentWithClient(
+  client: StaffTotpEnrollmentClientLike,
+  options?: { forceNew?: boolean },
+): Promise<TotpEnrollmentStart> {
+  const forceNew = options?.forceNew === true;
   const sessionRes = await client.auth.getSession();
   const userId = sessionRes.data.session?.user?.id;
   if (!userId) throw new Error('AUTH_NOT_SIGNED_IN');
-  const eligibility = await checkStaffEligibility(client as unknown as StaffAuthClientLike, userId);
-  if (!eligibility.eligible) {
-    throw new Error(eligibility.reason);
+
+  const state = getEnrollmentState(client);
+  if (state.userId !== userId) {
+    state.userId = userId;
+    state.inFlight = null;
+    state.cached = null;
+    state.cachedAt = 0;
+  }
+  if (forceNew) {
+    state.cached = null;
+    state.cachedAt = 0;
+  }
+  if (!forceNew && state.inFlight) {
+    return state.inFlight;
   }
 
-  const factors = await client.auth.mfa.listFactors();
-  if (factors.error) throw new Error(factors.error.message);
+  const run = (async (): Promise<TotpEnrollmentStart> => {
+    const eligibility = await checkStaffEligibility(client, userId);
+    if (!eligibility.eligible) {
+      throw new Error(eligibility.reason);
+    }
 
-  const verified = factors.data.totp.find((candidate) => candidate.status === 'verified');
-  if (verified) {
-    const challenge = await client.auth.mfa.challenge({ factorId: verified.id });
-    if (challenge.error) throw new Error(challenge.error.message);
-    return { kind: 'challenge', factorId: verified.id, challengeId: challenge.data.id };
+    const factors = await client.auth.mfa.listFactors();
+    if (factors.error) throw new Error(factors.error.message);
+
+    const verified = factors.data.totp.find((candidate) => candidate.status === 'verified');
+    if (verified) {
+      state.cached = null;
+      state.cachedAt = 0;
+      const challenge = await client.auth.mfa.challenge({ factorId: verified.id });
+      if (challenge.error) throw new Error(challenge.error.message);
+      return { kind: 'challenge', factorId: verified.id, challengeId: challenge.data.id };
+    }
+
+    const existingCached = state.cached;
+    if (
+      !forceNew
+      && existingCached
+      && Date.now() - state.cachedAt < 120_000
+      && factors.data.all.some((candidate) => candidate.id === existingCached.factorId && candidate.status === 'unverified')
+    ) {
+      return existingCached;
+    }
+
+    for (const stale of factors.data.all.filter((candidate) => candidate.factor_type === 'totp' && candidate.status === 'unverified')) {
+      await client.auth.mfa.unenroll({ factorId: stale.id });
+    }
+
+    const enrolled = await client.auth.mfa.enroll({
+      factorType: 'totp',
+      friendlyName: 'Sadhana Admin',
+    });
+    if (enrolled.error || !enrolled.data) {
+      throw new Error(enrolled.error?.message ?? 'Unable to start authenticator setup.');
+    }
+
+    const result: TotpEnrollmentData = {
+      kind: 'enroll',
+      factorId: enrolled.data.id,
+      qrDataUrl: toTotpQrDataUrl(enrolled.data.totp.qr_code),
+      secret: enrolled.data.totp.secret,
+      uri: enrolled.data.totp.uri,
+    };
+    state.cached = result;
+    state.cachedAt = Date.now();
+    return result;
+  })();
+
+  if (!forceNew) {
+    state.inFlight = run;
   }
-
-  for (const stale of factors.data.all.filter((candidate) => candidate.factor_type === 'totp' && candidate.status === 'unverified')) {
-    await client.auth.mfa.unenroll({ factorId: stale.id });
+  try {
+    return await run;
+  } finally {
+    if (state.inFlight === run) {
+      state.inFlight = null;
+    }
   }
+}
 
-  const enrolled = await client.auth.mfa.enroll({
-    factorType: 'totp',
-    friendlyName: 'Sadhana Admin',
-  });
-  if (enrolled.error || !enrolled.data) {
-    throw new Error(enrolled.error?.message ?? 'Unable to start authenticator setup.');
-  }
-
-  return {
-    kind: 'enroll',
-    factorId: enrolled.data.id,
-    qrDataUrl: toTotpQrDataUrl(enrolled.data.totp.qr_code),
-    secret: enrolled.data.totp.secret,
-    uri: enrolled.data.totp.uri,
-  };
+export async function startStaffTotpEnrollment(options?: { forceNew?: boolean }): Promise<TotpEnrollmentStart> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error(missingConfigurationError() ?? 'AUTH_NOT_CONFIGURED');
+  return startStaffTotpEnrollmentWithClient(client as unknown as StaffTotpEnrollmentClientLike, options);
 }
 
 export async function completeStaffTotpEnrollment(factorId: string, code: string): Promise<StaffContext> {
@@ -264,6 +369,7 @@ export async function completeStaffTotpEnrollment(factorId: string, code: string
     code: cleaned,
   });
   if (verified.error) throw new Error(verified.error.message);
+  clearTotpEnrollmentCache(client);
 
   const enrolledRpc = await client.rpc('complete_staff_totp_enrollment');
   if (!enrolledRpc.error) {
@@ -401,5 +507,6 @@ export async function completeStaffOAuthCallback(
 export async function signOutStaff(): Promise<void> {
   const client = getSupabaseClient();
   if (!client) return;
+  clearTotpEnrollmentCache(client);
   await client.auth.signOut({ scope: 'local' });
 }

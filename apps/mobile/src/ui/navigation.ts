@@ -12,6 +12,21 @@ export function navigateTo(path: string, replace = false): void {
   window.dispatchEvent(new Event(NAV_EVENT));
 }
 
+export function shouldRedirectFromSignIn(
+  pathname: string,
+  session: {
+    status: string;
+    userId?: string | null | undefined;
+    sessionWasPreviouslyEstablished?: boolean | undefined;
+  },
+): boolean {
+  if (pathname !== '/sign-in' || !session.userId) return false;
+  return (
+    session.status === 'ready' ||
+    (session.status === 'offline' && Boolean(session.sessionWasPreviouslyEstablished))
+  );
+}
+
 export function goBack(fallback = '/'): void {
   if (window.history.length > 1) {
     window.history.back();

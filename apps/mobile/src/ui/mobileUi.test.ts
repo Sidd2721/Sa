@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { normalizeHomeSnapshot } from '../data/hooks.js';
+import { shouldRedirectFromSignIn } from './navigation.js';
 import { isSafeHttpsUrl } from './safeLinks.js';
 
 test('isSafeHttpsUrl accepts only valid https URLs and rejects http/javascript/data', () => {
@@ -183,4 +184,23 @@ test('normalizeHomeSnapshot maps single-call get_my_home_snapshot fields accurat
   assert.equal(snapshot.weekSummary?.targets.reading.dailyPaceNeeded, 15);
   assert.equal(snapshot.centerAverage?.minMembersRequired, 5);
   assert.equal(snapshot.unreadUpdatesCount, 2);
+});
+
+test('shouldRedirectFromSignIn leaves signed-in users off /sign-in while keeping legal public routes accessible', async () => {
+  assert.equal(shouldRedirectFromSignIn('/sign-in', { status: 'ready', userId: 'u-1' }), true);
+  assert.equal(
+    shouldRedirectFromSignIn('/sign-in', { status: 'offline', userId: 'u-1', sessionWasPreviouslyEstablished: true }),
+    true,
+  );
+  assert.equal(shouldRedirectFromSignIn('/sign-in', { status: 'empty', userId: null }), false);
+  assert.equal(shouldRedirectFromSignIn('/privacy', { status: 'ready', userId: 'u-1' }), false);
+  assert.equal(shouldRedirectFromSignIn('/terms', { status: 'ready', userId: 'u-1' }), false);
+  assert.equal(shouldRedirectFromSignIn('/delete-account-request', { status: 'ready', userId: 'u-1' }), false);
+
+  const appSrc = await readFile(new URL('../App.tsx', import.meta.url), 'utf8');
+  assert.match(appSrc, /shouldRedirectFromSignIn/);
+  assert.match(appSrc, /V1_PUBLIC_ROUTES\.has\(pathname\) && !signedInOnSignInRoute/);
+
+  const signInSrc = await readFile(new URL('../screens/SignInScreen.tsx', import.meta.url), 'utf8');
+  assert.match(signInSrc, /window\.location\.pathname === '\/sign-in'/);
 });

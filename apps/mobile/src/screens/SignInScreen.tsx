@@ -62,6 +62,9 @@ export function SignInScreen({
     setSaving(true);
     try {
       await authClient.signInWithPassword(email.trim(), password);
+      if (typeof window !== 'undefined' && window.location.pathname === '/sign-in') {
+        navigateTo('/', true);
+      }
     } catch (cause) {
       setError(mapAuthError(cause));
     } finally {
@@ -78,6 +81,9 @@ export function SignInScreen({
     setSaving(true);
     try {
       await authClient.signInWithGoogle(googleIntent(Capacitor.getPlatform() === 'android'));
+      if (typeof window !== 'undefined' && window.location.pathname === '/sign-in') {
+        navigateTo('/', true);
+      }
     } catch (cause) {
       setError(mapAuthError(cause));
       setSaving(false);

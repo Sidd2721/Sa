@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, Eye, EyeOff, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
   beginStaffSignIn,
@@ -51,6 +51,7 @@ export function AdminSignIn({
   const [error, setError] = useState<string | null>(() => (initialError ? friendlyAuthError(initialError) : null));
   const [saving, setSaving] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
+  const enrollmentStartedRef = useRef(false);
   const googleAuthEnabled = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_ENABLE_GOOGLE_AUTH?.trim().toLowerCase() === 'true';
 
   useEffect(() => {
@@ -64,13 +65,14 @@ export function AdminSignIn({
     onClearError?.();
   };
 
-  const beginEnrollmentFlow = useCallback(async () => {
+  const beginEnrollmentFlow = useCallback(async (forceNew = false) => {
+    enrollmentStartedRef.current = true;
     setSaving(true);
     setError(null);
     setCopiedSecret(false);
     setCode('');
     try {
-      const started = await startStaffTotpEnrollment();
+      const started = await startStaffTotpEnrollment(forceNew ? { forceNew: true } : undefined);
       if (started.kind === 'challenge') {
         setEnrollment(null);
         setChallenge({ factorId: started.factorId, challengeId: started.challengeId });
@@ -89,10 +91,15 @@ export function AdminSignIn({
   }, []);
 
   useEffect(() => {
-    if (initialStep === 'totp-enrollment') {
-      void beginEnrollmentFlow();
+    if (
+      initialStep === 'totp-enrollment'
+      && !enrollmentStartedRef.current
+      && !enrollment
+      && !challenge
+    ) {
+      void beginEnrollmentFlow(false);
     }
-  }, [initialStep, beginEnrollmentFlow]);
+  }, [initialStep, enrollment, challenge, beginEnrollmentFlow]);
 
   const submitPassword = async () => {
     setSaving(true);
@@ -171,6 +178,7 @@ export function AdminSignIn({
   };
 
   const resetToPassword = () => {
+    enrollmentStartedRef.current = false;
     void signOutStaff();
     setChallenge(null);
     setEnrollment(null);
@@ -388,7 +396,7 @@ export function AdminSignIn({
                     type="button"
                     data-testid="totp-enroll-refresh"
                     disabled={saving}
-                    onClick={() => void beginEnrollmentFlow()}
+                    onClick={() => void beginEnrollmentFlow(true)}
                   >
                     <RefreshCw size={16} strokeWidth={1.75} aria-hidden="true" />
                     New QR
@@ -402,7 +410,7 @@ export function AdminSignIn({
 
             {!enrollment && !saving && (
               <div className="row-wrap">
-                <button type="button" className="btn-primary" data-testid="totp-enroll-retry" onClick={() => void beginEnrollmentFlow()}>
+                <button type="button" className="btn-primary" data-testid="totp-enroll-retry" onClick={() => void beginEnrollmentFlow(true)}>
                   Try authenticator setup again
                 </button>
                 <button type="button" data-testid="totp-enroll-back" onClick={resetToPassword}>

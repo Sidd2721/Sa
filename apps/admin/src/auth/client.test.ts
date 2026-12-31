@@ -6,8 +6,10 @@ import {
   beginStaffGoogleSignInWithClient,
   completeStaffOAuthCallbackWithClient,
   restoreStaffSessionWithClient,
+  startStaffTotpEnrollmentWithClient,
   toTotpQrDataUrl,
   type StaffAuthClientLike,
+  type StaffTotpEnrollmentClientLike,
 } from './client.js';
 
 describe('TOTP QR formatting', () => {
@@ -231,5 +233,104 @@ describe('admin initial devotee pagination', () => {
   it('requests 50 devotees per page on initial load', () => {
     const adminDataSource = fs.readFileSync(path.resolve('src/ui/adminData.ts'), 'utf8');
     assert.match(adminDataSource, /get_staff_devotees',\s*\{[^}]*p_limit:\s*50/);
+  });
+});
+
+describe('first-time TOTP enrollment deduplication (#162)', () => {
+  it('deduplicates concurrent and back-to-back enrollment calls to a single /factors enroll', async () => {
+    const allFactors: Array<{ id: string; factor_type: string; status: string }> = [];
+    let enrollCount = 0;
+    let unenrollCount = 0;
+
+    const client: StaffTotpEnrollmentClientLike = {
+      auth: {
+        getSession: async () => ({
+          data: { session: { user: { id: 'staff-new-1', email: 'new-admin@example.org' } } },
+          error: null,
+        }),
+        signInWithOAuth: async () => ({ error: null }),
+        exchangeCodeForSession: async () => ({ data: { session: null }, error: null }),
+        mfa: {
+          getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: 'aal1' }, error: null }),
+          listFactors: async () => ({
+            data: {
+              totp: allFactors.filter((f) => f.status === 'verified'),
+              all: [...allFactors],
+            },
+            error: null,
+          }),
+          challenge: async ({ factorId }) => ({ data: { id: `ch-${factorId}` }, error: null }),
+          enroll: async () => {
+            enrollCount += 1;
+            const id = `factor-${enrollCount}`;
+            await new Promise((resolve) => setTimeout(resolve, 15));
+            allFactors.push({ id, factor_type: 'totp', status: 'unverified' });
+            return {
+              data: {
+                id,
+                totp: {
+                  qr_code: `<svg><text>${id}</text></svg>`,
+                  secret: `SECRET_${id}`,
+                  uri: `otpauth://totp/${id}`,
+                },
+              },
+              error: null,
+            };
+          },
+          unenroll: async ({ factorId }) => {
+            unenrollCount += 1;
+            const idx = allFactors.findIndex((f) => f.id === factorId);
+            if (idx >= 0) allFactors.splice(idx, 1);
+            return { error: null };
+          },
+        },
+      },
+      from: (table: string) => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => {
+              if (table === 'staff_members') return { data: { role: 'admin', center_id: null }, error: null };
+              return { data: { status: 'active', access_until: null }, error: null };
+            },
+          }),
+        }),
+      }),
+      rpc: async () => ({ data: null, error: null }),
+    };
+
+    // Simulate submitPassword catch + App.tsx totp mount racing concurrently
+    const [first, second] = await Promise.all([
+      startStaffTotpEnrollmentWithClient(client),
+      startStaffTotpEnrollmentWithClient(client),
+    ]);
+    assert.equal(enrollCount, 1);
+    assert.equal(unenrollCount, 0);
+    assert.equal(first.kind, 'enroll');
+    assert.equal(second.kind, 'enroll');
+    if (first.kind === 'enroll' && second.kind === 'enroll') {
+      assert.equal(first.factorId, second.factorId);
+    }
+
+    // Immediate back-to-back mount call reuses the active unverified enrollment without racing
+    const third = await startStaffTotpEnrollmentWithClient(client);
+    assert.equal(enrollCount, 1);
+    assert.equal(unenrollCount, 0);
+    if (first.kind === 'enroll' && third.kind === 'enroll') {
+      assert.equal(third.factorId, first.factorId);
+    }
+
+    // Explicit "New QR" forceNew creates a fresh enrollment cleanly
+    const forced = await startStaffTotpEnrollmentWithClient(client, { forceNew: true });
+    assert.equal(enrollCount, 2);
+    assert.equal(unenrollCount, 1);
+    assert.equal(forced.kind, 'enroll');
+    if (forced.kind === 'enroll') {
+      assert.equal(forced.factorId, 'factor-2');
+    }
+
+    const appSource = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+    assert.match(appSource, /key="staff-auth"/);
+    const signInSource = fs.readFileSync(path.resolve('src/screens/AdminSignIn.tsx'), 'utf8');
+    assert.match(signInSource, /enrollmentStartedRef/);
   });
 });
