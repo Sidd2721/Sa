@@ -189,3 +189,4 @@ export * from './validation';
 export * from './dashboard';
 export * from './updates';
 export * from './errorReport';
+export * from './officialScoring';
