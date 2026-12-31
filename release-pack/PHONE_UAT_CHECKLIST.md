@@ -1,16 +1,16 @@
 # Sadhana Release 1 Real Phone UAT Checklist (Android APK + iPhone PWA)
 
 > [!IMPORTANT]
-> Run every check against **TEST** (`https://sadhana-mobile.vercel.app`, `https://sadhana-admin-delta.vercel.app`, and the signed Release 1 APK `org.sadhana.app`). Never mark any item `PASS` until directly observed on a physical phone.
+> Run every check against **TEST** (`https://sadhana-mobile.vercel.app`, `https://sadhana-admin-delta.vercel.app`, and `release-pack/sadhana-v1.0.6-code7.apk`). Never mark any item `PASS` until directly observed on a physical phone.
 
 ## Before Starting
-1. Confirm hosted TEST (`bejrmaqxujrtezgezqiw`) Release 1 migrations, seed (10 official batches, `effective_from='2026-12-28'`), and Edge Functions (`save-entry`, `delete-account`, `create-account`) are deployed.
-2. Uninstall any older **debug** APK before installing the signed Release 1 APK (`PENDING` final build version/SHA-256).
+1. Confirm hosted TEST (`bejrmaqxujrtezgezqiw`) Release 1 migrations (`24/24` through `202612300014`), seed (10 official batches, `effective_from='2026-12-28'`), and Edge Functions (`save-entry`, `delete-account`, `create-account`, `send-push`, `send-reminders`) match commit `4295a44` (`v1.0.1-uat`).
+2. Uninstall any older **debug** APK before installing **`release-pack/sadhana-v1.0.6-code7.apk`** (`versionName='1.0.6'`, `versionCode='7'`, SHA-256 `C95B18CA2B60E89CB20F514B257593905231D1CDFC05DF444E0E932D7AEB653A`).
 3. Have USB debugging ready for log checks (`adb logcat -s Capacitor:V sadhana:V Chromium:E` — never share tokens, passwords, or PII).
 
 ## A. Android Physical Phone Tests
 
-- [ ] **1. Install APK & Version Check:** Signed Release 1 APK (`org.sadhana.app`) installs cleanly (`debuggable=false`), and `/version.json` / Settings shows the matching app version and build commit.
+- [ ] **1. Install APK & Version Check:** `sadhana-v1.0.6-code7.apk` (`org.sadhana.app`) installs cleanly (`debuggable=false`), and Settings displays version `1.0.6` (`4295a44`) matching `/version.json`.
 - [ ] **2. Admin Creates Devotee Account:** Admin signs in at `https://sadhana-admin-delta.vercel.app` (Password + TOTP `aal2`), opens **Accounts -> Create devotee account**, assigns one of the **10 official batches**, and copies the one-time temporary password.
 - [ ] **3. First Login & Forced Password Change:** Sign in on Android with Email + Temporary Password -> forced **Change password** gate completes cleanly (`>= 8` chars) and advances to onboarding.
 - [ ] **4. Consent, Profile & Reminders Choice:** Accept Privacy/Terms, save profile, and test Android 13+ notification permission both allowed and refused (no crash if refused).

@@ -1,3 +1,50 @@
+# Handoff — Release 1 & UAT Ship (`4295a44` / `v1.0.1-uat`)
+
+## RELEASE 1 SHIP & HOTFIX — 2026-12-31 (`BUILD_SHA = 4295a44`)
+
+### DONE
+
+- Landed Release 1 across SQL migrations (`202612300011`–`202612300014`, all `24/24` migrations local=remote on TEST `bejrmaqxujrtezgezqiw`), `packages/shared`, `apps/mobile` (`1.0.6` / `versionCode 7`), `apps/admin`, `docs/`, and `release-pack/`.
+- Executed live hosted Playwright verification (`release1_live_browser_e2e.mjs`) at `8449ff5` (`v1.0.0-uat`), which caught two real UI auth bugs: concurrent first-time Admin TOTP enrollment `/auth/v1/factors` race (`HTTP 422/404/500`) and missing post-login redirect on direct Mobile `/sign-in` visits.
+- Fixed both hotfixes cleanly and bumped Mobile version to `1.0.6` (`versionCode 7`), tagged `v1.0.1-uat` at `4295a44` (`4295a44857dac5d03ae474a13f6dfcbf5c579d35`), pushed to `origin/release/final` and `origin/main` (`CI` `52916561160` & `Security` `52916561151` green).
+- Stored Google UI env flags (`VITE_ENABLE_GOOGLE_AUTH=false`, `VITE_GOOGLE_AUTH_ENABLED=false`, `VITE_GIT_COMMIT=4295a44`) updated in Vercel Production/Preview and both Vercel production apps redeployed:
+  - Mobile (`dpl_GVcgyJsCsXy8BmA1pu5TbcWm2XCi`): `https://sadhana-mobile.vercel.app/version.json` -> `{"app":"sadhana-mobile","version":"1.0.6","androidCode":7,"commit":"4295a44"}`
+  - Admin (`dpl_CAsSCNEqocH2HVgQdZbVD3a91w6m`): `https://sadhana-admin-delta.vercel.app/version.json` -> `{"app":"sadhana-admin","version":"0.1.0","commit":"4295a44"}`
+- Built, signed, and verified `release-pack/sadhana-v1.0.6-code7.apk` (`6,085,154` bytes, gitignored; SHA-256 `C95B18CA2B60E89CB20F514B257593905231D1CDFC05DF444E0E932D7AEB653A`; `apksigner` v2 verified, `aapt2`: `org.sadhana.app`, `versionCode='7'`, `versionName='1.0.6'`, non-debuggable, TEST host only).
+- Re-ran live Playwright E2E against both `4295a44` Vercel apps: **`10/10` flows PASS** (single `POST /auth/v1/factors`, direct `/sign-in` -> change-password -> consent -> profile -> `Nakula` card `35/50` body & `30/45` morning -> Week -> Updates -> Settings `4295a44` -> Person 4-week view -> Row Suspend -> `screen-blocked`), `errors: []`, **`15/15` PNGs** (`360px`, `200%` font, dark mode, `1280px`) with `overflowX=false`, `auth.users` count clean (`26 -> 26`).
+
+### COMMANDS RUN
+
+- `npm run verify` (`lint`, `typecheck`, `test` [`shared` `5`, `admin` `29/29`, `mobile` `46/46`, `db:static-check` `29` tables, `test:db` `44/44`], `build` zero `>500 kB` warnings) — PASS (`4295a44`).
+- `npm run test:e2e` (`6/6`), `node --test tests/security/*.test.mjs` (`11/11`), `npm run secret-scan` — PASS (`4295a44`).
+- `npm audit --audit-level=high` (`0` vulnerabilities), `supabase migration list --linked` (`24/24` local=remote) — PASS.
+- `npx tsx --test apps/mobile/src/auth/errorReporter.test.ts` — PASS (`1/1` PII scrubber check).
+- `apksigner verify --print-certs --verbose release-pack/sadhana-v1.0.6-code7.apk` & `aapt2 dump badging` & ZIP asset inspection — PASS (`4295a44`, TEST host only).
+- `py`/Playwright `release1_live_browser_e2e.mjs` against `4295a44` Vercel apps — PASS (`10/10` steps, `factors_post_count=1`, `errors=[]`, `15/15` screenshots, `auth.users 26 -> 26`).
+
+### NOT DONE
+
+- Physical Android APK (`sadhana-v1.0.6-code7.apk`) and iPhone Safari PWA UAT checklist (`release-pack/PHONE_UAT_CHECKLIST.md`, `release-pack/CLIENT_SIGNOFF_SHEET.md`).
+- Live owner confirmation of 5 open scoring questions (`release-pack/OPEN_SCORING_QUESTIONS.md`) and cleanup decision on TEST's `22` orphan `profile_status=null` auth users + `1` legacy `2026-12-30` card (`provisional_v1`) + `external.google: true` setting on TEST Auth.
+
+### BLOCKED
+
+- Live `scripts/backup-db.mjs` + `scripts/restore-test-db.mjs` (`pg_dump`/`psql`/Docker & `BACKUP_ENCRYPTION_KEY` not available locally; unit-tested cleanly via `Security Attack 5`).
+- Live `scripts/check-hosted-settings.mjs` (`SUPABASE_ACCESS_TOKEN` not set locally; unit-tested via `Security Attack 7`).
+- Production (`LIVE` `rptexmtxuiujjyrksbkq`): untouched and **NOT READY** until UAT sign-off, restore drill, policy answers, and `APPROVE LIVE`.
+
+### CONTRACT CHANGES
+
+- Release 1 SQL/Edge/UI/Scoring contracts frozen at `4295a44` (`v1.0.1-uat`); final Phase 6 update modifies only `docs/` and `release-pack/*.md`.
+
+### NEXT
+
+1. Owner tests `release-pack/sadhana-v1.0.6-code7.apk` on Android and `https://sadhana-mobile.vercel.app` on iPhone Safari using `release-pack/PHONE_UAT_CHECKLIST.md`.
+2. Execute live `pg_dump` + encrypted restore drill and `scripts/check-hosted-settings.mjs` from an environment with Postgres CLI tools, `BACKUP_ENCRYPTION_KEY`, and `SUPABASE_ACCESS_TOKEN`.
+3. Owner confirms TEST orphan user cleanup and `release-pack/OPEN_SCORING_QUESTIONS.md` answers prior to any `APPROVE LIVE` deployment.
+
+---
+
 # Handoff — builder session b2 → b4 continuation
 
 ## CURRENT TEST FOLLOW-UP — 2026-12-30 20:06 IST

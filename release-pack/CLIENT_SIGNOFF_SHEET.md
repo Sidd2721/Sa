@@ -1,16 +1,16 @@
 # Sadhana Release 1 Client Sign-Off & Real Phone Acceptance Sheet
 
 > [!IMPORTANT]
-> Owner-only and physical-device checks stay **`NOT VERIFIED`** until the owner/client tester runs them on the final signed Release 1 APK and live Vercel URLs and reports the result.
+> Owner-only and physical-device checks stay **`NOT VERIFIED`** until the owner/client tester runs them on **`release-pack/sadhana-v1.0.6-code7.apk`** and the live Vercel URLs (`BUILD_SHA = 4295a44`, tag `v1.0.1-uat`) and reports the result.
 
-- **Release 1 APK Version:** `PENDING` *(target bump e.g. `1.0.5` / `versionCode 6`)*
-- **APK SHA-256:** `PENDING (Phase 4 Release 1 build)`
-- **Mobile URL:** `https://sadhana-mobile.vercel.app`
-- **Admin URL:** `https://sadhana-admin-delta.vercel.app`
+- **Release 1 APK:** `release-pack/sadhana-v1.0.6-code7.apk` (`versionName 1.0.6`, `versionCode 7`, commit `4295a44`)
+- **APK SHA-256:** `C95B18CA2B60E89CB20F514B257593905231D1CDFC05DF444E0E932D7AEB653A`
+- **Mobile URL:** `https://sadhana-mobile.vercel.app` (`/version.json` commit `4295a44`, `1.0.6`, `androidCode 7`)
+- **Admin URL:** `https://sadhana-admin-delta.vercel.app` (`/version.json` commit `4295a44`)
 
 | # | Release 1 Acceptance Scenario | Expected Result | Status | Tester / Date / Notes |
 |---:|---|---|---|---|
-| 1 | Fresh install & `/version.json` | Uninstall debug APK first; Release 1 APK installs cleanly (`debuggable=false`) and matches `/version.json` | NOT VERIFIED | |
+| 1 | Fresh install & `/version.json` | Uninstall debug APK first; `sadhana-v1.0.6-code7.apk` installs cleanly (`debuggable=false`) and matches `/version.json` (`4295a44`) | NOT VERIFIED | |
 | 2 | Admin creates account (`Accounts` tab) | Admin (`aal2`) creates devotee in one of 10 official batches; one-time temporary password shown once | NOT VERIFIED | |
 | 3 | Forced password change | Devotee signs in with Email + Temp Password, sets new password (`>= 8` chars), `must_change_password` cleared | NOT VERIFIED | |
 | 4 | Consent, profile & reminder perm | Privacy/Terms/Profile save cleanly; Android 13+ notification refusal does not crash | NOT VERIFIED | |
@@ -22,7 +22,7 @@
 | 10 | Updates & relaxed filter | Announcements allow `"marks"`/`"phone"`/`"email"` + `https://`; block real email/phone digits/HTML | NOT VERIFIED | |
 | 11 | Local Android IST reminders | Fires at `19:00`/`21:00`/`22:30` IST with app closed; cancels today when card marked complete | NOT VERIFIED | |
 | 12 | Reboot & schema version guard | Reboot keeps Keystore login; mismatched `schema_version` fails with `"Please update the app"` | NOT VERIFIED | |
-| 13 | Suspend & reset on signed-in phone | Suspended/reset user loses access immediately on signed-in phone; can still sign out or delete | NOT VERIFIED | |
+| 13 | Suspend & reset on signed-in phone | Suspended/reset user loses access cleanly on signed-in phone; can still sign out or delete | NOT VERIFIED | |
 | 14 | 360px / 200% / Dark / Back / Keyboard | Usable light & dark layouts, 44px+ targets, keyboard safe, hardware back works cleanly | NOT VERIFIED | |
 | 15 | Sign out, Delete & `adb logcat` | Password-reauth delete removes account; `adb logcat` has zero crashes and zero PII | NOT VERIFIED | |
 | 16 | iPhone Safari PWA | Installs via Safari Add to Home Screen; login, save, reopen, and offline drain work | NOT VERIFIED | |

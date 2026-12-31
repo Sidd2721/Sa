@@ -1,55 +1,52 @@
-# Sadhana Release 1 Handover Pack (Template — Pending Verification)
+# Sadhana Release 1 Handover Pack
 
 > [!IMPORTANT]
-> **Release 1 verdicts are strictly separated and reflect verified evidence only.**
-> - **CLIENT UAT: NOT READY** *(Release 1 Phases 1–5 pending)*
-> - **PRODUCTION: NOT READY** *(UAT + open scoring policy confirmations + `APPROVE LIVE` required)*
+> **Release 1 verdicts are strictly separated and reflect verified evidence at commit `4295a44` (`v1.0.1-uat`).**
+> - **CLIENT UAT (TEST):** **READY FOR OWNER PHYSICAL PHONE TESTING** *(all automated repo, SQL, security, hosted Vercel & Playwright E2E checks pass; physical phone checks, live `pg_dump`/`psql` restore drill, and `check-hosted-settings.mjs` remain `NOT TESTED` / `BLOCKED` locally)*
+> - **PRODUCTION (LIVE):** **NOT READY** *(blocked on UAT phone sign-off, backup/restore drill, answers to [`OPEN_SCORING_QUESTIONS.md`](OPEN_SCORING_QUESTIONS.md), TEST cleanup, LIVE Supabase Pro setup, and `APPROVE LIVE`)*
 
-## 1. Web Addresses & App Identity
+## 1. Web Addresses & App Identity (`BUILD_SHA = 4295a44`, Tag `v1.0.1-uat`)
 
-| Artifact | Value | Release 1 Status |
+| Artifact | Value | Verified Evidence |
 |---|---|---|
-| Devotee Web App (Vercel) | `https://sadhana-mobile.vercel.app` | Pending Release 1 build & redeploy (`/version.json` commit check pending) |
-| Admin Dashboard (Vercel) | `https://sadhana-admin-delta.vercel.app` | Pending Release 1 build & redeploy (`/version.json` commit check pending) |
+| Devotee Web App (Vercel) | `https://sadhana-mobile.vercel.app` | Deployment `dpl_GVcgyJsCsXy8BmA1pu5TbcWm2XCi` (`READY`), `/version.json`: `{"app":"sadhana-mobile","version":"1.0.6","androidCode":7,"commit":"4295a44"}`, Google button hidden |
+| Admin Dashboard (Vercel) | `https://sadhana-admin-delta.vercel.app` | Deployment `dpl_CAsSCNEqocH2HVgQdZbVD3a91w6m` (`READY`), `/version.json`: `{"app":"sadhana-admin","version":"0.1.0","commit":"4295a44"}`, Google button hidden, TOTP `aal2` enforced |
 | Android Package ID | `org.sadhana.app` | Verified free on Google Play (HTTP 404); permanent once published |
-| Target Release 1 APK Version | `PENDING` *(target bump e.g. `1.0.5` / `versionCode 6`)* | Pending Phase 4 Release 1 Android build & `apksigner` verification |
-| Previous v1 Baseline APK (Superseded) | `release-pack/sadhana-v1.0.4-code5.apk` (gitignored) | Superseded by Release 1 (`versionCode 5`, `versionName 1.0.4`) |
-| Android SDK Targets | `minSdk 26`, `targetSdk 36` | Configured in `apps/mobile/android/variables.gradle` |
+| Signed Release 1 APK | `release-pack/sadhana-v1.0.6-code7.apk` *(gitignored)* | `6,085,154` bytes, `versionName='1.0.6'`, `versionCode='7'`, `targetSdkVersion='36'`, non-debuggable, TEST backend only |
+| APK SHA-256 Checksum | `C95B18CA2B60E89CB20F514B257593905231D1CDFC05DF444E0E932D7AEB653A` | `apksigner verify --print-certs --verbose`: `Verifies` (v2 scheme, 1 signer) |
 | Release Keystore (outside repo) | `C:\dev\Sadhana-keys\sadhana-release.jks` (`alias: sadhana-release`) | SHA-1: `33:44:C5:E7:89:28:BA:2E:4E:A4:8A:F8:2F:34:60:D4:72:A9:0D:7F`<br>SHA-256: `73:A0:ED:BD:F5:96:2C:26:3D:80:DE:D0:EF:86:AF:FD:40:02:0B:6A:B3:6D:1B:1D:CA:6D:7C:34:42:A7:0C:C5` |
 
 > [!CAUTION]
-> **Key Preservation Warning:** Back up `C:\dev\Sadhana-keys\sadhana-release.jks` and its passwords in at least two separate secure locations offline. If this signing key is lost before Google Play App Signing is enrolled, existing Android testers and users must uninstall Sadhana before installing future updates.
+> **Key Preservation Warning:** Back up `C:\dev\Sadhana-keys\sadhana-release.jks` and its passwords in at least two separate secure offline locations. If this signing key is lost before Google Play App Signing is enrolled, existing Android testers and users must uninstall Sadhana before installing future updates.
 
 ## 2. Install Steps
 
-### Android (Release APK)
-1. Uninstall any earlier **debug** build of `org.sadhana.app` before installing the signed release APK.
-2. Download the signed Release 1 APK onto the phone (allow "Install unknown apps" if prompted).
-3. Verify the APK SHA-256 matches the published checksum in this pack, install it, and allow local notification permission if prompted on Android 13+.
+### Android (Release APK `1.0.6` / `versionCode 7`)
+1. Uninstall any earlier **debug** build or older signed UAT build of `org.sadhana.app` if migrating from debug keys before installing `release-pack/sadhana-v1.0.6-code7.apk`.
+2. Copy `release-pack/sadhana-v1.0.6-code7.apk` onto the phone (allow "Install unknown apps" if prompted).
+3. Verify the APK SHA-256 equals `C95B18CA2B60E89CB20F514B257593905231D1CDFC05DF444E0E932D7AEB653A`, install, and allow notifications when prompted on Android 13+.
 
 ### iPhone (Installable Web App — Safari)
 1. Open `https://sadhana-mobile.vercel.app` directly in **Safari** (if opened inside WhatsApp/Instagram/in-app browser, tap **Open in Safari** first).
-2. Tap the **Share** button (square with upward arrow) -> **Add to Home Screen** -> **Add**.
-3. Launch Sadhana from the Home Screen icon.
+2. Tap **Share** -> **Add to Home Screen** -> **Add**, then launch from the Home Screen icon.
 
-## 3. Separate Readiness Verdicts
+## 3. Separate Readiness Verdicts & Open Items
 
-### CLIENT UAT: **NOT READY**
+### CLIENT UAT (TEST): **READY FOR OWNER PHYSICAL PHONE TESTING**
+Completed & verified on `4295a44` (`v1.0.1-uat`):
+- `npm run verify` (`shared` `5+24`, `admin` `29/29`, `mobile` `46/46`, `db:static-check` `29` tables, `test:db` `44/44`, zero `>500 kB` Vite warnings), `npm run test:e2e` (`6/6`), `tests/security/*.test.mjs` (`11/11`), `npm run secret-scan`, `gitleaks`, and `npm audit --audit-level=high` (`0` vulns).
+- Hosted TEST (`bejrmaqxujrtezgezqiw`) `24/24` migrations, 10 official batches, `effective_from='2026-12-28'` scoring rules, 2,000-devotee SQL benchmark, live Edge Functions, and `10/10` live Playwright browser flows with `15/15` zero-overflow screenshots (`360px`, `200%` font, dark mode, `1280px`).
 
-Open Release 1 items required before UAT sign-off:
-1. **Phase 1 (Defects & Hosted TEST Inventory):** Hosted TEST read-only inventory check, `open_test_access` removed completely, strict `save_sadhana_entry` + `schema_version` validation, stale-week stats 5-min cron, legacy push/reminder crons unscheduled, server-side Admin/Mobile RPCs, announcement filter + `create-account` rollback.
-2. **Phase 2 (Official Scoring & 10 Batches):** Seed & migrate all 10 official batches (`Sahadev`, `Sahadev Working`, `Nakula`, `Nakula Working`, `Arjuna`, `Arjuna Working`, `Bhima`, `Bhima Working`, `Yudhishthira`, `Brahmacharis`), close `TEST_ONLY` rules at `2026-12-27`, enable official rules from `2026-12-28`, verify golden cases + 2,000-devotee `EXPLAIN ANALYZE` on Postgres.
-3. **Phase 3 (Calm UI Refresh):** Mobile 3-tab (`Today`, `Week`, `Updates` + Settings gear) & Admin 5-tab (`Today`, `Devotees`, `Updates`, `Accounts`, `Settings`) with `/version.json`.
-4. **Phase 4 (Hosted Hardening & Artifacts):** Hosted TEST push & Auth verification, Playwright browser loops (`360px`, `200%`, dark mode), encrypted backup + restore drill, and signed Release 1 APK (`apksigner` verified).
-5. **Phase 5 (Physical Devices):** Execute [`PHONE_UAT_CHECKLIST.md`](PHONE_UAT_CHECKLIST.md) and [`CLIENT_SIGNOFF_SHEET.md`](CLIENT_SIGNOFF_SHEET.md).
+Still open (`NOT TESTED` / `BLOCKED` / Owner Review):
+1. **Physical Phone UAT (`NOT TESTED`):** Complete [`PHONE_UAT_CHECKLIST.md`](PHONE_UAT_CHECKLIST.md) and [`CLIENT_SIGNOFF_SHEET.md`](CLIENT_SIGNOFF_SHEET.md) on real Android + iPhone hardware.
+2. **Backup Restore Drill & Hosted Auth Check (`BLOCKED` locally):** `scripts/backup-db.mjs` + `scripts/restore-test-db.mjs` (`pg_dump`/`psql` + `BACKUP_ENCRYPTION_KEY`) and `scripts/check-hosted-settings.mjs` (`SUPABASE_ACCESS_TOKEN`) could not run live from this workstation (unit tests pass cleanly).
+3. **Hosted TEST Auth & Orphan Rows:** `/auth/v1/settings` still has `external.google: true` at the provider level (hidden in UI/APK), and TEST has `22` orphan `profile_status=null` `auth.users` + `1` legacy `2026-12-30` card (`provisional_v1`) from prior test runs for owner review.
 
-### PRODUCTION: **NOT READY**
-
-Blocked on all UAT items above **plus**:
-1. Client confirmation of the 5 open unconfirmed scoring questions in [`OPEN_SCORING_QUESTIONS.md`](OPEN_SCORING_QUESTIONS.md).
+### PRODUCTION (LIVE): **NOT READY**
+Blocked on all items above **plus**:
+1. Owner answers to all 5 scoring policy questions in [`OPEN_SCORING_QUESTIONS.md`](OPEN_SCORING_QUESTIONS.md).
 2. Official Camp/Vani syllabus lists (when enabled) and lawyer-reviewed Privacy Policy / Terms of Use.
-3. Post-UAT test data cleanup (`ROLLBACK_AND_TEST_CLEANUP.md`) and explicit owner approval (`APPROVE LIVE`).
-4. Separate LIVE Supabase Pro project, LIVE Vercel env values, higher `versionCode` LIVE APK, and repeating Phases 4–5 on LIVE.
+3. Separate LIVE Supabase Pro project, LIVE Vercel env setup, higher `versionCode` LIVE APK, clean TEST cleanup (`ROLLBACK_AND_TEST_CLEANUP.md`), and explicit `APPROVE LIVE`.
 
 ## 4. Contents of `release-pack/`
 
