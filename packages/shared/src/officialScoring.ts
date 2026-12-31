@@ -288,6 +288,26 @@ export function getOfficialBatchSpec(batchName: string | null | undefined): Offi
   return OFFICIAL_BATCH_SPECS.find((item) => item.name.toLowerCase() === normalized) ?? null;
 }
 
+export type WakeBand = Readonly<{
+  minHHMM?: string | null;
+  maxHHMM?: string | null;
+  min_hhmm?: string | null;
+  max_hhmm?: string | null;
+  marks: number;
+}>;
+
+export type ChantingBand = Readonly<{
+  min: number;
+  max: number;
+  marks: number;
+}>;
+
+export type OfficialRulesOverride = Readonly<{
+  wakeBands?: readonly WakeBand[] | null;
+  chantingBands?: readonly ChantingBand[] | null;
+  chantingTarget?: number | null;
+}>;
+
 export function officialRuleJsonForBatch(batch: OfficialBatchSpec): Record<string, unknown> {
   const requiredFields = batch.restBand ? ['sleep', 'wake', 'chanting', 'day_rest'] : ['sleep', 'wake', 'chanting'];
   return {
@@ -299,6 +319,9 @@ export function officialRuleJsonForBatch(batch: OfficialBatchSpec): Record<strin
     rest_band: batch.restBand,
     morning_enabled: batch.morningEnabled,
     morning_marks: MORNING_ITEM_MARKS,
+    wake_bands: null,
+    chanting_bands: null,
+    chanting_target: 16,
     preaching_daily_target: batch.preachingDailyTarget,
     required_fields: requiredFields,
     weekly_targets: batch.targets,
@@ -313,6 +336,53 @@ export function officialRuleJsonForBatch(batch: OfficialBatchSpec): Record<strin
       total_minutes_max: DEFAULT_CARD_BOUNDS.totalMinutesMax,
     },
   };
+}
+
+export function describeDayRestRule(restBand: RestBand): string {
+  if (restBand === 'A') return 'Under 60 min = 25, 60-90 min = 20, over 90 min = 0';
+  if (restBand === 'B') return 'Under 45 min = 25, 45-60 min = 20, over 60 min = 0';
+  return 'Not tracked for this batch';
+}
+
+export function scoreWakeBands(
+  wakeHHMM: unknown,
+  wakeBands: readonly WakeBand[] | null | undefined,
+): { marks: number | null; maximum: number; enabled: boolean } {
+  if (!Array.isArray(wakeBands) || wakeBands.length === 0) {
+    return { marks: null, maximum: 0, enabled: false };
+  }
+  const maximum = Math.max(0, ...wakeBands.map((b) => (Number.isFinite(b.marks) ? b.marks : 0)));
+  const mins = parseRealHHMM(wakeHHMM);
+  if (mins === null) return { marks: null, maximum, enabled: true };
+  for (const band of wakeBands) {
+    const minStr = band.minHHMM ?? band.min_hhmm ?? null;
+    const maxStr = band.maxHHMM ?? band.max_hhmm ?? null;
+    const minM = minStr ? parseRealHHMM(minStr) : null;
+    const maxM = maxStr ? parseRealHHMM(maxStr) : null;
+    if ((minM === null || mins >= minM) && (maxM === null || mins <= maxM)) {
+      return { marks: band.marks, maximum, enabled: true };
+    }
+  }
+  return { marks: 0, maximum, enabled: true };
+}
+
+export function scoreChantingBands(
+  rounds: unknown,
+  chantingBands: readonly ChantingBand[] | null | undefined,
+): { marks: number | null; maximum: number; enabled: boolean } {
+  if (!Array.isArray(chantingBands) || chantingBands.length === 0) {
+    return { marks: null, maximum: 0, enabled: false };
+  }
+  const maximum = Math.max(0, ...chantingBands.map((b) => (Number.isFinite(b.marks) ? b.marks : 0)));
+  if (typeof rounds !== 'number' || !Number.isInteger(rounds) || rounds < 0) {
+    return { marks: null, maximum, enabled: true };
+  }
+  for (const band of chantingBands) {
+    if (rounds >= band.min && rounds <= band.max) {
+      return { marks: band.marks, maximum, enabled: true };
+    }
+  }
+  return { marks: 0, maximum, enabled: true };
 }
 
 const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -510,9 +580,9 @@ export type DailyOfficialScore = Readonly<{
   scoringModel: 'official_v1';
   schemaVersion: number;
   sleep: Readonly<{ value: string | null; marks: number | null; maximum: 25; reason: string }>;
-  dayRest: Readonly<{ value: number | null; band: RestBand; marks: number | null; maximum: 0 | 25; reason: string }>;
-  wake: Readonly<{ value: string | null; marks: null; status: 'marks_pending'; reason: string }>;
-  chanting: Readonly<{ value: number | null; target: 16; marks: null; status: 'marks_pending'; reason: string }>;
+  dayRest: Readonly<{ value: number | null; band: RestBand; marks: number | null; maximum: 0 | 25; ruleSummary: string; reason: string }>;
+  wake: Readonly<{ value: string | null; marks: number | null; maximum: number; status: 'scored' | 'marks_not_set_yet'; reason: string }>;
+  chanting: Readonly<{ value: number | null; target: number; marks: number | null; maximum: number; status: 'scored' | 'marks_not_set_yet'; reason: string }>;
   body: Readonly<{ rawEarned: number; earned: number; maximum: number; percentage: number }>;
   morning: Readonly<{
     enabled: boolean;
@@ -520,6 +590,7 @@ export type DailyOfficialScore = Readonly<{
     maximum: number;
     items: Readonly<Record<keyof typeof MORNING_ITEM_MARKS, boolean>>;
   }>;
+  rawEarned: number;
   earned: number;
   maximum: number;
   percentage: number | null;
@@ -530,6 +601,7 @@ export type DailyOfficialScore = Readonly<{
 export function scoreDailyOfficial(
   batch: OfficialBatchSpec,
   entry: Record<string, unknown>,
+  rulesOverride?: OfficialRulesOverride,
 ): DailyOfficialScore {
   const sleepStr = typeof entry.sleep === 'string' && parseRealHHMM(entry.sleep) !== null ? entry.sleep.trim() : null;
   const wakeStr = typeof entry.wake === 'string' && parseRealHHMM(entry.wake) !== null ? entry.wake.trim() : null;
@@ -538,10 +610,19 @@ export function scoreDailyOfficial(
   const restVal = isWholeIntInRange(entry.day_rest, 0, 960) ? entry.day_rest : null;
   const restMarks = scoreDayRestMarks(restVal, batch.restBand);
   const restMax: 0 | 25 = batch.restBand ? 25 : 0;
+  const restRuleSummary = describeDayRestRule(batch.restBand);
 
-  const rawBody = (sleepMarks ?? 0) + (batch.restBand ? (restMarks ?? 0) : 0);
+  const wakeEval = scoreWakeBands(wakeStr, rulesOverride?.wakeBands);
+  const chantingTarget = rulesOverride?.chantingTarget ?? 16;
+  const chantingVal = isWholeIntInRange(entry.chanting, 0, 192) ? entry.chanting : null;
+  const chantingEval = scoreChantingBands(chantingVal, rulesOverride?.chantingBands);
+
+  const rawBody =
+    (sleepMarks ?? 0) +
+    (batch.restBand ? (restMarks ?? 0) : 0) +
+    (wakeEval.enabled ? (wakeEval.marks ?? 0) : 0);
   const bodyEarned = Math.max(0, rawBody);
-  const bodyMax = 25 + restMax;
+  const bodyMax = 25 + restMax + wakeEval.maximum;
   const bodyPct = bodyMax > 0 ? round1((bodyEarned / bodyMax) * 100) : 0;
 
   const items = {
@@ -559,26 +640,39 @@ export function scoreDailyOfficial(
     }
   }
 
-  const chantingVal = isWholeIntInRange(entry.chanting, 0, 192) ? entry.chanting : null;
-  const totalEarned = Math.max(0, rawBody + morningEarned);
-  const totalMax = bodyMax + morningMax;
+  const rawTotal = rawBody + morningEarned + (chantingEval.enabled ? (chantingEval.marks ?? 0) : 0);
+  const totalEarned = Math.max(0, rawTotal);
+  const totalMax = bodyMax + morningMax + chantingEval.maximum;
   const pct = totalMax > 0 ? round1((totalEarned / totalMax) * 100) : null;
 
   const reasons: string[] = [];
   if (sleepStr !== null && sleepMarks !== null) {
-    reasons.push(`Sleep at ${sleepStr}: ${sleepMarks} of 25`);
+    reasons.push(`Sleep ${sleepStr}: ${sleepMarks} of 25`);
   }
   if (batch.restBand && restVal !== null && restMarks !== null) {
-    reasons.push(`Day rest (${restVal} min, Group ${batch.restBand}): ${restMarks} of 25`);
+    reasons.push(`Day rest ${restVal} min: ${restMarks} of 25 (${restRuleSummary})`);
+  }
+  if (wakeEval.enabled) {
+    if (wakeStr !== null && wakeEval.marks !== null) {
+      reasons.push(`Wake-up ${wakeStr}: ${wakeEval.marks} of ${wakeEval.maximum}`);
+    }
+  } else {
+    reasons.push('Wake-up: marks not set yet');
   }
   if (batch.morningEnabled) {
-    reasons.push(`Morning program: ${morningEarned} of ${MORNING_PROGRAM_MAX_MARKS}`);
+    reasons.push(`Morning ${morningEarned} of ${MORNING_PROGRAM_MAX_MARKS}`);
   }
-  if (wakeStr !== null) {
-    reasons.push(`Wake (${wakeStr}): recorded (marks pending)`);
+  if (chantingEval.enabled) {
+    if (chantingVal !== null && chantingEval.marks !== null) {
+      reasons.push(`Chanting ${chantingVal} rounds: ${chantingEval.marks} of ${chantingEval.maximum}`);
+    }
+  } else if (chantingVal !== null) {
+    reasons.push(`Chanting ${chantingVal} of ${chantingTarget} rounds (marks not set yet)`);
+  } else {
+    reasons.push('Chanting: marks not set yet');
   }
-  if (chantingVal !== null) {
-    reasons.push(`Chanting (${chantingVal} rounds): ${chantingVal} of 16 daily progress (marks pending)`);
+  if (rawBody < 0 && totalEarned !== bodyEarned + morningEarned) {
+    reasons.push(`Body ${bodyPct}% (raw ${rawBody} of ${bodyMax}); daily net total ${totalEarned} of ${totalMax}`);
   }
 
   const complete =
@@ -594,27 +688,40 @@ export function scoreDailyOfficial(
       value: sleepStr,
       marks: sleepMarks,
       maximum: 25,
-      reason: sleepMarks !== null ? `${sleepMarks} / 25` : 'Not filled',
+      reason: sleepMarks !== null ? `${sleepMarks} of 25` : 'Not filled',
     },
     dayRest: {
       value: restVal,
       band: batch.restBand,
       marks: restMarks,
       maximum: restMax,
-      reason: batch.restBand === null ? 'Not tracked for this batch' : restMarks !== null ? `${restMarks} / 25` : 'Not filled',
+      ruleSummary: restRuleSummary,
+      reason: batch.restBand === null ? 'Not tracked for this batch' : restMarks !== null ? `${restMarks} of 25` : 'Not filled',
     },
     wake: {
       value: wakeStr,
-      marks: null,
-      status: 'marks_pending',
-      reason: 'Recorded (marks pending)',
+      marks: wakeEval.marks,
+      maximum: wakeEval.maximum,
+      status: wakeEval.enabled ? 'scored' : 'marks_not_set_yet',
+      reason: wakeEval.enabled
+        ? wakeEval.marks !== null
+          ? `${wakeEval.marks} of ${wakeEval.maximum}`
+          : 'Not filled'
+        : 'Wake-up: marks not set yet',
     },
     chanting: {
       value: chantingVal,
-      target: 16,
-      marks: null,
-      status: 'marks_pending',
-      reason: chantingVal !== null ? `${chantingVal} of 16 rounds (marks pending)` : 'Not filled (marks pending)',
+      target: chantingTarget,
+      marks: chantingEval.marks,
+      maximum: chantingEval.maximum,
+      status: chantingEval.enabled ? 'scored' : 'marks_not_set_yet',
+      reason: chantingEval.enabled
+        ? chantingEval.marks !== null
+          ? `${chantingEval.marks} of ${chantingEval.maximum}`
+          : 'Not filled'
+        : chantingVal !== null
+          ? `Chanting ${chantingVal} of ${chantingTarget} rounds (marks not set yet)`
+          : 'Chanting: marks not set yet',
     },
     body: {
       rawEarned: rawBody,
@@ -628,6 +735,7 @@ export function scoreDailyOfficial(
       maximum: morningMax,
       items,
     },
+    rawEarned: rawTotal,
     earned: totalEarned,
     maximum: totalMax,
     percentage: pct,
@@ -680,13 +788,26 @@ export function computeWeeklySummary(input: {
   asOfDate: DateString;
   joinedOn?: DateString | null;
   cards: readonly Readonly<{ cardDate: DateString; entry: Record<string, unknown> }>[];
+  rulesOverride?: OfficialRulesOverride;
 }): WeeklySummaryResult {
   assertDateString(input.weekStartDate);
   assertDateString(input.asOfDate);
   const weekEnd = addDays(input.weekStartDate, 6);
-  const effectiveEnd = input.asOfDate < weekEnd ? input.asOfDate : weekEnd;
+  const weekCards = input.cards.filter(
+    (c) => c.cardDate >= input.weekStartDate && c.cardDate <= weekEnd,
+  );
+  const cardByDate = new Map(weekCards.map((c) => [c.cardDate, c.entry]));
+
   const effectiveStart =
     input.joinedOn && input.joinedOn > input.weekStartDate ? input.joinedOn : input.weekStartDate;
+
+  // D1: Unfilled TODAY is excluded from pastDays / denominator until today has a saved card;
+  // missed PAST days (< asOfDate) still count as 0.
+  const todayInWeek = input.asOfDate >= effectiveStart && input.asOfDate <= weekEnd;
+  const hasTodayCard = todayInWeek && cardByDate.has(input.asOfDate);
+  const effectiveEnd = todayInWeek
+    ? (hasTodayCard ? input.asOfDate : addDays(input.asOfDate, -1))
+    : (input.asOfDate < effectiveStart ? addDays(effectiveStart, -1) : weekEnd);
 
   let pastDays = 0;
   if (effectiveEnd >= effectiveStart) {
@@ -695,15 +816,10 @@ export function computeWeeklySummary(input: {
   }
 
   let remainingDays = 0;
-  if (weekEnd >= effectiveEnd && input.asOfDate <= weekEnd) {
-    const msRem = new Date(`${weekEnd}T00:00:00.000Z`).getTime() - new Date(`${effectiveEnd}T00:00:00.000Z`).getTime();
+  if (input.asOfDate <= weekEnd) {
+    const msRem = new Date(`${weekEnd}T00:00:00.000Z`).getTime() - new Date(`${input.asOfDate}T00:00:00.000Z`).getTime();
     remainingDays = Math.max(0, Math.floor(msRem / 86400000));
   }
-
-  const weekCards = input.cards.filter(
-    (c) => c.cardDate >= input.weekStartDate && c.cardDate <= weekEnd,
-  );
-  const cardByDate = new Map(weekCards.map((c) => [c.cardDate, c.entry]));
 
   const sums: Record<TargetKey, number> = {
     reading: 0,
@@ -742,7 +858,7 @@ export function computeWeeklySummary(input: {
     } else {
       const pct = round1(Math.min((done / target) * 100, 100));
       const remaining = Math.max(0, target - done);
-      const denomDays = Math.max(1, remainingDays + 1);
+      const denomDays = Math.max(1, remainingDays + (hasTodayCard ? 0 : 1));
       targetEntries[key] = {
         key,
         done,
@@ -755,19 +871,31 @@ export function computeWeeklySummary(input: {
     }
   }
 
-  // Body & Morning sums over pastDays in [effectiveStart .. effectiveEnd]
+  // Body, Morning, & optional data-driven Chanting over pastDays in [effectiveStart .. effectiveEnd]
   let bodyRaw = 0;
   let morningEarned = 0;
-  const dailyBodyMax = 25 + (input.batch.restBand ? 25 : 0);
+  let chantingEarned = 0;
+  const wakeBands = input.rulesOverride?.wakeBands ?? null;
+  const chantingBands = input.rulesOverride?.chantingBands ?? null;
+  const wakeMaxPerDay = Array.isArray(wakeBands) && wakeBands.length > 0
+    ? Math.max(0, ...wakeBands.map((b) => (Number.isFinite(b.marks) ? b.marks : 0)))
+    : 0;
+  const chantingMaxPerDay = Array.isArray(chantingBands) && chantingBands.length > 0
+    ? Math.max(0, ...chantingBands.map((b) => (Number.isFinite(b.marks) ? b.marks : 0)))
+    : 0;
+  const dailyBodyMax = 25 + (input.batch.restBand ? 25 : 0) + wakeMaxPerDay;
 
   if (pastDays > 0) {
     for (let i = 0; i < pastDays; i += 1) {
       const dayDate = addDays(effectiveStart, i);
       const entry = cardByDate.get(dayDate);
       if (!entry) continue;
-      const daily = scoreDailyOfficial(input.batch, entry);
+      const daily = scoreDailyOfficial(input.batch, entry, input.rulesOverride);
       bodyRaw += daily.body.rawEarned;
       morningEarned += daily.morning.earned;
+      if (chantingMaxPerDay > 0 && daily.chanting.marks !== null) {
+        chantingEarned += daily.chanting.marks;
+      }
     }
   }
 
@@ -781,6 +909,10 @@ export function computeWeeklySummary(input: {
       ? round1(Math.min((morningEarned / morningMax) * 100, 100))
       : null;
 
+  const chantingMax = chantingMaxPerDay * pastDays;
+  const chantingPct =
+    chantingMax > 0 ? round1(Math.min((chantingEarned / chantingMax) * 100, 100)) : null;
+
   const hearingPct = averageNonNull([
     targetEntries.sp_lecture.percentage,
     targetEntries.sm_lecture.percentage,
@@ -790,6 +922,7 @@ export function computeWeeklySummary(input: {
 
   const soulPct = averageNonNull([
     morningPct,
+    chantingPct,
     targetEntries.reading.percentage,
     targetEntries.sp_lecture.percentage,
     targetEntries.sm_lecture.percentage,
@@ -862,12 +995,12 @@ export function describeBatchScoringRules(batch: OfficialBatchSpec): readonly Ba
 
   if (batch.restBand === 'A') {
     sections.push({
-      title: 'Day rest — Group A (25 marks per day)',
+      title: 'Day rest (25 marks per day)',
       items: ['No day rest or under 60 min: 25 marks', '60 – 90 min: 20 marks', 'Over 90 min: 0 marks'],
     });
   } else if (batch.restBand === 'B') {
     sections.push({
-      title: 'Day rest — Group B (25 marks per day)',
+      title: 'Day rest (25 marks per day)',
       items: ['No day rest or under 45 min: 25 marks', '45 – 60 min: 20 marks', 'Over 60 min: 0 marks'],
     });
   }
@@ -897,8 +1030,8 @@ export function describeBatchScoringRules(batch: OfficialBatchSpec): readonly Ba
   sections.push({ title: 'Weekly targets (Monday – Sunday)', items: targetLines });
 
   sections.push({
-    title: 'Wake & chanting',
-    items: ['Recorded daily toward 16-round progress (marks pending final chart confirmation)'],
+    title: 'Wake-up & chanting',
+    items: ['Recorded daily toward 16-round progress (marks not set yet)'],
   });
 
   return sections;

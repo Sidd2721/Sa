@@ -113,3 +113,21 @@ test('Phase 4: 202612300013 & 202612300014 drop duplicate staff_actions overload
   assert.match(m14, /not exists \(select 1 from auth\.users u where u\.id = old\.target_user_id\)/i);
   assert.match(m14, /raise exception 'audit_log_append_only'/i);
 });
+
+test('Scoring Finish (D1, D2, D3 & Data-driven Wake/Chanting): 202612300015 removes Group A/B & marks pending, fixes unfilled today, nets late sleep', async () => {
+  const m15 = await readFile(new URL('../migrations/202612300015_scoring_finish_d1_d2_d3.sql', import.meta.url), 'utf8');
+  assert.doesNotMatch(m15, /Group [AB]/);
+  assert.doesNotMatch(m15, /marks[_ ]pending/i);
+  assert.match(m15, /marks not set yet/i);
+  assert.match(m15, /wake_bands/i);
+  assert.match(m15, /chanting_bands/i);
+  assert.match(m15, /raw_earned/i);
+  assert.match(m15, /has_today_card|c\.card_date = v_today/i);
+});
+
+test('202612310002 removes leftover test_google_trial and restores invitation-only link_verified_account', async () => {
+  const m31 = await readFile(new URL('../migrations/202612310002_remove_test_google_trial.sql', import.meta.url), 'utf8');
+  assert.match(m31, /delete from public\.app_config where key = 'test_google_trial'/i);
+  assert.doesNotMatch(m31, /test_google_trial_auto_activate/i);
+  assert.match(m31, /revoke all on function public\.link_verified_account\(uuid\) from public, anon/i);
+});
