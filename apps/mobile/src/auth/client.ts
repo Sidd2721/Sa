@@ -36,6 +36,9 @@ const capgoSocialLoginBridge: SocialLoginBridge = {
       provider: 'google',
       options: {
         nonce: nonceDigest,
+        style: 'standard',
+        filterByAuthorizedAccounts: false,
+        autoSelectEnabled: false,
       },
     });
     const result = response.result as { idToken?: string | null; responseType?: string };
@@ -90,6 +93,12 @@ export function mapAuthError(cause: unknown): string {
   }
   if (lower.includes('access blocked') || lower.includes('access_blocked') || lower.includes('org_internal')) {
     return 'Access blocked by Google OAuth consent screen: the app is in testing mode — ask the owner to add your email as a test user or publish the consent screen.';
+  }
+  if (lower.includes('account reauth failed') || /\[16\]|\bcode\s*16\b/.test(lower)) {
+    return 'Google account re-authentication failed on this device. Confirm your Google account on this phone and try again, or sign in with your center email and password.';
+  }
+  if (lower.includes('pkce') || lower.includes('code verifier')) {
+    return 'Your sign-in link was started in another browser or window. Please tap Sign in again from this browser.';
   }
   if (lower.includes('user_cancelled') || lower.includes('cancelled') || lower.includes('canceled')) {
     return 'Google Sign-In was cancelled.';
@@ -306,6 +315,14 @@ export async function completeWebOAuthCallback(
   const exchangePromise = (async (): Promise<WebOAuthCallbackResult> => {
     const exchangeRes = await client.auth.exchangeCodeForSession(code);
     if (exchangeRes.error) {
+      const msg = (exchangeRes.error.message ?? '').toLowerCase();
+      if (msg.includes('pkce') || msg.includes('code verifier')) {
+        const retrySession = await client.auth.getSession();
+        if (retrySession.data.session?.user) {
+          await recordLoginEventBestEffort(client, 'google');
+          return { status: 'ok' };
+        }
+      }
       return { status: 'error', message: mapAuthError(exchangeRes.error) };
     }
     if (exchangeRes.data.session?.user) {

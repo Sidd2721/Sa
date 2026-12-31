@@ -226,3 +226,32 @@ test('verifyActiveSessionOnServer signs out locally when server rejects session 
   assert.equal(offlineResult.offline, true);
   assert.equal(offlineSignedOut, false);
 });
+
+test('maps Android [16] reauth failure and PKCE verifier errors cleanly, and recovers if detectSessionInUrl already exchanged session', async () => {
+  assert.match(
+    mapAuthError(new Error('Google Sign-In failed: [16] Account reauth failed.')),
+    /re-authentication failed/i,
+  );
+  assert.match(
+    mapAuthError(new Error('PKCE code verifier not found in storage.')),
+    /another browser or window/i,
+  );
+
+  let sessionReads = 0;
+  const raceClient = {
+    auth: {
+      async getSession() {
+        sessionReads += 1;
+        return { data: { session: sessionReads >= 2 ? { user: { id: 'u3' } } : null }, error: null };
+      },
+      async exchangeCodeForSession() {
+        return { data: { session: null }, error: { message: 'PKCE code verifier not found in storage.' } };
+      },
+    },
+    rpc: async () => ({ error: null }),
+  } as never;
+
+  const recovered = await completeWebOAuthCallback('?code=pkce-race', '', raceClient);
+  assert.equal(recovered.status, 'ok');
+  assert.equal(sessionReads, 2);
+});

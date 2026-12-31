@@ -484,7 +484,18 @@ export async function completeStaffOAuthCallbackWithClient(
     if (!existing.data.session?.user) {
       const exchanged = await client.auth.exchangeCodeForSession(code);
       if (exchanged.error) {
-        return { status: 'error', message: exchanged.error.message };
+        const msg = (exchanged.error.message ?? '').toLowerCase();
+        if (msg.includes('pkce') || msg.includes('code verifier')) {
+          const retrySession = await client.auth.getSession();
+          if (!retrySession.data.session?.user) {
+            return {
+              status: 'error',
+              message: 'Your sign-in was started in another browser or window. Please tap Sign in again from this browser.',
+            };
+          }
+        } else {
+          return { status: 'error', message: exchanged.error.message };
+        }
       }
     }
   }
