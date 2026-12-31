@@ -136,7 +136,7 @@ async function checkStaffEligibility(
   if (role !== 'admin' && role !== 'in_charge') {
     return {
       eligible: false,
-      reason: 'This account is not registered as active staff (admin or center in-charge).',
+      reason: 'No staff access: this account is not registered as active staff (admin or center in-charge).',
     };
   }
 

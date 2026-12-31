@@ -84,23 +84,23 @@ export function CategoryRadarChart({
         <svg width="270" height="230" viewBox="0 0 270 230" role="img" aria-label={title}>
           {rings.map((ring) => {
             const pts = keys.map((_, idx) => pointAt(idx, ring).map((n) => n.toFixed(1)).join(',')).join(' ');
-            return <polygon key={ring} points={pts} fill="none" stroke="rgba(148, 163, 184, 0.25)" strokeWidth="1" />;
+            return <polygon key={ring} points={pts} fill="none" stroke="var(--chart-grid)" strokeWidth="1" />;
           })}
           {keys.map((_, idx) => {
             const [x, y] = pointAt(idx, 100);
-            return <line key={idx} x1={cx} y1={cy} x2={x} y2={y} stroke="rgba(148, 163, 184, 0.25)" strokeWidth="1" />;
+            return <line key={idx} x1={cx} y1={cy} x2={x} y2={y} stroke="var(--chart-grid)" strokeWidth="1" />;
           })}
           {hasAny && (
             <polygon
               points={polygonPoints}
-              fill="rgba(222, 194, 118, 0.28)"
-              stroke="#DEC276"
+              fill="var(--chart-area)"
+              stroke="var(--chart-gold)"
               strokeWidth="2.5"
               strokeLinejoin="round"
             />
           )}
           {hasAny && dataPoints.map(([x, y], idx) => (
-            <circle key={keys[idx]} cx={x} cy={y} r="4" fill="#14B8A6" stroke="#0F172A" strokeWidth="1.5" />
+            <circle key={keys[idx]} cx={x} cy={y} r="4" fill="var(--chart-teal)" stroke="var(--chart-dot-stroke)" strokeWidth="1.5" />
           ))}
           {keys.map((k, idx) => {
             const angle = -Math.PI / 2 + (idx * 2 * Math.PI) / keys.length;
@@ -114,7 +114,7 @@ export function CategoryRadarChart({
                 y={ly}
                 textAnchor="middle"
                 dominantBaseline="middle"
-                fontSize="11"
+                fontSize="13"
                 fontWeight="600"
                 fill="currentColor"
               >
@@ -167,8 +167,8 @@ export function TrendAreaChart({
         <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 'auto', display: 'block' }} role="img" aria-label={title}>
           <defs>
             <linearGradient id="adminTrendGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#DEC276" stopOpacity="0.45" />
-              <stop offset="100%" stopColor="#DEC276" stopOpacity="0.02" />
+              <stop offset="0%" stopColor="var(--chart-gold)" stopOpacity="0.38" />
+              <stop offset="100%" stopColor="var(--chart-gold)" stopOpacity="0.02" />
             </linearGradient>
           </defs>
           {[0, 50, 100].map((tick) => {
@@ -180,25 +180,25 @@ export function TrendAreaChart({
                 y1={y}
                 x2={width - padX}
                 y2={y}
-                stroke="rgba(148, 163, 184, 0.25)"
+                stroke="var(--chart-grid)"
                 strokeDasharray={tick === 50 ? '3 3' : undefined}
                 strokeWidth="1"
               />
             );
           })}
           {areaPath && <path d={areaPath} fill="url(#adminTrendGrad)" />}
-          {linePath && <path d={linePath} fill="none" stroke="#DEC276" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />}
+          {linePath && <path d={linePath} fill="none" stroke="var(--chart-gold)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />}
           {coords.map((c) => (
             <g key={c.label}>
               {c.y !== null && c.val !== null && (
                 <>
-                  <circle cx={c.x} cy={c.y} r="4" fill="#14B8A6" stroke="#0F172A" strokeWidth="1.5" />
-                  <text x={c.x} y={c.y - 8} textAnchor="middle" fontSize="10" fontWeight="600" fill="currentColor">
+                  <circle cx={c.x} cy={c.y} r="4" fill="var(--chart-teal)" stroke="var(--chart-dot-stroke)" strokeWidth="1.5" />
+                  <text x={c.x} y={c.y - 8} textAnchor="middle" fontSize="13" fontWeight="600" fill="currentColor">
                     {Math.round(c.val)}%
                   </text>
                 </>
               )}
-              <text x={c.x} y={height - 8} textAnchor="middle" fontSize="9.5" fill="rgba(148, 163, 184, 0.9)">
+              <text x={c.x} y={height - 8} textAnchor="middle" fontSize="13" fill="var(--muted)">
                 {c.label}
               </text>
             </g>

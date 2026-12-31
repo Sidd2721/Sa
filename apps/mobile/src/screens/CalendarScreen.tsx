@@ -138,10 +138,10 @@ export function CalendarScreen({ maintenanceMessage = null }: { maintenanceMessa
       <section className="card card--compact" data-testid="calendar-scoring-confirmed" role="status">
         <div className="row-between">
           <strong>Calendar overview</strong>
-          <span className="badge badge--gold">Scores being confirmed</span>
+          <span className="badge badge--gold">Being confirmed</span>
         </div>
         <p className="caption">
-          Daily marks show sleep, day rest, and morning program; wake and chanting remain marks pending.
+          Daily marks show sleep, day rest, and morning program; wake-up and chanting marks are not set yet.
         </p>
       </section>
 

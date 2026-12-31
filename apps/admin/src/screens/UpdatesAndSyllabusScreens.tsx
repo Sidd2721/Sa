@@ -6,7 +6,7 @@ import {
   deleteAnnouncementRpc,
   findDisallowedAnnouncementPersonalInfo,
   findDisallowedBodyLinks,
-  formatIstDateTime,
+  formatDashboardDateTime,
   publishAnnouncementRpc,
   useAdminWriteAction,
   useOnlineStatus,
@@ -120,7 +120,7 @@ export function UpdatesFeedScreen({
                   <div>
                     <h2>{post.deletedAt ? '[deleted]' : post.title}</h2>
                     <p className="muted">
-                      Audience: <strong>{post.audienceLabel}</strong> · Published: {formatIstDateTime(post.publishAt)}
+                      Audience: <strong>{post.audienceLabel}</strong> · Published: {formatDashboardDateTime(post.publishAt)}
                     </p>
                   </div>
                   <span className={`badge ${post.deletedAt ? 'badge-neutral' : 'badge-ok'}`}>

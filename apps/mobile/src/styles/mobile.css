@@ -16,9 +16,12 @@ body {
   overflow-x: clip;
   font-family: var(--font-sans);
   font-size: max(100%, 16px);
+  font-weight: 400;
   line-height: var(--leading-base);
   color: var(--ink);
   background-color: var(--bg-canvas-top);
+  background-image: linear-gradient(180deg, var(--bg-canvas-top) 0%, var(--bg-canvas-bottom) 100%);
+  background-attachment: fixed;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -75,16 +78,20 @@ body {
   flex: 1;
 }
 
-/* Top Bar — scrolls away cleanly on short landscape viewports */
+/* Top Bar — translucent glass over gradient background */
 .top-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-4);
   width: 100%;
   max-width: 1120px;
   margin-inline: auto;
+  background: var(--bg-nav);
+  backdrop-filter: blur(14px) saturate(130%);
+  -webkit-backdrop-filter: blur(14px) saturate(130%);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .top-bar__left {
@@ -168,8 +175,8 @@ h2 {
 }
 
 h3 {
-  font-size: 1.0625rem;
-  line-height: 1.35;
+  font-size: var(--text-h2);
+  line-height: var(--leading-h2);
 }
 
 p {
@@ -195,7 +202,7 @@ p {
   box-shadow: var(--shadow-tile);
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
   min-width: 0;
   transition: transform var(--motion-fast) var(--ease-dawn), opacity var(--motion-fast) var(--ease-dawn);
 }
@@ -204,7 +211,7 @@ p {
   grid-column: 1 / -1;
   background: var(--bg-surface);
   border-radius: var(--radius-hero);
-  border: 1px solid var(--glass-hairline-gold);
+  border: 1px solid var(--border-strong);
   border-top: 4px solid var(--teal);
   box-shadow: var(--shadow-tile);
   color: var(--ink);
@@ -218,22 +225,22 @@ p {
 .card--accent {
   background: var(--gold-soft);
   color: var(--ink);
-  border-color: var(--glass-hairline-gold);
+  border-color: var(--border-strong);
 }
 
 .card--sky {
   background: var(--sky-soft);
-  border-color: rgba(31, 98, 142, 0.20);
+  border-color: var(--border-sky);
 }
 
 .card--leaf {
   background: var(--leaf-soft);
-  border-color: rgba(62, 107, 47, 0.22);
+  border-color: var(--border-leaf);
 }
 
 .card--teal {
   background: var(--teal-soft);
-  border-color: rgba(17, 94, 103, 0.22);
+  border-color: var(--border-teal);
 }
 
 .card--subtle {
@@ -242,7 +249,7 @@ p {
 }
 
 .card--compact {
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-4);
 }
 
 .card--interactive:active {
@@ -388,28 +395,28 @@ p {
 
 .badge--gold,
 .badge--warning {
-  background: var(--gold-soft);
-  color: var(--gold-text);
-  border-color: rgba(122, 83, 0, 0.28);
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-color: var(--border-warning);
 }
 
 .badge--teal {
   background: var(--teal-soft);
   color: var(--teal);
-  border-color: rgba(17, 94, 103, 0.28);
+  border-color: var(--border-teal);
 }
 
 .badge--sky {
   background: var(--sky-soft);
   color: var(--sky-text);
-  border-color: rgba(31, 98, 142, 0.28);
+  border-color: var(--border-sky);
 }
 
 .badge--leaf,
 .badge--saved {
   background: var(--leaf-soft);
   color: var(--leaf-text);
-  border-color: rgba(62, 107, 47, 0.28);
+  border-color: var(--border-leaf);
 }
 
 .badge--kumkum,
@@ -417,26 +424,26 @@ p {
 .badge--queued {
   background: var(--kumkum-soft);
   color: var(--kumkum);
-  border-color: rgba(179, 54, 43, 0.28);
+  border-color: var(--border-warning);
 }
 
 .badge--danger,
 .badge--error {
   background: var(--danger-soft);
   color: var(--danger);
-  border-color: rgba(163, 38, 27, 0.35);
+  border-color: var(--border-danger);
 }
 
 .badge--offline {
   background: var(--sky-soft);
   color: var(--sky-text);
-  border-color: rgba(31, 98, 142, 0.32);
+  border-color: var(--border-sky);
 }
 
 /* Status Banners / Panels */
 .banner {
   border-radius: var(--radius-tile);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-4);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   color: var(--ink);
@@ -449,26 +456,26 @@ p {
 .banner--error {
   background: var(--danger-soft);
   color: var(--danger);
-  border-color: rgba(163, 38, 27, 0.35);
+  border-color: var(--border-danger);
 }
 
 .banner--warning,
 .banner--queued {
-  background: var(--gold-soft);
-  color: var(--gold-text);
-  border-color: rgba(122, 83, 0, 0.32);
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-color: var(--border-warning);
 }
 
 .banner--saved {
   background: var(--leaf-soft);
   color: var(--leaf-text);
-  border-color: rgba(62, 107, 47, 0.32);
+  border-color: var(--border-leaf);
 }
 
 .banner--offline {
   background: var(--sky-soft);
   color: var(--sky-text);
-  border-color: rgba(31, 98, 142, 0.32);
+  border-color: var(--border-sky);
 }
 
 /* Buttons (>= 48px touch targets, sentence case) */
@@ -516,9 +523,9 @@ button:disabled {
 
 .button--gold,
 .btn--gold {
-  background: linear-gradient(180deg, var(--gold-start) 0%, var(--gold-end) 100%);
+  background: var(--gold-end);
   color: var(--gold-ink);
-  border-color: rgba(122, 83, 0, 0.35);
+  border-color: var(--border-strong);
 }
 
 .button--primary,
@@ -539,7 +546,7 @@ button:disabled {
 .btn--secondary {
   background: var(--teal-soft);
   color: var(--teal);
-  border-color: rgba(17, 94, 103, 0.25);
+  border-color: var(--border-teal);
 }
 
 .button--ghost,
@@ -552,7 +559,7 @@ button:disabled {
 .button--danger,
 .btn--danger {
   background: var(--danger);
-  color: #FFFFFF;
+  color: var(--teal-ink);
   border-color: var(--danger);
 }
 
@@ -731,7 +738,7 @@ select:disabled {
 .stepper input {
   min-width: 3rem;
   text-align: center;
-  font-weight: 700;
+  font-weight: 600;
   font-size: var(--text-h2);
 }
 
@@ -924,7 +931,7 @@ select:disabled {
 .calendar-day--partial {
   background: var(--teal-soft);
   color: var(--teal);
-  border-color: rgba(17, 94, 103, 0.35);
+  border-color: var(--border-teal);
 }
 
 .calendar-day--missed {
@@ -943,10 +950,10 @@ select:disabled {
   outline-offset: -2px;
 }
 
-/* Bottom Tab Bar (< 900px, 3 tabs) & Side Rail (>= 900px) */
+/* Bottom Tab Bar (< 900px, 3 tabs — glass) & Side Rail (>= 900px) */
 .floating-tab-bar {
   position: fixed;
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   width: calc(100% - 24px);
@@ -957,6 +964,8 @@ select:disabled {
   padding: 4px;
   border-radius: var(--radius-pill);
   background: var(--bg-nav);
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-nav);
 }
@@ -1050,16 +1059,18 @@ select:disabled {
   }
 }
 
-/* Modal / Bottom Sheet (Calendar day sheet, Delete confirmation) */
+/* Modal / Bottom Sheet (Calendar day sheet, Delete confirmation — glass) */
 .sheet-backdrop {
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: rgba(12, 21, 23, 0.48);
+  background: var(--sheet-scrim);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: var(--space-3);
+  padding: var(--space-4);
 }
 
 @media (min-width: 600px) {
@@ -1071,14 +1082,16 @@ select:disabled {
 .sheet-panel {
   width: 100%;
   max-width: 32rem;
-  background: var(--bg-surface);
+  background: var(--bg-surface-glass-strong);
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-hero);
   padding: var(--space-4);
   box-shadow: var(--shadow-nav);
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
 }
 
 /* Loading Skeletons */

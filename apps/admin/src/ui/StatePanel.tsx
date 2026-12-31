@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, Clock, RefreshCw, WifiOff, AlertTriangle } from 'lucide-react';
-import type { WriteState } from '@sadhana/shared';
+import type { AccountStatus, WriteState } from '@sadhana/shared';
 import type { ReadStatus } from './adminData';
 
 type StatePanelProps = {
@@ -134,5 +134,25 @@ export function WriteStateBanner({ state, error, testIdPrefix = 'write-state' }:
       </span>
       {error && <span className="muted">{error}</span>}
     </div>
+  );
+}
+
+const ACCOUNT_STATUS_META: Record<AccountStatus, { label: string; tone: string }> = {
+  active: { label: 'Active', tone: 'badge-ok' },
+  pending: { label: 'Pending', tone: 'badge-warn' },
+  suspended: { label: 'Suspended', tone: 'badge-danger' },
+  expired: { label: 'Expired', tone: 'badge-warn' },
+  blocked: { label: 'Blocked', tone: 'badge-danger' },
+};
+
+export function AccountStatusBadge({ status, testId }: { status: AccountStatus; testId?: string }) {
+  const meta = ACCOUNT_STATUS_META[status] ?? { label: status, tone: 'badge-neutral' };
+  return (
+    <span className={`badge ${meta.tone}`} data-testid={testId}>
+      {status === 'active' && <CheckCircle2 size={14} strokeWidth={1.75} aria-hidden="true" />}
+      {(status === 'pending' || status === 'expired') && <Clock size={14} strokeWidth={1.75} aria-hidden="true" />}
+      {(status === 'suspended' || status === 'blocked') && <AlertCircle size={14} strokeWidth={1.75} aria-hidden="true" />}
+      {meta.label}
+    </span>
   );
 }

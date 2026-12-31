@@ -24,13 +24,13 @@ function ProgressRing({ value, label }: { value: number | null; label: string })
   return (
     <div className="progress-ring-wrap" aria-label={label}>
       <svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true">
-        <circle cx="44" cy="44" r={radius} fill="none" stroke="rgba(17, 94, 103, 0.16)" strokeWidth="8" />
+        <circle cx="44" cy="44" r={radius} fill="none" stroke="var(--chart-track-ring)" strokeWidth="8" />
         <circle
           cx="44"
           cy="44"
           r={radius}
           fill="none"
-          stroke={value === null ? '#B3362B' : '#DEC276'}
+          stroke={value === null ? 'var(--danger)' : 'var(--chart-teal)'}
           strokeWidth="8"
           strokeLinecap="round"
           strokeDasharray={circumference}
@@ -177,7 +177,10 @@ export function OverviewScreen({
                   Center average: {avg === null ? `Needs ${minMembersRequired} members` : `${avg}%`} ({eligibleAvgCount} eligible)
                 </p>
               </div>
-              <span className="badge badge-warn">Scores being confirmed</span>
+              <span className="badge badge-warn">
+                <Clock size={14} strokeWidth={1.75} aria-hidden="true" />
+                Being confirmed
+              </span>
             </div>
             {participation14d.length === 0 ? (
               <p className="muted" style={{ margin: 0 }}>Participation trend will appear once cards are saved.</p>
@@ -467,7 +470,10 @@ export function CenterScoresScreen({
             <article className="card" key={row.center.id} data-testid={`center-card-${row.center.id}`}>
               <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
                 <h2>{row.center.name}</h2>
-                <span className="badge badge-warn">Scores being confirmed</span>
+                <span className="badge badge-warn">
+                <Clock size={14} strokeWidth={1.75} aria-hidden="true" />
+                Being confirmed
+              </span>
               </div>
               <p className="stat-value">{row.average === null ? '—' : `${row.average}%`}</p>
               <p className="stat-meta" data-testid={`center-filled-${row.center.id}`}>

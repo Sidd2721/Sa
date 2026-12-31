@@ -180,7 +180,7 @@ export function CategoryRadarChart({
         {hasAny && (
           <polygon
             points={polygonPoints}
-            fill="rgba(218, 178, 88, 0.28)"
+            fill="var(--radar-fill)"
             stroke="var(--gold-ring)"
             strokeWidth="2.5"
             strokeLinejoin="round"

@@ -282,20 +282,44 @@ describe('v1 admin create-account, password reset, who-filled-today, and scope h
   });
 });
 
-describe('Release 1 calm tokens, five-tab navigation, row menus, and version metadata', () => {
-  it('uses warm page #FBF9F2, solid white cards without backdrop blur, 16px radius, and calm teal/gold tokens', () => {
+describe('Release 1 warm light tokens, 4-step typography, five-tab navigation, row menus, and version metadata', () => {
+  it('uses lighter warm #FFFDF3->#F8EBB8 page gradient, solid #FFFFFF cards without blur, 16px radius, and 4 text sizes / 2 weights', () => {
     const tokens = fs.readFileSync(path.resolve('src/styles/tokens.css'), 'utf8');
-    assert.match(tokens, /--bg-canvas-start:\s*#FBF9F2/);
+    assert.match(tokens, /--bg-canvas-start:\s*#FFFDF3/);
+    assert.match(tokens, /--bg-canvas-end:\s*#F8EBB8/);
     assert.match(tokens, /--bg-surface:\s*#FFFFFF/);
-    assert.match(tokens, /--teal:\s*#115E67/);
-    assert.match(tokens, /--teal-hover:\s*#0D4B52/);
-    assert.match(tokens, /--gold-text:\s*#7A5300/);
-    assert.match(tokens, /--gold-end:\s*#F1DFAA/);
+    assert.match(tokens, /--bg-surface-subtle:\s*#FFF8DF/);
+    assert.match(tokens, /--ink:\s*#211903/);
+    assert.match(tokens, /--ink-secondary:\s*#4F4216/);
+    assert.match(tokens, /--teal:\s*#0C4A52/);
+    assert.match(tokens, /--teal-hover:\s*#08373E/);
+    assert.match(tokens, /--gold-start:\s*#E0AE2B/);
+    assert.match(tokens, /--gold-text:\s*#684500/);
+    assert.match(tokens, /--border-strong:\s*#A88D44/);
+    assert.match(tokens, /--border-subtle:\s*rgba\(134,\s*105,\s*26,\s*0\.22\)/);
+    assert.match(tokens, /--leaf-text:\s*#155A37/);
+    assert.match(tokens, /--warning-text:\s*#7A3E00/);
+    assert.match(tokens, /--danger:\s*#951B1B/);
     assert.match(tokens, /--radius-tile:\s*16px/);
+    assert.match(tokens, /--text-h1:\s*28px/);
+    assert.match(tokens, /--text-h2:\s*20px/);
+    assert.match(tokens, /--text-body:\s*16px/);
+    assert.match(tokens, /--text-caption:\s*13px/);
 
     const css = fs.readFileSync(path.resolve('src/styles/admin.css'), 'utf8');
-    assert.ok(!/backdrop-filter:/i.test(css));
+    assert.match(css, /background-attachment:\s*fixed/);
     assert.match(css, /\.row-menu-popover/);
+    // Cards and subtle panels must stay solid without backdrop-filter blur
+    const cardBlock = css.match(/\.card\s*\{[^}]*\}/)?.[0] ?? '';
+    assert.ok(cardBlock.length > 0 && !/backdrop-filter/i.test(cardBlock));
+    const cardSubtleBlock = css.match(/\.card-subtle\s*\{[^}]*\}/)?.[0] ?? '';
+    assert.ok(cardSubtleBlock.length > 0 && !/backdrop-filter/i.test(cardSubtleBlock));
+    const authCardBlock = css.match(/\.auth-card\s*\{[^}]*\}/)?.[0] ?? '';
+    assert.ok(authCardBlock.length > 0 && !/backdrop-filter/i.test(authCardBlock));
+    // Only 400 and 600 font weights
+    assert.ok(!/font-weight:\s*(?:500|700)\b/.test(css));
+    // No 12px spacing (--space-3)
+    assert.ok(!/--space-3/.test(css));
   });
 
   it('exposes the five Release 1 tabs and commit version metadata', () => {
@@ -382,7 +406,10 @@ describe('Release 1 calm tokens, five-tab navigation, row menus, and version met
     assert.match(devoteesSource, /devotees-export-csv/);
     assert.match(devoteesSource, /profile-4-weeks/);
     assert.match(devoteesSource, /profile-weekly-targets/);
+    assert.match(devoteesSource, /profile-score-explanations/);
     assert.match(devoteesSource, /profile-move-assignment/);
+    assert.ok(!/Group A|Group B/.test(devoteesSource));
+    assert.ok(!/Group A|Group B/.test(overviewSource));
 
     const govSource = fs.readFileSync(path.resolve('src/screens/GovernanceScreens.tsx'), 'utf8');
     assert.match(govSource, /migrate-legacy-batch-form/);

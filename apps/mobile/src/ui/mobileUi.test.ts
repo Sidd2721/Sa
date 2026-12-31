@@ -63,17 +63,35 @@ test('v1 scope hides auth token/syllabus routes, enforces change-password gate, 
   assert.match(appSrc, /AuthCallbackScreen/);
 });
 
-test('release 1 tokens use solid white cards on warm cream page with no glass blur and 3 tabs + Settings gear', async () => {
+test('warm light tokens use #FFFDF3->#F8EBB8 gradient, solid #FFFFFF cards (glass only on bars/modals), and 3 tabs + Settings gear', async () => {
   const tokens = await readFile(new URL('../styles/tokens.css', import.meta.url), 'utf8');
-  assert.match(tokens, /--bg-canvas-top:\s*#FBF9F2/i);
-  assert.match(tokens, /--teal:\s*#115E67/i);
-  assert.match(tokens, /--teal-hover:\s*#0D4B52/i);
-  assert.match(tokens, /--gold-text:\s*#7A5300/i);
-  assert.match(tokens, /--gold-accent:\s*#F1DFAA/i);
+  assert.match(tokens, /--bg-canvas-top:\s*#FFFDF3/i);
+  assert.match(tokens, /--bg-canvas-bottom:\s*#F8EBB8/i);
+  assert.match(tokens, /--bg-surface:\s*#FFFFFF/i);
+  assert.match(tokens, /--bg-surface-subtle:\s*#FFF8DF/i);
+  assert.match(tokens, /--ink:\s*#211903/i);
+  assert.match(tokens, /--muted:\s*#4F4216/i);
+  assert.match(tokens, /--teal:\s*#0C4A52/i);
+  assert.match(tokens, /--teal-hover:\s*#08373E/i);
+  assert.match(tokens, /--gold-end:\s*#E0AE2B/i);
+  assert.match(tokens, /--gold-text:\s*#684500/i);
+  assert.match(tokens, /--border-strong:\s*#A88D44/i);
+  assert.match(tokens, /--border-subtle:\s*rgba\(134,\s*105,\s*26,\s*0\.22\)/i);
+  assert.match(tokens, /--leaf-text:\s*#155A37/i);
+  assert.match(tokens, /--warning:\s*#7A3E00/i);
+  assert.match(tokens, /--danger:\s*#951B1B/i);
   assert.match(tokens, /--radius-tile:\s*16px/);
+  // Dark theme left untouched
+  assert.match(tokens, /:root\[data-theme='dark'\][\s\S]*--bg-canvas-top:\s*#0C1517/i);
 
   const css = await readFile(new URL('../styles/mobile.css', import.meta.url), 'utf8');
-  assert.equal(/backdrop-filter:\s*blur/i.test(css), false, 'mobile.css must not use glass backdrop blur');
+  assert.match(css, /background-attachment:\s*fixed/);
+  assert.equal(/\.card\s*\{[^}]*backdrop-filter/i.test(css), false, '.card must stay solid without backdrop-filter');
+  assert.equal(/\.sticky-save-bar\s*\{[^}]*backdrop-filter/i.test(css), false, '.sticky-save-bar must stay solid');
+  assert.match(css, /\.top-bar\s*\{[^}]*backdrop-filter:\s*blur/i);
+  assert.match(css, /\.floating-tab-bar\s*\{[^}]*backdrop-filter:\s*blur/i);
+  assert.match(css, /\.sheet-panel\s*\{[^}]*backdrop-filter:\s*blur/i);
+  assert.equal(/#[0-9a-fA-F]{3,8}|rgba?\(/i.test(css), false, 'mobile.css must use CSS tokens instead of hardcoded colors');
   assert.match(css, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
 
   const shell = await readFile(new URL('./AppShell.tsx', import.meta.url), 'utf8');
@@ -86,6 +104,7 @@ test('release 1 tokens use solid white cards on warm cream page with no glass bl
   const todaySrc = await readFile(new URL('../screens/TodayScreen.tsx', import.meta.url), 'utf8');
   assert.equal(todaySrc.includes('Not yet sent to server'), false);
   assert.equal(/\bIST\b/.test(todaySrc), false);
+  assert.equal(/Group [AB]/.test(todaySrc), false, 'TodayScreen must not expose Group A / Group B');
   assert.match(todaySrc, /copyYesterdayRest/);
   assert.match(todaySrc, /saveCardDraft/);
   assert.match(todaySrc, /validateCardEntryPayload/);
@@ -98,7 +117,8 @@ test('release 1 tokens use solid white cards on warm cream page with no glass bl
   assert.match(homeSrc, /needs 5 members/i);
 
   const progressSrc = await readFile(new URL('../screens/ProgressScreen.tsx', import.meta.url), 'utf8');
-  assert.match(progressSrc, /Scores being confirmed/);
+  assert.match(progressSrc, /Being confirmed/i);
+  assert.match(progressSrc, /Average of morning program/);
   assert.equal(progressSrc.includes('Provisional scores: official chart pending'), false);
 
   const calendarSrc = await readFile(new URL('../screens/CalendarScreen.tsx', import.meta.url), 'utf8');
@@ -181,9 +201,30 @@ test('normalizeHomeSnapshot maps single-call get_my_home_snapshot fields accurat
   assert.equal(snapshot.batchSpec?.name, 'Nakula');
   assert.equal(snapshot.yesterdayRest?.sleep, '22:15');
   assert.equal(snapshot.weekSummary?.targets.reading.remaining, 60);
-  assert.equal(snapshot.weekSummary?.targets.reading.dailyPaceNeeded, 15);
+  // 2026-12-31 is already filled -> remainingDays = 3 (Fri-Sun), ceil(60 / 3) = 20
+  assert.equal(snapshot.weekSummary?.targets.reading.dailyPaceNeeded, 20);
   assert.equal(snapshot.centerAverage?.minMembersRequired, 5);
   assert.equal(snapshot.unreadUpdatesCount, 2);
+
+  // When today (2026-12-31) is NOT filled yet, today + remaining 3 days = 4 days -> ceil(60 / 4) = 15
+  const unfilledToday = normalizeHomeSnapshot(
+    {
+      today: '2026-12-31',
+      card_date: '2026-12-31',
+      week_start: '2026-12-28',
+      profile: { user_id: 'u-1', batch_name: 'Nakula' },
+      week_summary: {
+        week_start: '2026-12-28',
+        week_end: '2027-01-03',
+        as_of_date: '2026-12-31',
+        remaining_days: 3,
+        targets: { reading: { done: 90, target: 150, percentage: 60 } },
+        days: [{ card_date: '2026-12-31', filled: false, is_complete: false }],
+      },
+    },
+    '2026-12-31',
+  );
+  assert.equal(unfilledToday?.weekSummary?.targets.reading.dailyPaceNeeded, 15);
 });
 
 test('shouldRedirectFromSignIn leaves signed-in users off /sign-in while keeping legal public routes accessible', async () => {

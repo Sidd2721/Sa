@@ -166,7 +166,7 @@ export function ProgressScreen({ maintenanceMessage = null }: { maintenanceMessa
             subtitle={data?.batchName ? `${data.batchName} · so far this week` : 'So far this week'}
           />
           <span className="badge badge--gold" data-testid="progress-scores-confirmed">
-            Scores being confirmed
+            Being confirmed
           </span>
         </div>
 
@@ -209,10 +209,10 @@ export function ProgressScreen({ maintenanceMessage = null }: { maintenanceMessa
             {trackedTargets.map(({ key, label, unit, progress: tp }) => (
               <div key={key} className="stack-sm" data-testid={`target-${key}`}>
                 <div className="row-between">
-                  <strong>{label}</strong>
-                  <span className="caption tabular-nums">
-                    {tp.done} of {tp.target} {unit} ({Math.round(tp.percentage ?? 0)}%)
-                  </span>
+                  <strong className="tabular-nums">
+                    {label} {tp.done} of {tp.target} {unit} ({Math.round(tp.percentage ?? 0)}%)
+                  </strong>
+                  <span className="caption">So far this week</span>
                 </div>
                 <QuarterBar quartersFilled={quartersFromPercentage(tp.percentage)} tone="teal" label={label} />
                 <span className="caption tabular-nums">
@@ -229,12 +229,42 @@ export function ProgressScreen({ maintenanceMessage = null }: { maintenanceMessa
       {/* Soul, Body, Seva, Reading, Hearing bars */}
       <div className="grid" data-testid="progress-categories">
         {([
-          ['soul', 'Soul', 'card--accent', 'gold'],
-          ['body', 'Body', 'card--sky', 'teal'],
-          ['seva', 'Seva', 'card--leaf', 'leaf'],
-          ['reading', 'Reading', '', 'teal'],
-          ['hearing', 'Hearing', 'card--teal', 'teal'],
-        ] as const).map(([key, label, cardTone, barTone]) => {
+          [
+            'soul',
+            'Soul',
+            'card--accent',
+            'gold',
+            'Average of morning program, reading, lectures, classes, and sloka % (chanting being confirmed).',
+          ],
+          [
+            'body',
+            'Body',
+            'card--sky',
+            'teal',
+            'Sleep and day rest marks over filled days (floors at 0%; wake-up being confirmed).',
+          ],
+          [
+            'seva',
+            'Seva',
+            'card--leaf',
+            'leaf',
+            'Average of your seva and preaching target % this week.',
+          ],
+          [
+            'reading',
+            'Reading',
+            '',
+            'teal',
+            'Reading minutes this week divided by your batch target (up to 100%).',
+          ],
+          [
+            'hearing',
+            'Hearing',
+            'card--teal',
+            'teal',
+            'Average of your batch lecture and class target % this week.',
+          ],
+        ] as const).map(([key, label, cardTone, barTone, formulaHint]) => {
           const val = data?.dimensions[key] ?? null;
           return (
             <section key={label} className={`card ${cardTone} card--pair-desktop`} aria-label={`${label} progress`}>
@@ -248,6 +278,7 @@ export function ProgressScreen({ maintenanceMessage = null }: { maintenanceMessa
               <span className="caption">
                 {val === null ? 'Not tracked or no data yet' : `${Math.round(val)}% so far this week`}
               </span>
+              <span className="caption">{formulaHint}</span>
             </section>
           );
         })}

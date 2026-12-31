@@ -150,8 +150,16 @@ export type DevoteeCardRecord = Readonly<{
   testOnly: boolean;
   provisional?: boolean;
   percentage: number | null;
+  rawEarned?: number | null;
   earned?: number | null;
   maximum?: number | null;
+  bodyRawEarned?: number | null;
+  bodyEarned?: number | null;
+  bodyMaximum?: number | null;
+  bodyPercentage?: number | null;
+  reasons?: readonly string[];
+  wakeStatus?: 'scored' | 'marks_not_set_yet' | null;
+  chantingStatus?: 'scored' | 'marks_not_set_yet' | null;
   dimensions: Readonly<Record<'soul' | 'body' | 'seva' | 'reading' | 'hearing', number | null>>;
   entry?: Readonly<Record<string, unknown>> | null;
   lastSavedAt?: string | null;
@@ -1254,13 +1262,11 @@ export async function fetchDevoteeDetailRpc(
   const cards: DevoteeCardRecord[] = (Array.isArray(data.recent_cards) ? data.recent_cards : []).map((raw: Record<string, unknown>) => {
     const score = raw.score && typeof raw.score === 'object' ? (raw.score as Record<string, unknown>) : {};
     const dims = score.dimensions && typeof score.dimensions === 'object' ? (score.dimensions as Record<string, unknown>) : score;
-    const pct = typeof score.percentage === 'number' && Number.isFinite(score.percentage) ? score.percentage : null;
-    const readDim = (k: string) =>
-      typeof dims[k] === 'number' && Number.isFinite(dims[k] as number)
-        ? (dims[k] as number)
-        : typeof score[k] === 'number' && Number.isFinite(score[k] as number)
-          ? (score[k] as number)
-          : null;
+    const bodyObj = score.body && typeof score.body === 'object' ? (score.body as Record<string, unknown>) : {};
+    const wakeObj = score.wake && typeof score.wake === 'object' ? (score.wake as Record<string, unknown>) : {};
+    const chantingObj = score.chanting && typeof score.chanting === 'object' ? (score.chanting as Record<string, unknown>) : {};
+    const pct = toNumOrNull(score.percentage);
+    const readDim = (k: string) => toNumOrNull(dims[k]) ?? toNumOrNull(score[k]);
     return {
       id: String(raw.id ?? ''),
       cardDate: String(raw.card_date ?? '') as DateString,
@@ -1269,8 +1275,16 @@ export async function fetchDevoteeDetailRpc(
       testOnly: score.test_only === true,
       provisional: score.test_only === true || score.provisional === true,
       percentage: pct,
-      earned: typeof score.earned === 'number' && Number.isFinite(score.earned) ? score.earned : null,
-      maximum: typeof score.maximum === 'number' && Number.isFinite(score.maximum) ? score.maximum : null,
+      rawEarned: toNumOrNull(score.raw_earned),
+      earned: toNumOrNull(score.earned),
+      maximum: toNumOrNull(score.maximum),
+      bodyRawEarned: toNumOrNull(bodyObj.raw_earned),
+      bodyEarned: toNumOrNull(bodyObj.earned),
+      bodyMaximum: toNumOrNull(bodyObj.maximum),
+      bodyPercentage: toNumOrNull(bodyObj.percentage),
+      reasons: Array.isArray(score.reasons) ? score.reasons.map((item) => String(item)) : [],
+      wakeStatus: wakeObj.status === 'scored' || wakeObj.status === 'marks_not_set_yet' ? wakeObj.status : null,
+      chantingStatus: chantingObj.status === 'scored' || chantingObj.status === 'marks_not_set_yet' ? chantingObj.status : null,
       dimensions: {
         soul: readDim('soul'),
         body: readDim('body'),
@@ -1845,7 +1859,7 @@ export function useAdminWriteAction<T>(
         const saved = await onApplyLive(input);
         if (!saved) {
           setState('failed');
-          setError('The server did not confirm this action.');
+          setError('Could not confirm that this change was saved.');
           return false;
         }
       } catch (cause) {

@@ -16,10 +16,13 @@ import {
   weeklyTotals,
   type AccountStatus,
   type CachedPost,
+  type ChantingBand,
   type DateString,
   type OfficialBatchSpec,
+  type OfficialRulesOverride,
   type SessionSnapshot,
   type TargetKey,
+  type WakeBand,
   type WeeklySummaryResult,
 } from '@sadhana/shared';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -867,6 +870,19 @@ function asStrOrNull(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 }
 
+export function extractRulesOverride(rawRules: unknown): OfficialRulesOverride | undefined {
+  if (!rawRules || typeof rawRules !== 'object' || Array.isArray(rawRules)) return undefined;
+  const r = rawRules as Record<string, unknown>;
+  const wakeBands = Array.isArray(r.wake_bands) ? (r.wake_bands as WakeBand[]) : null;
+  const chantingBands = Array.isArray(r.chanting_bands) ? (r.chanting_bands as ChantingBand[]) : null;
+  const chantingTarget = asNumOrNull(r.chanting_target) ?? 16;
+  return {
+    wakeBands,
+    chantingBands,
+    chantingTarget,
+  };
+}
+
 export function normalizeHomeSnapshot(raw: unknown, fallbackDate: DateString = indiaDate(new Date())): HomeSnapshotData | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
@@ -916,17 +932,6 @@ export function normalizeHomeSnapshot(raw: unknown, fallbackDate: DateString = i
     const pastDays = asNumOrNull(w.past_days) ?? 0;
     const rawTargets = (w.targets && typeof w.targets === 'object' ? w.targets : {}) as Record<string, unknown>;
     const targets = {} as Record<TargetKey, HomeTargetProgress>;
-    const denomDays = Math.max(1, remainingDays + 1);
-    for (const key of TARGET_KEYS) {
-      const tRaw = (rawTargets[key] && typeof rawTargets[key] === 'object' ? rawTargets[key] : {}) as Record<string, unknown>;
-      const done = asNumOrNull(tRaw.done) ?? 0;
-      const target = asNumOrNull(tRaw.target);
-      const percentage = asNumOrNull(tRaw.percentage);
-      const remaining = target !== null && target > 0 ? Math.max(0, target - done) : null;
-      const dailyPaceNeeded = remaining !== null ? (remaining > 0 ? Math.ceil(remaining / denomDays) : 0) : null;
-      targets[key] = { key, done, target, percentage, remaining, dailyPaceNeeded };
-    }
-
     const bodyRaw = (w.body && typeof w.body === 'object' ? w.body : {}) as Record<string, unknown>;
     const morningRaw = (w.morning && typeof w.morning === 'object' ? w.morning : {}) as Record<string, unknown>;
     const dimsRaw = (w.dimensions && typeof w.dimensions === 'object' ? w.dimensions : {}) as Record<string, unknown>;
@@ -943,6 +948,18 @@ export function normalizeHomeSnapshot(raw: unknown, fallbackDate: DateString = i
         scorePercentage: asNumOrNull(dr.score_percentage),
       }];
     });
+
+    const hasTodayCard = days.some((d) => d.cardDate === today && d.filled);
+    const denomDays = Math.max(1, remainingDays + (hasTodayCard ? 0 : 1));
+    for (const key of TARGET_KEYS) {
+      const tRaw = (rawTargets[key] && typeof rawTargets[key] === 'object' ? rawTargets[key] : {}) as Record<string, unknown>;
+      const done = asNumOrNull(tRaw.done) ?? 0;
+      const target = asNumOrNull(tRaw.target);
+      const percentage = asNumOrNull(tRaw.percentage);
+      const remaining = target !== null && target > 0 ? Math.max(0, target - done) : null;
+      const dailyPaceNeeded = remaining !== null ? (remaining > 0 ? Math.ceil(remaining / denomDays) : 0) : null;
+      targets[key] = { key, done, target, percentage, remaining, dailyPaceNeeded };
+    }
 
     weekSummary = {
       weekStart: (asStrOrNull(w.week_start) as DateString | null) ?? weekStartStr,

@@ -11,9 +11,9 @@ export function BlockedBanner({ area, testId }: BlockedBannerProps) {
       <div className="row-wrap">
         <span className="badge badge-warn" data-testid="scores-being-confirmed-badge">
           <AlertTriangle size={14} strokeWidth={1.75} aria-hidden="true" />
-          Scores being confirmed
+          Being confirmed
         </span>
-        <strong>Wake and chanting marks remain pending confirmation</strong>
+        <strong>Wake-up and chanting marks remain unconfirmed</strong>
       </div>
       <p style={{ margin: 0 }}>
         Batch practice targets are active. Wake times and chanting rounds are recorded on daily cards while their marks are being confirmed.

@@ -48,27 +48,27 @@
   --font-devanagari: 'Noto Serif Devanagari', 'Source Serif 4', serif;
   --font-mono: ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', monospace;
 
-  /* Type scale using clamp() */
-  --text-display: clamp(2.5rem, 2.1rem + 2vw, 3.5rem);
-  --leading-display: clamp(2.75rem, 2.3rem + 2vw, 3.75rem);
-  --text-h1: clamp(1.75rem, 1.6rem + 0.6vw, 2rem);
-  --leading-h1: clamp(2.125rem, 1.95rem + 0.6vw, 2.5rem);
-  --text-h2: clamp(1.25rem, 1.18rem + 0.3vw, 1.375rem);
-  --leading-h2: clamp(1.625rem, 1.55rem + 0.3vw, 1.75rem);
-  --text-body: 1rem;
-  --leading-body: 1.5rem;
-  --text-label: 0.875rem;
-  --leading-label: 1.25rem;
-  --text-caption: 0.8125rem;
-  --leading-caption: 1.125rem;
+  /* Four text sizes & two weights (400, 600) */
+  --text-display: 28px;
+  --leading-display: 36px;
+  --text-h1: 28px;
+  --leading-h1: 36px;
+  --text-h2: 20px;
+  --leading-h2: 28px;
+  --text-body: 16px;
+  --leading-body: 24px;
+  --text-label: 16px;
+  --leading-label: 24px;
+  --text-caption: 13px;
+  --leading-caption: 16px;
 
-  /* Spacing scale: 4, 8, 12, 16, 24, 32 */
+  /* Spacing scale: 4, 8, 16, 24, 32, 48 */
   --space-1: 4px;
   --space-2: 8px;
-  --space-3: 12px;
   --space-4: 16px;
   --space-6: 24px;
   --space-8: 32px;
+  --space-12: 48px;
 
   /* Shape & depth */
   --radius-control: 12px;
@@ -81,54 +81,67 @@
   --sidebar-width: 232px;
   --container-max: 1440px;
 
-  /* Release 1 Light Palette — Calm Warm Paper & Solid White Cards */
-  --bg-canvas-start: #FBF9F2;
-  --bg-canvas-end: #FBF9F2;
+  /* Light Airy Warm Palette (WCAG AA) */
+  --bg-canvas-start: #FFFDF3;
+  --bg-canvas-end: #F8EBB8;
   --bg-surface: #FFFFFF;
-  --bg-surface-glass: #FFFFFF;
-  --bg-surface-glass-strong: #FFFFFF;
-  --bg-surface-subtle: #FBF9F2;
-  --bg-surface-muted: #F2EEE2;
+  --bg-surface-glass: rgba(255, 255, 255, 0.90);
+  --bg-surface-glass-strong: rgba(255, 255, 255, 0.95);
+  --bg-surface-subtle: #FFF8DF;
+  --bg-surface-muted: #FFF8DF;
 
   --hero-start: #FFFFFF;
-  --hero-end: #FDF9EC;
+  --hero-end: #FFF8DF;
 
-  --ink: #1F3A3D;
-  --ink-secondary: #344E50;
-  --muted: #5A6360;
+  --ink: #211903;
+  --ink-secondary: #4F4216;
+  --muted: #4F4216;
 
-  --gold-start: #FDF9EC;
-  --gold-end: #F1DFAA;
-  --gold-ink: #7A5300;
-  --gold-soft: #FDF9EC;
-  --gold-text: #7A5300;
+  --gold-start: #E0AE2B;
+  --gold-end: #E0AE2B;
+  --gold-btn-hover: #CFA024;
+  --gold-ink: #211903;
+  --gold-soft: #FFF8DF;
+  --gold-text: #684500;
 
-  --teal: #115E67;
-  --teal-hover: #0D4B52;
+  --teal: #0C4A52;
+  --teal-hover: #08373E;
   --teal-fg: #FFFFFF;
-  --teal-soft: #EBF5F4;
+  --teal-soft: #FFF8DF;
 
-  --sky-soft: #EFF7FD;
-  --sky-text: #1F628E;
+  --sky-soft: #FFF8DF;
+  --sky-text: #0C4A52;
 
-  --leaf-soft: #F1F9ED;
-  --leaf-text: #3E6B2F;
+  --leaf-soft: #EEF6EA;
+  --leaf-text: #155A37;
 
-  --kumkum: #B3362B;
-  --kumkum-soft: #FDF1EE;
+  --warning-text: #7A3E00;
+  --warning-soft: #FFF8DF;
 
-  --danger: #A3261B;
-  --danger-soft: #FDF0EE;
+  --kumkum: #7A3E00;
+  --kumkum-soft: #FFF8DF;
 
-  --border-subtle: rgba(31, 58, 61, 0.12);
-  --border-strong: rgba(31, 58, 61, 0.24);
-  --border-gold: rgba(122, 83, 0, 0.24);
-  --glass-border: rgba(31, 58, 61, 0.12);
-  --glass-blur: none;
+  --danger: #951B1B;
+  --danger-hover: #741414;
+  --danger-soft: #FDF0F0;
 
-  --shadow-tile: 0 2px 8px rgba(31, 58, 61, 0.05);
-  --shadow-dialog: 0 16px 36px rgba(31, 58, 61, 0.14);
-  --focus-ring: 3px solid #115E67;
+  --border-subtle: rgba(134, 105, 26, 0.22);
+  --border-strong: #A88D44;
+  --border-gold: #A88D44;
+  --glass-border: rgba(134, 105, 26, 0.22);
+  --glass-blur: blur(14px);
+  --backdrop-scrim: rgba(33, 25, 3, 0.36);
+
+  --chart-gold: #684500;
+  --chart-teal: #0C4A52;
+  --chart-track-ring: rgba(134, 105, 26, 0.20);
+  --chart-grid: rgba(134, 105, 26, 0.22);
+  --chart-area: rgba(224, 174, 43, 0.22);
+  --chart-dot-stroke: #FFFFFF;
+
+  --shadow-tile: 0 2px 10px rgba(33, 25, 3, 0.04);
+  --shadow-dialog: 0 16px 36px rgba(33, 25, 3, 0.14);
+  --focus-ring: 3px solid #0C4A52;
 
   /* Motion */
   --motion-fast: 120ms;
@@ -157,6 +170,7 @@
 
   --gold-start: #D9B96A;
   --gold-end: #B79341;
+  --gold-btn-hover: #E2C67C;
   --gold-ink: #1D1502;
   --gold-soft: rgba(217, 185, 106, 0.16);
   --gold-text: #F2D893;
@@ -172,16 +186,28 @@
   --leaf-soft: rgba(124, 194, 98, 0.18);
   --leaf-text: #A5DF8E;
 
+  --warning-text: #F2D893;
+  --warning-soft: rgba(217, 185, 106, 0.16);
+
   --kumkum: #F28B82;
   --kumkum-soft: rgba(179, 54, 43, 0.24);
 
   --danger: #F28B82;
+  --danger-hover: #E57373;
   --danger-soft: rgba(163, 38, 27, 0.28);
 
   --border-subtle: rgba(206, 232, 235, 0.18);
   --border-strong: rgba(206, 232, 235, 0.36);
   --border-gold: rgba(226, 203, 138, 0.32);
   --glass-border: rgba(130, 185, 191, 0.18);
+  --backdrop-scrim: rgba(12, 21, 23, 0.56);
+
+  --chart-gold: #DEC276;
+  --chart-teal: #49B8C4;
+  --chart-track-ring: rgba(73, 184, 196, 0.18);
+  --chart-grid: rgba(148, 163, 184, 0.25);
+  --chart-area: rgba(222, 194, 118, 0.35);
+  --chart-dot-stroke: #152327;
 
   --shadow-tile: 0 12px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
   --shadow-dialog: 0 20px 48px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -209,6 +235,7 @@
 
     --gold-start: #D9B96A;
     --gold-end: #B79341;
+    --gold-btn-hover: #E2C67C;
     --gold-ink: #1D1502;
     --gold-soft: rgba(217, 185, 106, 0.16);
     --gold-text: #F2D893;
@@ -224,16 +251,28 @@
     --leaf-soft: rgba(124, 194, 98, 0.18);
     --leaf-text: #A5DF8E;
 
+    --warning-text: #F2D893;
+    --warning-soft: rgba(217, 185, 106, 0.16);
+
     --kumkum: #F28B82;
     --kumkum-soft: rgba(179, 54, 43, 0.24);
 
     --danger: #F28B82;
+    --danger-hover: #E57373;
     --danger-soft: rgba(163, 38, 27, 0.28);
 
     --border-subtle: rgba(206, 232, 235, 0.18);
     --border-strong: rgba(206, 232, 235, 0.36);
     --border-gold: rgba(226, 203, 138, 0.32);
     --glass-border: rgba(130, 185, 191, 0.18);
+    --backdrop-scrim: rgba(12, 21, 23, 0.56);
+
+    --chart-gold: #DEC276;
+    --chart-teal: #49B8C4;
+    --chart-track-ring: rgba(73, 184, 196, 0.18);
+    --chart-grid: rgba(148, 163, 184, 0.25);
+    --chart-area: rgba(222, 194, 118, 0.35);
+    --chart-dot-stroke: #152327;
 
     --shadow-tile: 0 12px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
     --shadow-dialog: 0 20px 48px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.08);

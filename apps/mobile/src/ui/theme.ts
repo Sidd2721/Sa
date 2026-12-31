@@ -4,7 +4,7 @@ export type ThemePreference = 'system' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
 
 const STORAGE_KEY = 'sadhana.theme';
-const LIGHT_THEME_COLOR = '#115E67';
+const LIGHT_THEME_COLOR = '#0C4A52';
 const DARK_THEME_COLOR = '#0C1517';
 
 export function readThemePreference(): ThemePreference {

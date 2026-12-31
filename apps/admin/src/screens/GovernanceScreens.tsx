@@ -4,7 +4,7 @@ import { appBuildInfo } from '../config';
 import { BlockedBanner } from '../ui/BlockedBanner';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { RowActionMenu } from '../ui/RowActionMenu';
-import { StatePanel, WriteStateBanner } from '../ui/StatePanel';
+import { AccountStatusBadge, StatePanel, WriteStateBanner } from '../ui/StatePanel';
 import { CreateAccountPanel } from './DevoteesScreens';
 import {
   adminCreateCenterOrBatchRpc,
@@ -446,7 +446,7 @@ export function AccessScreen({
                         <td>{member.centerName}</td>
                         <td>{member.totpEnrolled ? <span className="badge badge-ok">Enrolled</span> : <span className="badge badge-warn">Setup needed</span>}</td>
                         <td className="mono">{member.accessUntil ?? 'No expiry'}</td>
-                        <td><span className="badge badge-neutral">{member.status}</span></td>
+                        <td><AccountStatusBadge status={member.status} /></td>
                         <td>
                           <RowActionMenu
                             label={`Actions for ${member.fullName}`}
@@ -1203,7 +1203,7 @@ export function AuditLogScreen({ workspace }: { workspace: AdminWorkspaceData })
               <table className="data-table" data-testid="audit-table">
                 <thead>
                   <tr>
-                    <th>Time (IST)</th>
+                    <th>Time</th>
                     <th>Actor</th>
                     <th>Action</th>
                     <th>Target</th>
@@ -1349,7 +1349,7 @@ export function SettingsSupportScreen({
           <h1 id="settings-heading">Settings</h1>
           <p className="muted">Centers and batches, support code lookup, safety switches, and build details.</p>
         </div>
-        <span className="badge badge-warn" data-testid="scores-being-confirmed-badge">Scores being confirmed</span>
+        <span className="badge badge-warn" data-testid="scores-being-confirmed-badge">Being confirmed</span>
       </div>
 
       <CentersAndBatchesPanel workspace={workspace} staffRole={staffRole} />

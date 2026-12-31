@@ -4,7 +4,7 @@ import { BlockedBanner } from '../ui/BlockedBanner';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { RowActionMenu } from '../ui/RowActionMenu';
 import { CategoryRadarChart, ScoreChart, TrendAreaChart, scoreTierInfo } from '../ui/ScoreChart';
-import { StatePanel, WriteStateBanner } from '../ui/StatePanel';
+import { AccountStatusBadge, StatePanel, WriteStateBanner } from '../ui/StatePanel';
 import {
   confirmGuardianRpc,
   createAccountWithFunction,
@@ -527,7 +527,7 @@ export function DevoteesScreen({
                         </td>
                         <td className="mono">{row.email}</td>
                         <td>{row.centerName || 'Unassigned'} · {row.batchName || '—'}</td>
-                        <td><span className="badge badge-neutral">{row.status}</span></td>
+                        <td><AccountStatusBadge status={row.status} /></td>
                         <td className="mono">{row.daysFilledThisWeek ?? 0}d {row.weekPercentage != null ? `(${row.weekPercentage}%)` : ''}</td>
                         <td className="mono">{row.lastEntryDate ?? '—'}</td>
                         <td className="mono">{row.supportCode ?? '—'}</td>
@@ -574,7 +574,7 @@ export function DevoteesScreen({
                   <article className="card-subtle stack" key={row.userId}>
                     <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
                       <strong>{row.displayName}</strong>
-                      <span className="badge badge-neutral">{row.status}</span>
+                      <AccountStatusBadge status={row.status} />
                     </div>
                     <p className="mono muted" style={{ margin: 0 }}>{row.email}</p>
                     <p className="muted" style={{ margin: 0 }}>{row.centerName || 'Unassigned'} · {row.batchName || '—'}</p>
@@ -744,7 +744,7 @@ export function DevoteeProfileScreen({
         ok: true,
         userId: devotee.userId,
         email: devotee.email,
-        temporaryPassword: 'TEST_ONLY-ResetPass!1',
+        temporaryPassword: 'PreviewResetPass!1',
       });
       setCopiedResetPassword(false);
       setConfirmResetPassword(false);
@@ -863,13 +863,10 @@ export function DevoteeProfileScreen({
     { id: 'access', label: 'Access' },
   ];
 
-  const averagePct = useMemo(() => {
-    const scored = cards.filter((c) => c.percentage !== null);
-    if (scored.length === 0) return null;
-    return Math.round((scored.reduce((s, c) => s + (c.percentage ?? 0), 0) / scored.length) * 10) / 10;
-  }, [cards]);
-
-  const avgDimensions = useMemo(() => {
+  const currentWeekDimensions = useMemo(() => {
+    if (weeksSummary[0]?.dimensions) {
+      return weeksSummary[0].dimensions;
+    }
     const keys = ['soul', 'body', 'seva', 'reading', 'hearing'] as const;
     const out = { soul: null as number | null, body: null as number | null, seva: null as number | null, reading: null as number | null, hearing: null as number | null };
     for (const k of keys) {
@@ -877,7 +874,16 @@ export function DevoteeProfileScreen({
       out[k] = vals.length > 0 ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10 : null;
     }
     return out;
-  }, [cards]);
+  }, [weeksSummary, cards]);
+
+  const averagePct = useMemo(() => {
+    if (weeksSummary[0]?.overallPercentage !== null && weeksSummary[0]?.overallPercentage !== undefined) {
+      return weeksSummary[0].overallPercentage;
+    }
+    const scored = cards.filter((c) => c.percentage !== null);
+    if (scored.length === 0) return null;
+    return Math.round((scored.reduce((s, c) => s + (c.percentage ?? 0), 0) / scored.length) * 10) / 10;
+  }, [weeksSummary, cards]);
 
   const formatEntrySummary = (entry: Readonly<Record<string, unknown>> | null | undefined): string => {
     if (!entry) return '—';
@@ -933,7 +939,7 @@ export function DevoteeProfileScreen({
                 Access expired ({devotee.accessUntil})
               </span>
             )}
-            <span className="badge badge-neutral" data-testid="profile-status">{devotee.status}</span>
+            <AccountStatusBadge status={devotee.status} testId="profile-status" />
           </div>
         )}
       </div>
@@ -995,12 +1001,26 @@ export function DevoteeProfileScreen({
                               <td>{card.complete ? 'Complete' : 'Incomplete'}</td>
                               <td className="mono">
                                 {card.percentage === null ? '—' : `${card.percentage}%`}
-                                {card.earned != null && card.maximum != null ? ` (${card.earned}/${card.maximum})` : ''}
+                                {card.earned != null && card.maximum != null ? ` (${card.earned} of ${card.maximum})` : ''}
+                                {card.bodyRawEarned != null && card.bodyRawEarned < 0 && card.bodyMaximum != null && (
+                                  <span className="muted" style={{ display: 'block' }}>
+                                    Body: {card.bodyPercentage ?? 0}% (raw {card.bodyRawEarned} of {card.bodyMaximum})
+                                  </span>
+                                )}
                               </td>
-                              <td className="muted" style={{ fontSize: '0.85rem' }}>{formatEntrySummary(card.entry)}</td>
+                              <td className="muted" style={{ fontSize: 'var(--text-caption)' }}>
+                                <div>{formatEntrySummary(card.entry)}</div>
+                                {card.reasons && card.reasons.length > 0 && (
+                                  <ul style={{ margin: '4px 0 0', paddingLeft: '16px' }}>
+                                    {card.reasons.map((reason, rIdx) => (
+                                      <li key={rIdx}>{reason}</li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </td>
                               <td>
                                 <span className={`badge ${card.scoreBlocked || card.testOnly ? 'badge-warn' : 'badge-ok'}`}>
-                                  {card.scoreBlocked || card.testOnly ? 'Scores being confirmed' : 'Scored'}
+                                  {card.scoreBlocked || card.testOnly ? 'Being confirmed' : 'Scored'}
                                 </span>
                               </td>
                             </tr>
@@ -1084,10 +1104,15 @@ export function DevoteeProfileScreen({
                             <tr key={wk.weekStart}>
                               <td className="mono">{wk.weekStart} to {wk.weekEnd}</td>
                               <td>{wk.batchName}</td>
-                              <td className="mono">{wk.filledDays}/7</td>
+                              <td className="mono">{wk.filledDays} of {Math.max(wk.filledDays, wk.pastDays || 1)}</td>
                               <td className="mono">{wk.overallPercentage === null ? '—' : `${wk.overallPercentage}%`}</td>
                               <td className="mono">
                                 {wk.dimensions.soul ?? '—'}% / {wk.dimensions.body ?? '—'}% / {wk.dimensions.seva ?? '—'}%
+                                {wk.body.rawEarned < 0 && wk.body.maximum > 0 && (
+                                  <span className="muted" style={{ display: 'block' }}>
+                                    Body raw {wk.body.rawEarned} of {wk.body.maximum}
+                                  </span>
+                                )}
                               </td>
                               <td className="mono">
                                 {wk.dimensions.reading ?? '—'}% / {wk.dimensions.hearing ?? '—'}%
@@ -1102,36 +1127,57 @@ export function DevoteeProfileScreen({
 
                 {weeksSummary[0] && (
                   <div className="card stack" data-testid="profile-weekly-targets">
-                    <h2>Current week batch targets ({weeksSummary[0].batchName})</h2>
+                    <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                      <h2 style={{ margin: 0 }}>Current week batch targets ({weeksSummary[0].batchName})</h2>
+                      <span className="badge badge-warn">Wake-up &amp; chanting: being confirmed</span>
+                    </div>
                     <div className="grid-cards">
                       {Object.entries(weeksSummary[0].targets)
                         .filter(([, item]) => item.target !== null)
                         .map(([key, item]) => (
                           <div className="card-subtle stack" key={key}>
                             <strong>{TARGET_FIELD_LABELS[key] ?? key}</strong>
-                            <span className="mono">{item.done} / {item.target} {key === 'sloka' ? 'slokas' : 'min'}</span>
-                            <span className="badge badge-neutral">{item.percentage ?? 0}% so far</span>
+                            <span className="stat-value">
+                              {Math.round(item.percentage ?? 0)}%
+                            </span>
+                            <span className="muted mono">
+                              {TARGET_FIELD_LABELS[key] ?? key} {item.done} of {item.target} {key === 'sloka' ? 'slokas' : 'min'} ({Math.round(item.percentage ?? 0)}%)
+                            </span>
                           </div>
                         ))}
                     </div>
+                    <p className="muted" style={{ margin: 0 }}>
+                      Wake-up: marks not set yet. Unfilled today does not count as missed until today&apos;s card is saved.
+                    </p>
                   </div>
                 )}
 
+                <div className="card stack" data-testid="profile-score-explanations">
+                  <h2>How scores are worked out</h2>
+                  <ul className="stack" style={{ margin: 0, paddingLeft: '18px' }}>
+                    <li><strong>Soul ({currentWeekDimensions.soul ?? '—'}%):</strong> Average of Morning program, Reading, Lectures/Classes, and Sloka percentages (untracked items omitted).</li>
+                    <li><strong>Body ({currentWeekDimensions.body ?? '—'}%):</strong> Sleep and Day rest marks over past days and today if saved (missed past days = 0; weekly Body floors at 0%).</li>
+                    <li><strong>Seva ({currentWeekDimensions.seva ?? '—'}%):</strong> Average of your batch&apos;s Seva and Preaching target percentages.</li>
+                    <li><strong>Reading ({currentWeekDimensions.reading ?? '—'}%):</strong> Weekly reading minutes divided by your batch target (capped at 100%).</li>
+                    <li><strong>Hearing ({currentWeekDimensions.hearing ?? '—'}%):</strong> Average of your batch&apos;s lecture and class target percentages.</li>
+                  </ul>
+                </div>
+
                 <div className="grid">
                   <ScoreChart
-                    title="5-Category Average (Soul, Body, Seva, Reading, Hearing)"
+                    title="5-Category Summary (Soul, Body, Seva, Reading, Hearing)"
                     testId="profile-dimension-chart"
                     items={[
-                      { label: 'Soul', value: avgDimensions.soul, tone: 'gold' },
-                      { label: 'Body', value: avgDimensions.body, tone: 'sky' },
-                      { label: 'Seva', value: avgDimensions.seva, tone: 'leaf' },
-                      { label: 'Reading', value: avgDimensions.reading, tone: 'gold' },
-                      { label: 'Hearing', value: avgDimensions.hearing, tone: 'teal' },
+                      { label: 'Soul', value: currentWeekDimensions.soul, tone: 'gold' },
+                      { label: 'Body', value: currentWeekDimensions.body, tone: 'sky' },
+                      { label: 'Seva', value: currentWeekDimensions.seva, tone: 'leaf' },
+                      { label: 'Reading', value: currentWeekDimensions.reading, tone: 'gold' },
+                      { label: 'Hearing', value: currentWeekDimensions.hearing, tone: 'teal' },
                     ]}
                   />
                   <CategoryRadarChart
                     title="Sadhana Balance Radar"
-                    dimensions={avgDimensions}
+                    dimensions={currentWeekDimensions}
                     testId="profile-dimension-radar"
                   />
                 </div>
@@ -1185,7 +1231,7 @@ export function DevoteeProfileScreen({
                               <td className="mono">{card.cardDate}</td>
                               <td className="mono">{formatDashboardDateTime(card.lastSavedAt ?? null)}</td>
                               <td className="mono">{card.percentage === null ? '—' : `${card.percentage}%`}</td>
-                              <td className="muted" style={{ fontSize: '0.85rem' }}>{formatEntrySummary(card.entry)}</td>
+                              <td className="muted" style={{ fontSize: 'var(--text-caption)' }}>{formatEntrySummary(card.entry)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -1245,9 +1291,12 @@ export function DevoteeProfileScreen({
             {tab === 'access' && (
               <div className="card stack" role="tabpanel" data-testid="profile-panel-access">
                 <h2>Account access &amp; assignments</h2>
-                <p>
-                  Status: <span className="badge badge-neutral">{devotee.status}</span> · Under 18:{' '}
-                  {devotee.isUnder18 ? (devotee.guardianConfirmed ? 'Guardian confirmed' : 'Awaiting guardian confirmation') : 'No'}
+                <p className="row-wrap">
+                  <span>Status:</span>
+                  <AccountStatusBadge status={devotee.status} />
+                  <span>
+                    · Under 18: {devotee.isUnder18 ? (devotee.guardianConfirmed ? 'Guardian confirmed' : 'Awaiting guardian confirmation') : 'No'}
+                  </span>
                 </p>
 
                 {devotee.status === 'pending' && (

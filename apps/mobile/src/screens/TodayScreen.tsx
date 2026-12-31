@@ -9,6 +9,7 @@ import {
   scoreSleepMarks,
   validateCardEntryPayload,
   type DateString,
+  type OfficialRulesOverride,
   type TargetKey,
 } from '@sadhana/shared';
 import {
@@ -27,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  extractRulesOverride,
   useHomeSnapshot,
   useQueuedCards,
   useSaveDailyCard,
@@ -116,29 +118,71 @@ const MORNING_CHIPS: ReadonlyArray<{
 ];
 
 type ScoreFeedback = Readonly<{
+  rawEarned: number | null;
   earned: number | null;
   maximum: number | null;
+  sleepMarks: number | null;
+  dayRestMarks: number | null;
+  dayRestMax: number | null;
+  wakeStatus: 'scored' | 'marks_not_set_yet';
+  wakeMarks: number | null;
+  wakeMax: number | null;
+  chantingValue: number | null;
+  chantingTarget: number;
+  chantingStatus: 'scored' | 'marks_not_set_yet';
+  chantingMarks: number | null;
+  chantingMax: number | null;
+  bodyRawEarned: number | null;
   bodyEarned: number | null;
   bodyMax: number | null;
+  bodyPct: number | null;
+  morningEnabled: boolean;
   morningEarned: number | null;
   morningMax: number | null;
   reasons: readonly string[];
 }>;
+
+function numField(obj: Record<string, unknown> | null, key: string): number | null {
+  return obj && typeof obj[key] === 'number' && Number.isFinite(obj[key]) ? (obj[key] as number) : null;
+}
 
 function extractScoreFeedback(rawScore: Record<string, unknown> | null): ScoreFeedback | null {
   if (!rawScore) return null;
   const reasons = Array.isArray(rawScore.reasons)
     ? rawScore.reasons.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
     : [];
+  const sleep = rawScore.sleep && typeof rawScore.sleep === 'object' ? (rawScore.sleep as Record<string, unknown>) : null;
+  const dayRest = rawScore.day_rest && typeof rawScore.day_rest === 'object'
+    ? (rawScore.day_rest as Record<string, unknown>)
+    : rawScore.dayRest && typeof rawScore.dayRest === 'object'
+      ? (rawScore.dayRest as Record<string, unknown>)
+      : null;
+  const wake = rawScore.wake && typeof rawScore.wake === 'object' ? (rawScore.wake as Record<string, unknown>) : null;
+  const chanting = rawScore.chanting && typeof rawScore.chanting === 'object' ? (rawScore.chanting as Record<string, unknown>) : null;
   const body = rawScore.body && typeof rawScore.body === 'object' ? (rawScore.body as Record<string, unknown>) : null;
   const morning = rawScore.morning && typeof rawScore.morning === 'object' ? (rawScore.morning as Record<string, unknown>) : null;
   return {
-    earned: typeof rawScore.earned === 'number' ? rawScore.earned : null,
-    maximum: typeof rawScore.maximum === 'number' ? rawScore.maximum : null,
-    bodyEarned: body && typeof body.earned === 'number' ? body.earned : null,
-    bodyMax: body && typeof body.maximum === 'number' ? body.maximum : null,
-    morningEarned: morning && typeof morning.earned === 'number' ? morning.earned : null,
-    morningMax: morning && typeof morning.maximum === 'number' ? morning.maximum : null,
+    rawEarned: numField(rawScore, 'raw_earned') ?? numField(rawScore, 'rawEarned'),
+    earned: numField(rawScore, 'earned'),
+    maximum: numField(rawScore, 'maximum'),
+    sleepMarks: numField(sleep, 'marks'),
+    dayRestMarks: numField(dayRest, 'marks'),
+    dayRestMax: numField(dayRest, 'maximum'),
+    wakeStatus: wake?.status === 'scored' ? 'scored' : 'marks_not_set_yet',
+    wakeMarks: numField(wake, 'marks'),
+    wakeMax: numField(wake, 'maximum'),
+    chantingValue: numField(chanting, 'value'),
+    chantingTarget: numField(chanting, 'target') ?? 16,
+    chantingStatus: chanting?.status === 'scored' ? 'scored' : 'marks_not_set_yet',
+    chantingMarks: numField(chanting, 'marks'),
+    chantingMax: numField(chanting, 'maximum'),
+    bodyRawEarned: numField(body, 'raw_earned') ?? numField(body, 'rawEarned'),
+    bodyEarned: numField(body, 'earned'),
+    bodyMax: numField(body, 'maximum'),
+    bodyPct: numField(body, 'percentage'),
+    morningEnabled: morning ? morning.enabled !== false : false,
+    morningEarned: numField(morning, 'earned'),
+    morningMax: numField(morning, 'maximum'),
     reasons,
   };
 }
@@ -193,6 +237,11 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
   }, []);
 
   const isOffline = session.status === 'offline' || snapshot.status === 'offline' || !online;
+  const rulesOverride: OfficialRulesOverride | undefined = useMemo(
+    () => extractRulesOverride(snapData?.batchRules),
+    [snapData?.batchRules],
+  );
+  const chantingTarget = rulesOverride?.chantingTarget ?? 16;
   const batchSpec = useMemo(
     () => snapData?.batchSpec ?? getOfficialBatchSpec(snapData?.profile.batchName),
     [snapData?.batchSpec, snapData?.profile.batchName],
@@ -486,12 +535,27 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
 
       let feedback = extractScoreFeedback(result.score ?? null);
       if (!feedback && batchSpec) {
-        const computed = scoreDailyOfficial(batchSpec, entry);
+        const computed = scoreDailyOfficial(batchSpec, entry, rulesOverride);
         feedback = {
+          rawEarned: computed.rawEarned,
           earned: computed.earned,
           maximum: computed.maximum,
+          sleepMarks: computed.sleep.marks,
+          dayRestMarks: computed.dayRest.marks,
+          dayRestMax: computed.dayRest.maximum,
+          wakeStatus: computed.wake.status,
+          wakeMarks: computed.wake.marks,
+          wakeMax: computed.wake.maximum,
+          chantingValue: computed.chanting.value,
+          chantingTarget: computed.chanting.target,
+          chantingStatus: computed.chanting.status,
+          chantingMarks: computed.chanting.marks,
+          chantingMax: computed.chanting.maximum,
+          bodyRawEarned: computed.body.rawEarned,
           bodyEarned: computed.body.earned,
           bodyMax: computed.body.maximum,
+          bodyPct: computed.body.percentage,
+          morningEnabled: computed.morning.enabled,
           morningEarned: computed.morning.earned,
           morningMax: computed.morning.maximum,
           reasons: computed.reasons,
@@ -798,7 +862,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
           <div className="field">
             <div className="row-between">
               <label className="field__label" htmlFor="input-wake">Woke at</label>
-              <span className="badge badge--neutral">Marks pending</span>
+              <span className="badge badge--neutral">Marks not set yet</span>
             </div>
             <div className="chip-group">
               {wakePresets.map((time) => (
@@ -838,7 +902,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
               <div className="field">
                 <div className="row-between">
                   <label className="field__label" htmlFor="input-day-rest">
-                    Day rest (min) {batchSpec?.restBand ? `· Group ${batchSpec.restBand}` : ''}
+                    Day rest (min)
                   </label>
                   {dayRestMarksPreview !== null && (
                     <span className="badge badge--gold tabular-nums">{dayRestMarksPreview}/25</span>
@@ -949,7 +1013,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
               <h2 id="section-practice">Practice</h2>
             </div>
             <span className="badge badge--neutral tabular-nums">
-              {form.chanting ?? 0} of 16 rounds · marks pending
+              {form.chanting ?? 0} of {chantingTarget} rounds · marks not set yet
             </span>
           </div>
 
@@ -1339,7 +1403,7 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
             </div>
             {savedScore.earned !== null && savedScore.maximum !== null && (
               <span className="badge badge--gold tabular-nums">
-                {savedScore.earned} / {savedScore.maximum} marks
+                {savedScore.earned} of {savedScore.maximum} marks
               </span>
             )}
           </div>
@@ -1348,24 +1412,46 @@ export function TodayScreen({ maintenanceMessage = null }: { maintenanceMessage?
             {savedScore.bodyEarned !== null && savedScore.bodyMax !== null && (
               <div className="score-tile">
                 <span className="score-tile__label">Body</span>
-                <span className="score-tile__value">{savedScore.bodyEarned} / {savedScore.bodyMax}</span>
+                <span className="score-tile__value">{savedScore.bodyEarned} of {savedScore.bodyMax}</span>
               </div>
             )}
-            {savedScore.morningEarned !== null && savedScore.morningMax !== null && savedScore.morningMax > 0 && (
+            {savedScore.morningEnabled && savedScore.morningEarned !== null && savedScore.morningMax !== null && savedScore.morningMax > 0 && (
               <div className="score-tile">
                 <span className="score-tile__label">Morning</span>
-                <span className="score-tile__value">{savedScore.morningEarned} / {savedScore.morningMax}</span>
+                <span className="score-tile__value">{savedScore.morningEarned} of {savedScore.morningMax}</span>
               </div>
             )}
           </div>
 
-          {savedScore.reasons.length > 0 && (
-            <ul className="stack-sm" style={{ margin: 0, paddingLeft: '1.15rem' }}>
-              {savedScore.reasons.map((reason, idx) => (
-                <li key={idx} className="caption">{reason}</li>
-              ))}
-            </ul>
-          )}
+          <ul className="stack-sm" style={{ margin: 0, paddingLeft: '1.15rem' }}>
+            {savedScore.sleepMarks !== null && (
+              <li className="caption tabular-nums">Sleep {savedScore.sleepMarks} of 25</li>
+            )}
+            {savedScore.dayRestMax !== null && savedScore.dayRestMax > 0 && savedScore.dayRestMarks !== null && (
+              <li className="caption tabular-nums">Day rest {savedScore.dayRestMarks} of 25</li>
+            )}
+            {savedScore.morningEnabled && savedScore.morningEarned !== null && savedScore.morningMax !== null && savedScore.morningMax > 0 && (
+              <li className="caption tabular-nums">Morning {savedScore.morningEarned} of {savedScore.morningMax}</li>
+            )}
+            <li className="caption tabular-nums">
+              {savedScore.wakeStatus === 'scored' && savedScore.wakeMarks !== null && savedScore.wakeMax !== null
+                ? `Wake-up ${savedScore.wakeMarks} of ${savedScore.wakeMax}`
+                : 'Wake-up: marks not set yet'}
+            </li>
+            <li className="caption tabular-nums">
+              {savedScore.chantingStatus === 'scored' && savedScore.chantingMarks !== null && savedScore.chantingMax !== null
+                ? `Chanting ${savedScore.chantingValue ?? 0} of ${savedScore.chantingTarget} rounds: ${savedScore.chantingMarks} of ${savedScore.chantingMax}`
+                : `Chanting ${savedScore.chantingValue ?? 0} of ${savedScore.chantingTarget} rounds (marks not set yet)`}
+            </li>
+            {savedScore.bodyRawEarned !== null &&
+              savedScore.bodyRawEarned < 0 &&
+              savedScore.earned !== null &&
+              savedScore.maximum !== null && (
+                <li className="caption tabular-nums">
+                  Body floors at 0% (raw {savedScore.bodyRawEarned} of {savedScore.bodyMax}); daily net total {savedScore.earned} of {savedScore.maximum}.
+                </li>
+              )}
+          </ul>
         </section>
       )}
     </AppShell>

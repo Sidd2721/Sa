@@ -278,7 +278,7 @@ export function App() {
         <main className="auth-shell" data-testid="screen-forbidden">
           <div className="auth-card stack">
             <div className="auth-header">
-              <h1>Access unavailable</h1>
+              <h1>No staff access</h1>
               <ThemeToggle />
             </div>
             <p>

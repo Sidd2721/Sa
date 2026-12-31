@@ -52,7 +52,10 @@ export function AdminSignIn({
   const [saving, setSaving] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const enrollmentStartedRef = useRef(false);
-  const googleAuthEnabled = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_ENABLE_GOOGLE_AUTH?.trim().toLowerCase() === 'true';
+  const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
+  const googleAuthEnabled =
+    env?.VITE_GOOGLE_AUTH_ENABLED?.trim().toLowerCase() === 'true'
+    || env?.VITE_ENABLE_GOOGLE_AUTH?.trim().toLowerCase() === 'true';
 
   useEffect(() => {
     if (initialError) {

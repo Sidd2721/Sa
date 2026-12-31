@@ -306,11 +306,11 @@ export function HomeScreen({ maintenanceMessage = null }: { maintenanceMessage?:
                 }
               />
               <span className="badge badge--gold" data-testid="scoring-confirmed-badge">
-                Scores being confirmed
+                Being confirmed
               </span>
             </div>
             <p className="caption">
-              Wake and chanting marks are pending final chart confirmation; sleep, rest, morning program, and weekly targets are active.
+              Wake-up and chanting marks are not set yet (being confirmed); sleep, day rest, morning program, and weekly targets are active.
             </p>
           </section>
 

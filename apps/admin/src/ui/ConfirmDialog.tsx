@@ -74,7 +74,7 @@ export function ConfirmDialog({
         data-testid={testId}
       >
         <div className="row-wrap">
-          <AlertTriangle size={22} strokeWidth={1.75} color={danger ? '#A3261B' : '#7A5300'} aria-hidden="true" />
+          <AlertTriangle size={22} strokeWidth={1.75} color={danger ? 'var(--danger)' : 'var(--warning-text)'} aria-hidden="true" />
           <h2 id={titleId} style={{ margin: 0 }}>{title}</h2>
         </div>
         <p id={descId}>{summary}</p>
