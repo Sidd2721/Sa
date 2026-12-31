@@ -225,7 +225,8 @@ cd android; .\gradlew.bat :app:assembleRelease --no-daemon
 
 ## Further Documentation
 
-- **Status Ledger:** [docs/FINAL_STATUS.md](docs/FINAL_STATUS.md)
+- **Complete Local Setup Guide:** [docs/LOCAL_SETUP.md](docs/LOCAL_SETUP.md)
+- **Status Ledger & Verification:** [docs/FINAL_STATUS.md](docs/FINAL_STATUS.md) · [docs/VERIFY.md](docs/VERIFY.md)
 - **Operations & Recovery Runbook:** [docs/RUNBOOK.md](docs/RUNBOOK.md)
 - **Handover Pack & Checklists:** [release-pack/README.md](release-pack/README.md) · [release-pack/GUIDE_DEVOTEE.md](release-pack/GUIDE_DEVOTEE.md) · [release-pack/GUIDE_INCHARGE.md](release-pack/GUIDE_INCHARGE.md) · [release-pack/PHONE_UAT_CHECKLIST.md](release-pack/PHONE_UAT_CHECKLIST.md)
 - **Open Scoring Questions:** [release-pack/OPEN_SCORING_QUESTIONS.md](release-pack/OPEN_SCORING_QUESTIONS.md)
