@@ -100,6 +100,9 @@ export function mapAuthError(cause: unknown): string {
   if (lower.includes('pkce') || lower.includes('code verifier')) {
     return 'Your sign-in link was started in another browser or window. Please tap Sign in again from this browser.';
   }
+  if (lower.includes('signups not allowed')) {
+    return 'New account sign-up is closed on this server. Sign in with an account created by your center, or ask the owner to allow new Google sign-ins.';
+  }
   if (lower.includes('user_cancelled') || lower.includes('cancelled') || lower.includes('canceled')) {
     return 'Google Sign-In was cancelled.';
   }

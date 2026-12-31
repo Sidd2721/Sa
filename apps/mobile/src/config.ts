@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
-export const APP_VERSION = '1.0.8';
-export const APP_ANDROID_CODE = 9;
+export const APP_VERSION = '1.0.9';
+export const APP_ANDROID_CODE = 10;
 export const APP_COMMIT = (import.meta.env?.VITE_GIT_COMMIT as string | undefined)?.trim() || 'local';
 
 export type RuntimeEnvironment = 'test' | 'live';
