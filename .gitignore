@@ -31,3 +31,5 @@ apps/mobile/android/build/
 .vercel
 .env*
 test-reports/
+
+test-accounts.local
