@@ -11,10 +11,10 @@
 
 | Target | Location / Identifier | Current Status |
 |---|---|---|
-| **Devotee Web App (Vercel)** | https://sadhana-mobile.vercel.app | **Live** (`/version.json` -> `1.0.7` / `8` / `72903f1`, Email + Password login, Google hidden) |
-| **Admin Dashboard (Vercel)** | https://sadhana-admin-delta.vercel.app | **Live** (`/version.json` -> `0.1.0` / `72903f1`, Password + TOTP `aal2`, `noindex`) |
-| **Supabase TEST Backend** | `bejrmaqxujrtezgezqiw.supabase.co` | **Deployed & Verified** (`27/27` migrations `0001`..`202612310002`, 10 official batches, 5 Edge Functions) |
-| **Signed Release APK** | `release-pack/sadhana-v1.0.7-code8.apk` *(local / private)* | **Verified** (`org.sadhana.app`, `versionName 1.0.7`, `versionCode 8`, `targetSdk 36`, `apksigner` v2, non-debuggable, SHA-256 `29A23EA87F24CB8D1A3F136CDB6EA662AF4C05A07FCBC954E26FE2754C39F951`) |
+| **Devotee Web App (Vercel)** | https://sadhana-mobile.vercel.app | **Live** (`/version.json` -> `1.0.8` / `9` / `d23af1b`, Email + Password login, Google hidden) |
+| **Admin Dashboard (Vercel)** | https://sadhana-admin-delta.vercel.app | **Live** (`/version.json` -> `0.1.0` / `d23af1b`, Password + TOTP `aal2`, `noindex`) |
+| **Supabase TEST Backend** | `bejrmaqxujrtezgezqiw.supabase.co` | **Deployed & Verified** (`28/28` migrations `0001`..`202612310003`, `23/23` batches with active rules, 5 Edge Functions) |
+| **Signed Release APK** | `release-pack/sadhana-v1.0.8-code9.apk` *(local / private)* | **Verified** (`org.sadhana.app`, `versionName 1.0.8`, `versionCode 9`, `targetSdk 36`, `apksigner` v2, non-debuggable, SHA-256 `E3BBD521543A69AA0182C10F004166B838370A9C393854CC676EA2832EEF0AFC`) |
 | **Client UAT Verdict** | [release-pack/PHONE_UAT_CHECKLIST.md](release-pack/PHONE_UAT_CHECKLIST.md) | **READY FOR OWNER PHYSICAL PHONE TESTING** |
 | **Production Verdict** | [release-pack/OPEN_SCORING_QUESTIONS.md](release-pack/OPEN_SCORING_QUESTIONS.md) | **NOT READY** (pending physical phone UAT, 6 temple scoring confirmations, backup/restore drill, and `APPROVE LIVE`) |
 
@@ -176,6 +176,37 @@ Sadhana/
 ├── docs/                       # LOCAL_SETUP.md, FINAL_PROMPT.md, FINAL_STATUS.md, RUNBOOK.md, HANDOFF.md
 └── release-pack/               # Devotee & In-Charge guides, checklist, open questions, APK metadata
 ```
+
+---
+
+## Branch Infrastructure & Release Flow
+
+```mermaid
+flowchart LR
+    RF["release/final<br/>(active integration & release prep)"] -->|"Fast-forward merge + CI"| M["main<br/>(protected source of truth)"]
+    M -->|"Tag v1.0.x-uat"| V["Vercel Prod Deploys<br/>(/version.json = commit SHA)"]
+    M -->|"Build from tagged commit"| APK["Signed APK (local / private)<br/>C:\\dev\\Sadhana-keys\\sadhana-release.jks"]
+    M -->|"Manual / Guarded Deploy"| TEST["Supabase TEST<br/>(bejrmaqxujrtezgezqiw)"]
+```
+
+| Branch / Tag | Purpose | Guardrails |
+|---|---|---|
+| `main` | Protected primary branch tracking verified code & docs | Every push runs `CI` (`npm run verify`) + `Security and dependency checks` (`gitleaks`, attack suite) |
+| `release/final` | Active Release 1 / UAT integration branch kept fast-forward synced with `main` | Never force-pushed; never contains `.env*`, keystores, or `.apk` binaries |
+| `v1.0.x-uat` tags | Immutable UAT release checkpoints (e.g. `v1.0.3-uat` -> `72903f1`) | Used to pin Vercel `/version.json` and signed Android APK builds |
+| **Environments** | **TEST** (`bejrmaqxujrtezgezqiw`) vs **LIVE** (`rptexmtxuiujjyrksbkq`) | All development & UAT target **TEST** only; **LIVE** requires explicit `APPROVE LIVE` |
+
+---
+
+## Batch Infrastructure (`23` Active Batches)
+
+Every center (`TEST Center 1` and `TEST Center 2`) has all **10 official batches** seeded idempotently with `official_v1` rules starting `2026-12-28`, plus active `official_v1` rules on the **3 legacy TEST batches** (`23/23` batches active, `0` missing rules):
+
+| Center | Batches Included | Averages Inclusion | Active Rule Start |
+|---|---|---|---|
+| **TEST Center 1** (`10000000-...-0001`) | `Sahadev`, `Sahadev Working`, `Nakula`, `Nakula Working`, `Arjuna`, `Arjuna Working`, `Bhima`, `Bhima Working`, `Yudhishthira`, `Brahmacharis` | `Sahadev` & `Sahadev Working` excluded (`exclude_from_averages = true`); other 8 included | `2026-12-28` |
+| **TEST Center 2** (`10000000-...-0002`) | `Sahadev`, `Sahadev Working`, `Nakula`, `Nakula Working`, `Arjuna`, `Arjuna Working`, `Bhima`, `Bhima Working`, `Yudhishthira`, `Brahmacharis` | `Sahadev` & `Sahadev Working` excluded (`exclude_from_averages = true`); other 8 included | `2026-12-28` |
+| **Legacy TEST Batches** | `TEST Batch A` (Nakula targets), `TEST Batch B` (Nakula targets), `TEST Sahadev` (Sahadev targets) | `TEST Sahadev` excluded; `TEST Batch A` & `B` included | `2026-12-28` (`202612310003`) |
 
 ---
 
