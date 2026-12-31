@@ -1,16 +1,16 @@
 # Sadhana Release 1 Client Sign-Off & Real Phone Acceptance Sheet
 
 > [!IMPORTANT]
-> Owner-only and physical-device checks stay **`NOT VERIFIED`** until the owner/client tester runs them on **`release-pack/sadhana-v1.0.6-code7.apk`** and the live Vercel URLs (`BUILD_SHA = 4295a44`, tag `v1.0.1-uat`) and reports the result.
+> Owner-only and physical-device checks stay **`NOT VERIFIED`** until the owner/client tester runs them on **`release-pack/sadhana-v1.0.7-code8.apk`** and the live Vercel URLs (`BUILD_SHA = 72903f1`, tag `v1.0.3-uat`) and reports the result.
 
-- **Release 1 APK:** `release-pack/sadhana-v1.0.6-code7.apk` (`versionName 1.0.6`, `versionCode 7`, commit `4295a44`)
-- **APK SHA-256:** `C95B18CA2B60E89CB20F514B257593905231D1CDFC05DF444E0E932D7AEB653A`
-- **Mobile URL:** `https://sadhana-mobile.vercel.app` (`/version.json` commit `4295a44`, `1.0.6`, `androidCode 7`)
-- **Admin URL:** `https://sadhana-admin-delta.vercel.app` (`/version.json` commit `4295a44`)
+- **Release 1 APK:** `release-pack/sadhana-v1.0.7-code8.apk` (`versionName 1.0.7`, `versionCode 8`, commit `72903f1`)
+- **APK SHA-256:** `29A23EA87F24CB8D1A3F136CDB6EA662AF4C05A07FCBC954E26FE2754C39F951`
+- **Mobile URL:** `https://sadhana-mobile.vercel.app` (`/version.json` commit `72903f1`, `1.0.7`, `androidCode 8`)
+- **Admin URL:** `https://sadhana-admin-delta.vercel.app` (`/version.json` commit `72903f1`)
 
 | # | Release 1 Acceptance Scenario | Expected Result | Status | Tester / Date / Notes |
 |---:|---|---|---|---|
-| 1 | Fresh install & `/version.json` | Uninstall debug APK first; `sadhana-v1.0.6-code7.apk` installs cleanly (`debuggable=false`) and matches `/version.json` (`4295a44`) | NOT VERIFIED | |
+| 1 | Fresh install & `/version.json` | Uninstall debug APK first; `sadhana-v1.0.7-code8.apk` installs cleanly (`debuggable=false`) and matches `/version.json` (`72903f1`) | NOT VERIFIED | |
 | 2 | Admin creates account (`Accounts` tab) | Admin (`aal2`) creates devotee in one of 10 official batches; one-time temporary password shown once | NOT VERIFIED | |
 | 3 | Forced password change | Devotee signs in with Email + Temp Password, sets new password (`>= 8` chars), `must_change_password` cleared | NOT VERIFIED | |
 | 4 | Consent, profile & reminder perm | Privacy/Terms/Profile save cleanly; Android 13+ notification refusal does not crash | NOT VERIFIED | |

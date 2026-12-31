@@ -1,3 +1,45 @@
+# Handoff — Scoring Finish & Lighter Warm UI Ship (`72903f1` / `v1.0.3-uat`)
+
+## SCORING FINISH + LIGHTER WARM UI SHIP — 2026-12-31 (`BUILD_SHA = 72903f1`)
+
+### DONE
+
+- Landed Scoring Finish D1–D3 + data-driven Wake/Chanting bands (`5b4eb7e`), lighter warm light-theme palette `#FFFDF3`→`#F8EBB8` / `#FFFFFF` / `#FFF8DF` + clear mark display (`b15d929`), and Android `1.0.7` / `versionCode 8` (`72903f1`, tagged `v1.0.3-uat`) on `origin/main` and `origin/release/final` (`CI` `52980274190` & `Security` `52980274162` green).
+- Rechecked hosted TEST (`bejrmaqxujrtezgezqiw`): `supabase migration list --linked` **`27/27`** (`0001`..`202612310002` `local === remote`), all 10 official batches active across both centers, `disable_signup: true`, `open_test_access` & `test_google_trial` absent, real-Postgres `scoring-finish-real-postgres.sql` & `release1-real-postgres.sql` PASS, temp devotee RLS probe `otherProfilesRead=0`, `otherCardsRead=0`, `directCardWriteStatus=403` (`auth.users` `26 -> 26`).
+- Deployed both Vercel production apps from `72903f1` (Google buttons hidden):
+  - Mobile (`dpl_5DeHNcfe5EgyrWZ5UmUAqMjuMtN2`): `https://sadhana-mobile.vercel.app/version.json` -> `{"app":"sadhana-mobile","version":"1.0.7","androidCode":8,"commit":"72903f1"}`
+  - Admin (`dpl_DC1iKz6su5DF7ucCxniUZQMBM55Q`): `https://sadhana-admin-delta.vercel.app/version.json` -> `{"app":"sadhana-admin","version":"0.1.0","commit":"72903f1"}`
+- Built, signed, and verified `release-pack/sadhana-v1.0.7-code8.apk` (`6,086,562` bytes, gitignored; SHA-256 `29A23EA87F24CB8D1A3F136CDB6EA662AF4C05A07FCBC954E26FE2754C39F951`; `apksigner` v2 verified, `aapt2`: `org.sadhana.app`, `versionCode='8'`, `versionName='1.0.7'`, `targetSdkVersion='36'`, non-debuggable, TEST host only).
+- Verified lighter UI visually (`9/9` `test-reports/qa/warmer-*.png`, `overflowX=false`, D2 `75/95` & D3 `25/95` Body `0%`, temp users `26 -> 26`).
+
+### COMMANDS RUN
+
+- `npm run verify` (`shared` `5+27`, `admin` `29/29`, `mobile` `46/46`, `db:static-check` `29` tables, `test:db` `46/46`, `build` zero `>500 kB` warnings) — PASS (`72903f1`).
+- `npm run test:e2e` (`6/6`), `node --test tests/security/*.test.mjs` (`11/11`), `npm run secret-scan`, `npm audit --audit-level=high` (`0` vulns), `gitleaks git .` (`0` leaks across 73 commits) — PASS.
+- `npx supabase migration list --linked` (`27/27`) & hosted TEST RLS/config/10-batch probe (`otherProfilesRead=0`, `otherCardsRead=0`, `directCardWriteStatus=403`, `26 -> 26`) — PASS.
+- `apksigner verify --print-certs --verbose release-pack/sadhana-v1.0.7-code8.apk` & `aapt2 dump badging` & ZIP bundle check — PASS.
+
+### NOT DONE
+
+- Physical Android APK (`sadhana-v1.0.7-code8.apk`) and iPhone Safari PWA UAT (`release-pack/PHONE_UAT_CHECKLIST.md`, `release-pack/CLIENT_SIGNOFF_SHEET.md`).
+- Owner confirmation of 6 open scoring policy questions (`release-pack/OPEN_SCORING_QUESTIONS.md`) and batch assignment for the `3` active `TEST Batch A` Gmail accounts (`avadutsakpal27@gmail.com`, `avadutairtel@gmail.com`, `avadutsakpal6428@gmail.com`) + `22` orphan `profile_status=null` rows + `1` legacy `2026-12-30` card + `external.google: true` on TEST Auth.
+
+### BLOCKED
+
+- Live `scripts/backup-db.mjs` + `scripts/restore-test-db.mjs` (`pg_dump`/`psql`/Docker & `BACKUP_ENCRYPTION_KEY` absent locally) & `scripts/check-hosted-settings.mjs` (`SUPABASE_ACCESS_TOKEN` absent locally).
+- Production (`LIVE` `rptexmtxuiujjyrksbkq`): untouched and **NOT READY** until UAT sign-off, restore drill, policy answers, and `APPROVE LIVE`.
+
+### CONTRACT CHANGES
+
+- Official scoring updated with D1 (unfilled TODAY excluded), D2 plain descriptions, D3 (`rawEarned`/`raw_earned` vs floored Body `0%`), and configurable `wake_bands`/`chanting_bands` (blank by default) on `72903f1`.
+
+### NEXT
+
+1. Owner tests `release-pack/sadhana-v1.0.7-code8.apk` on Android and `https://sadhana-mobile.vercel.app` on iPhone Safari.
+2. Owner confirms official batch placement for the `3` Gmail accounts in `TEST Batch A` and answers `release-pack/OPEN_SCORING_QUESTIONS.md`.
+
+---
+
 # Handoff — Release 1 & UAT Ship (`4295a44` / `v1.0.1-uat`)
 
 ## RELEASE 1 SHIP & HOTFIX — 2026-12-31 (`BUILD_SHA = 4295a44`)
