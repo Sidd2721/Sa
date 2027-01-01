@@ -510,7 +510,7 @@ export function formatStaffError(cause: unknown, fallback: string): string {
     return 'The selected devotee account was not found.';
   }
   if (/not_approvable/i.test(raw)) {
-    return 'Only pending accounts assigned to a center and batch can be approved.';
+    return 'Select a center and batch before approving this pending account.';
   }
   if (/already_exists|already been registered|duplicate.*user|email_exists|account_exists/i.test(raw)) {
     return 'An account with this email already exists.';
@@ -522,7 +522,7 @@ export function formatStaffError(cause: unknown, fallback: string): string {
     return 'Password does not meet security requirements.';
   }
   if (/birth_date_required/i.test(raw)) {
-    return 'The devotee must complete their birth date before approval.';
+    return 'This user has not completed their profile birth date yet.';
   }
   if (/duplicate_email/i.test(raw)) {
     return 'Duplicate email address in CSV.';
@@ -1382,6 +1382,20 @@ export async function staffBulkInviteRpc(
   };
 }
 
+export async function staffActionWithClient(
+  client: RpcClientLike,
+  action: 'approve' | 'suspend' | 'access_until' | 'move' | 'unlock_date',
+  targetUserId: string,
+  payload: Record<string, unknown> = {},
+): Promise<void> {
+  const res = await client.rpc('staff_actions', {
+    p_action: action,
+    p_target_user_id: targetUserId,
+    p_payload: payload,
+  });
+  if (res.error) throw new Error(formatStaffError(res.error.message, `Unable to complete ${action}.`));
+}
+
 export async function staffActionRpc(
   action: 'approve' | 'suspend' | 'access_until' | 'move' | 'unlock_date',
   targetUserId: string,
@@ -1389,12 +1403,7 @@ export async function staffActionRpc(
 ): Promise<void> {
   const client = getSupabaseClient();
   if (!client) throw new Error('AUTH_NOT_CONFIGURED');
-  const res = await client.rpc('staff_actions', {
-    p_action: action,
-    p_target_user_id: targetUserId,
-    p_payload: payload,
-  });
-  if (res.error) throw new Error(formatStaffError(res.error.message, `Unable to complete ${action}.`));
+  await staffActionWithClient(client as unknown as RpcClientLike, action, targetUserId, payload);
 }
 
 export async function staffMoveBatchRpc(input: {
@@ -1565,8 +1574,9 @@ export type CreateAccountResult = Readonly<{
   ok: true;
   userId: string;
   email: string;
-  temporaryPassword: string;
-  mustChangePassword: boolean;
+  activatedExisting?: boolean;
+  temporaryPassword?: string;
+  mustChangePassword?: boolean;
 }>;
 
 export type ResetTempPasswordResult = Readonly<{
@@ -1617,14 +1627,24 @@ export async function createAccountWithClient(
   if (errMsg) throw new Error(errMsg);
 
   const payload = (res.data && typeof res.data === 'object' ? res.data : {}) as Record<string, unknown>;
+  const resolvedEmail = typeof payload.email === 'string' && payload.email ? payload.email : email;
+  if (payload.activatedExisting === true) {
+    return {
+      ok: true,
+      activatedExisting: true,
+      userId: String(payload.userId ?? ''),
+      email: resolvedEmail,
+    };
+  }
   const temporaryPassword = typeof payload.temporaryPassword === 'string' ? payload.temporaryPassword : '';
   if (!temporaryPassword) {
     throw new Error('Account creation did not return a temporary password.');
   }
   return {
     ok: true,
+    activatedExisting: false,
     userId: String(payload.userId ?? ''),
-    email: typeof payload.email === 'string' && payload.email ? payload.email : email,
+    email: resolvedEmail,
     temporaryPassword,
     mustChangePassword: payload.mustChangePassword !== false,
   };

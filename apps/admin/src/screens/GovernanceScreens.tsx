@@ -217,8 +217,19 @@ export function AccessScreen({
   const [livePending, setLivePending] = useState<AdminDevoteeRow[] | null>(null);
   const [liveSuspended, setLiveSuspended] = useState<AdminDevoteeRow[] | null>(null);
 
+  const [defaultCenterId, setDefaultCenterId] = useState(() => (staffRole === 'in_charge' && staffCenterId ? staffCenterId : ''));
+  const [defaultBatchId, setDefaultBatchId] = useState('');
+  const [rowAssignments, setRowAssignments] = useState<Record<string, { centerId: string; batchId: string }>>({});
+  const [selectedPendingIds, setSelectedPendingIds] = useState<Record<string, boolean>>({});
+
   const [suspendTarget, setSuspendTarget] = useState<{ userId: string; name: string; email: string; currentStatus: string } | null>(null);
   const [reactivateTarget, setReactivateTarget] = useState<{ userId: string; name: string; email: string } | null>(null);
+
+  useEffect(() => {
+    if (staffRole === 'in_charge' && staffCenterId && !defaultCenterId) {
+      setDefaultCenterId(staffCenterId);
+    }
+  }, [staffRole, staffCenterId, defaultCenterId]);
 
   useEffect(() => {
     if (previewMode || !online || readStatus !== 'ready') return undefined;
@@ -235,17 +246,60 @@ export function AccessScreen({
   }, [previewMode, online, readStatus, workspace.today, dataset.devotees]);
 
   const accessWrite = useAdminWriteAction<{
-    type: 'approve' | 'guardian' | 'suspend' | 'reactivate';
+    type: 'approve' | 'approve_bulk' | 'guardian' | 'suspend' | 'reactivate';
     userId?: string;
+    centerId?: string;
+    batchId?: string;
+    approvals?: Array<{ userId: string; centerId: string; batchId: string }>;
   }>(
     previewMode,
     online,
     (input) => {
       if (input.type === 'approve' && input.userId) {
+        const center = dataset.centers.find((c) => c.id === input.centerId);
+        const batch = dataset.batches.find((b) => b.id === input.batchId);
         mutateDataset((curr) => ({
           ...curr,
-          devotees: curr.devotees.map((d) => (d.userId === input.userId ? { ...d, status: 'active', joinedOn: workspace.today } : d)),
+          devotees: curr.devotees.map((d) =>
+            d.userId === input.userId
+              ? {
+                  ...d,
+                  centerId: input.centerId ?? d.centerId,
+                  centerName: center?.name ?? d.centerName,
+                  batchId: input.batchId ?? d.batchId,
+                  batchName: batch?.name ?? d.batchName,
+                  status: 'active',
+                  joinedOn: d.joinedOn || workspace.today,
+                }
+              : d,
+          ),
         }));
+        setSelectedPendingIds((prev) => {
+          const next = { ...prev };
+          delete next[input.userId!];
+          return next;
+        });
+      } else if (input.type === 'approve_bulk' && input.approvals && input.approvals.length > 0) {
+        const byId = new Map(input.approvals.map((a) => [a.userId, a]));
+        mutateDataset((curr) => ({
+          ...curr,
+          devotees: curr.devotees.map((d) => {
+            const match = byId.get(d.userId);
+            if (!match) return d;
+            const center = dataset.centers.find((c) => c.id === match.centerId);
+            const batch = dataset.batches.find((b) => b.id === match.batchId);
+            return {
+              ...d,
+              centerId: match.centerId,
+              centerName: center?.name ?? d.centerName,
+              batchId: match.batchId,
+              batchName: batch?.name ?? d.batchName,
+              status: 'active',
+              joinedOn: d.joinedOn || workspace.today,
+            };
+          }),
+        }));
+        setSelectedPendingIds({});
       } else if (input.type === 'guardian' && guardianTarget) {
         mutateDataset((curr) => ({
           ...curr,
@@ -272,7 +326,27 @@ export function AccessScreen({
     },
     async (input) => {
       if (input.type === 'approve' && input.userId) {
-        await staffActionRpc('approve', input.userId);
+        const payload: Record<string, unknown> = {};
+        if (input.centerId) payload.center_id = input.centerId;
+        if (input.batchId) payload.batch_id = input.batchId;
+        await staffActionRpc('approve', input.userId, payload);
+        setSelectedPendingIds((prev) => {
+          const next = { ...prev };
+          delete next[input.userId!];
+          return next;
+        });
+      } else if (input.type === 'approve_bulk' && input.approvals && input.approvals.length > 0) {
+        for (const item of input.approvals) {
+          await staffActionRpc('approve', item.userId, {
+            center_id: item.centerId,
+            batch_id: item.batchId,
+          });
+          setSelectedPendingIds((prev) => {
+            const next = { ...prev };
+            delete next[item.userId];
+            return next;
+          });
+        }
       } else if (input.type === 'guardian' && guardianTarget) {
         await confirmGuardianRpc(guardianTarget, guardianName, guardianContact);
         setGuardianName('');
@@ -292,6 +366,47 @@ export function AccessScreen({
 
   const pendingAccounts = livePending ?? dataset.devotees.filter((d) => d.status === 'pending');
   const suspendedAccounts = liveSuspended ?? dataset.devotees.filter((d) => d.status === 'suspended');
+
+  const allowedCenters = useMemo(
+    () =>
+      staffRole === 'admin'
+        ? dataset.centers
+        : dataset.centers.filter((c) => !staffCenterId || c.id === staffCenterId),
+    [staffRole, dataset.centers, staffCenterId],
+  );
+
+  const resolvePendingAssignment = (person: AdminDevoteeRow) => {
+    const override = rowAssignments[person.userId];
+    const centerId =
+      override?.centerId ??
+      (staffRole === 'in_charge' && staffCenterId ? staffCenterId : person.centerId || defaultCenterId);
+    let batchId = '';
+    if (override) {
+      batchId = override.batchId;
+    } else if (
+      person.batchId &&
+      (!centerId || dataset.batches.some((b) => b.id === person.batchId && b.centerId === centerId))
+    ) {
+      batchId = person.batchId;
+    } else if (
+      defaultBatchId &&
+      (!centerId || dataset.batches.some((b) => b.id === defaultBatchId && b.centerId === centerId))
+    ) {
+      batchId = defaultBatchId;
+    }
+    return { centerId, batchId };
+  };
+
+  const eligiblePending = pendingAccounts
+    .map((person) => {
+      const { centerId, batchId } = resolvePendingAssignment(person);
+      const blockedByGuardian = person.isUnder18 && !person.guardianConfirmed;
+      return { person, centerId, batchId, eligible: !blockedByGuardian && Boolean(centerId && batchId) };
+    })
+    .filter((item) => item.eligible);
+
+  const selectedEligible = eligiblePending.filter((item) => Boolean(selectedPendingIds[item.person.userId]));
+  const allEligibleSelected = eligiblePending.length > 0 && selectedEligible.length === eligiblePending.length;
 
   return (
     <section className="stack" aria-labelledby="access-heading" data-testid="screen-access">
@@ -315,23 +430,154 @@ export function AccessScreen({
         emptyMessage="No pending approvals or staff records were found."
       >
         <div className="card stack">
-          <h2>Pending approvals ({pendingAccounts.length})</h2>
+          <div className="row-wrap" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <h2>Pending approvals ({pendingAccounts.length})</h2>
+            {pendingAccounts.length > 0 && (
+              <div className="row-wrap" style={{ alignItems: 'center' }}>
+                <label className="row-wrap" style={{ alignItems: 'center', gap: '0.4rem' }}>
+                  <input
+                    type="checkbox"
+                    data-testid="pending-select-all"
+                    checked={allEligibleSelected}
+                    disabled={eligiblePending.length === 0 || accessWrite.state === 'saving'}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        const next: Record<string, boolean> = {};
+                        for (const item of eligiblePending) {
+                          next[item.person.userId] = true;
+                        }
+                        setSelectedPendingIds(next);
+                      } else {
+                        setSelectedPendingIds({});
+                      }
+                    }}
+                  />
+                  <span>Select all eligible ({eligiblePending.length})</span>
+                </label>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  data-testid="pending-approve-selected"
+                  disabled={selectedEligible.length === 0 || accessWrite.state === 'saving'}
+                  onClick={() =>
+                    void accessWrite.run({
+                      type: 'approve_bulk',
+                      approvals: selectedEligible.map((item) => ({
+                        userId: item.person.userId,
+                        centerId: item.centerId,
+                        batchId: item.batchId,
+                      })),
+                    })
+                  }
+                >
+                  Approve selected ({selectedEligible.length})
+                </button>
+              </div>
+            )}
+          </div>
           {pendingAccounts.length === 0 ? (
             <p className="muted">No pending accounts waiting for approval.</p>
           ) : (
             <div className="stack">
+              <div className="card-subtle filter-bar" data-testid="pending-quick-assign-bar">
+                <label className="field">
+                  Default Center (quick-assign)
+                  <select
+                    data-testid="pending-default-center"
+                    value={defaultCenterId}
+                    disabled={staffRole === 'in_charge' && Boolean(staffCenterId)}
+                    onChange={(e) => {
+                      setDefaultCenterId(e.target.value);
+                      setDefaultBatchId('');
+                    }}
+                  >
+                    <option value="">Select center</option>
+                    {allowedCenters.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  Default Batch (quick-assign)
+                  <select
+                    data-testid="pending-default-batch"
+                    value={defaultBatchId}
+                    onChange={(e) => setDefaultBatchId(e.target.value)}
+                  >
+                    <option value="">Select batch</option>
+                    {dataset.batches
+                      .filter((b) => !defaultCenterId || b.centerId === defaultCenterId)
+                      .map((b) => (
+                        <option key={b.id} value={b.id}>{b.name}</option>
+                      ))}
+                  </select>
+                </label>
+              </div>
               {pendingAccounts.map((person) => {
                 const blockedByGuardian = person.isUnder18 && !person.guardianConfirmed;
+                const { centerId: rowCenterId, batchId: rowBatchId } = resolvePendingAssignment(person);
+                const rowReady = !blockedByGuardian && Boolean(rowCenterId && rowBatchId);
                 return (
-                  <article className="card-subtle row-wrap" style={{ justifyContent: 'space-between' }} key={person.userId}>
-                    <div>
-                      <strong>{person.displayName}</strong> <span className="mono muted">({person.email})</span>
-                      <p className="muted" style={{ margin: 0 }}>
-                        {person.centerName || 'No center'} · {person.batchName || 'No batch'}
-                        {person.isUnder18 ? (person.guardianConfirmed ? ' · Under 18 (guardian confirmed)' : ' · Under 18 (guardian confirmation required)') : ''}
-                      </p>
+                  <article className="card-subtle row-wrap" style={{ justifyContent: 'space-between', alignItems: 'center' }} key={person.userId}>
+                    <div className="row-wrap" style={{ alignItems: 'center', gap: '0.6rem' }}>
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${person.displayName || person.email}`}
+                        data-testid={`pending-select-${person.userId}`}
+                        checked={Boolean(selectedPendingIds[person.userId]) && rowReady}
+                        disabled={!rowReady || accessWrite.state === 'saving'}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setSelectedPendingIds((prev) => ({ ...prev, [person.userId]: checked }));
+                        }}
+                      />
+                      <div>
+                        <strong>{person.displayName}</strong> <span className="mono muted">({person.email})</span>
+                        <p className="muted" style={{ margin: 0 }}>
+                          {person.centerName || 'No center'} · {person.batchName || 'No batch'}
+                          {person.isUnder18 ? (person.guardianConfirmed ? ' · Under 18 (guardian confirmed)' : ' · Under 18 (guardian confirmation required)') : ''}
+                        </p>
+                      </div>
                     </div>
-                    <div className="row-wrap">
+                    <div className="row-wrap" style={{ alignItems: 'center' }}>
+                      <select
+                        aria-label={`Center for ${person.displayName || person.email}`}
+                        data-testid={`pending-center-${person.userId}`}
+                        value={rowCenterId}
+                        disabled={(staffRole === 'in_charge' && Boolean(staffCenterId)) || accessWrite.state === 'saving'}
+                        onChange={(e) => {
+                          const nextCenterId = e.target.value;
+                          setRowAssignments((prev) => ({
+                            ...prev,
+                            [person.userId]: { centerId: nextCenterId, batchId: '' },
+                          }));
+                        }}
+                      >
+                        <option value="">Select center</option>
+                        {allowedCenters.map((c) => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label={`Batch for ${person.displayName || person.email}`}
+                        data-testid={`pending-batch-${person.userId}`}
+                        value={rowBatchId}
+                        disabled={!rowCenterId || accessWrite.state === 'saving'}
+                        onChange={(e) => {
+                          const nextBatchId = e.target.value;
+                          setRowAssignments((prev) => ({
+                            ...prev,
+                            [person.userId]: { centerId: rowCenterId, batchId: nextBatchId },
+                          }));
+                        }}
+                      >
+                        <option value="">Select batch</option>
+                        {dataset.batches
+                          .filter((b) => b.centerId === rowCenterId)
+                          .map((b) => (
+                            <option key={b.id} value={b.id}>{b.name}</option>
+                          ))}
+                      </select>
                       {blockedByGuardian && (
                         <button type="button" data-testid={`confirm-guardian-${person.userId}`} onClick={() => setGuardianTarget(person.userId)}>
                           Confirm guardian
@@ -341,8 +587,15 @@ export function AccessScreen({
                         type="button"
                         className="btn-primary"
                         data-testid={`approve-${person.userId}`}
-                        disabled={blockedByGuardian || accessWrite.state === 'saving'}
-                        onClick={() => void accessWrite.run({ type: 'approve', userId: person.userId })}
+                        disabled={!rowReady || accessWrite.state === 'saving'}
+                        onClick={() =>
+                          void accessWrite.run({
+                            type: 'approve',
+                            userId: person.userId,
+                            centerId: rowCenterId,
+                            batchId: rowBatchId,
+                          })
+                        }
                       >
                         Approve
                       </button>

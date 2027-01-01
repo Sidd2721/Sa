@@ -13,6 +13,7 @@ import {
   mapStaffDashboardOverview,
   parseBulkInviteCsv,
   resetTempPasswordWithClient,
+  staffActionWithClient,
   validateHttpsLink,
   validateOrgRenameName,
 } from './adminData.js';
@@ -418,5 +419,111 @@ describe('Release 1 warm light tokens, 4-step typography, five-tab navigation, r
     assert.match(viteConfigSource, /VITE_GIT_COMMIT/);
     assert.match(viteConfigSource, /VERCEL_GIT_COMMIT_SHA/);
     assert.match(viteConfigSource, /git rev-parse --short/);
+  });
+});
+
+describe('fast pending approval and existing-account activation', () => {
+  it('passes center_id and batch_id in staffActionWithClient approve payload and formats validation errors', async () => {
+    const rpcCalls: Array<{ fn: string; params: Record<string, unknown> | undefined }> = [];
+    const client = {
+      async rpc(fn: string, params?: Record<string, unknown>) {
+        rpcCalls.push({ fn, params });
+        if (params?.p_target_user_id === 'u-missing-dob') {
+          return { data: null, error: { message: 'birth_date_required' } };
+        }
+        if (params?.p_target_user_id === 'u-unassigned') {
+          return { data: null, error: { message: 'not_approvable' } };
+        }
+        return { data: { ok: true, action: 'approve' }, error: null };
+      },
+    };
+
+    await staffActionWithClient(client, 'approve', 'u-pending-1', {
+      center_id: 'c-1',
+      batch_id: 'b-1',
+    });
+    assert.deepEqual(rpcCalls[0], {
+      fn: 'staff_actions',
+      params: {
+        p_action: 'approve',
+        p_target_user_id: 'u-pending-1',
+        p_payload: { center_id: 'c-1', batch_id: 'b-1' },
+      },
+    });
+
+    await assert.rejects(
+      () => staffActionWithClient(client, 'approve', 'u-missing-dob', { center_id: 'c-1', batch_id: 'b-1' }),
+      /birth date/i,
+    );
+    await assert.rejects(
+      () => staffActionWithClient(client, 'approve', 'u-unassigned', {}),
+      /center and batch/i,
+    );
+  });
+
+  it('handles activatedExisting responses in createAccountWithClient without requiring a temporary password', async () => {
+    const client = {
+      functions: {
+        async invoke(fn: string, options: { body: Record<string, unknown> }) {
+          assert.equal(fn, 'create-account');
+          if (options.body.email === 'active@example.org') {
+            return {
+              data: { error: 'An account with this email already exists. Use Reset temporary password instead.' },
+              error: null,
+            };
+          }
+          return {
+            data: {
+              ok: true,
+              activatedExisting: true,
+              userId: 'u-google-1',
+              email: 'google.pending@example.org',
+            },
+            error: null,
+          };
+        },
+      },
+    };
+
+    const res = await createAccountWithClient(client, {
+      email: 'Google.Pending@Example.ORG',
+      centerId: 'c-1',
+      batchId: 'b-1',
+      role: 'devotee',
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.activatedExisting, true);
+    assert.equal(res.userId, 'u-google-1');
+    assert.equal(res.email, 'google.pending@example.org');
+    assert.equal(res.temporaryPassword, undefined);
+
+    await assert.rejects(
+      () =>
+        createAccountWithClient(client, {
+          email: 'active@example.org',
+          centerId: 'c-1',
+          batchId: 'b-1',
+        }),
+      /already exists/i,
+    );
+  });
+
+  it('exposes quick-assign, per-row center/batch, bulk approve, and activated-existing testids in UI screens', () => {
+    const govSource = fs.readFileSync(path.resolve('src/screens/GovernanceScreens.tsx'), 'utf8');
+    for (const marker of [
+      'pending-quick-assign-bar',
+      'pending-default-center',
+      'pending-default-batch',
+      'pending-select-all',
+      'pending-approve-selected',
+      'pending-center-',
+      'pending-batch-',
+      'pending-select-',
+    ]) {
+      assert.ok(govSource.includes(marker), `GovernanceScreens.tsx missing ${marker}`);
+    }
+
+    const devoteesSource = fs.readFileSync(path.resolve('src/screens/DevoteesScreens.tsx'), 'utf8');
+    assert.ok(devoteesSource.includes('activated-existing-account'));
   });
 });

@@ -26,6 +26,17 @@ function istToday(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 }
 
+function isMinorOnDate(birthDate: string | null | undefined, today: string): boolean {
+  if (!birthDate || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return false;
+  const birthYear = Number(birthDate.slice(0, 4));
+  const todayYear = Number(today.slice(0, 4));
+  let age = todayYear - birthYear;
+  if (today.slice(5, 10) < birthDate.slice(5, 10)) {
+    age -= 1;
+  }
+  return age < 18;
+}
+
 Deno.serve(async (request) => {
   const cors = buildCorsHeaders(request, denoEnvObject());
   const json = (body: unknown, status = 200) => Response.json(body, { status, headers: cors.headers });
@@ -108,11 +119,130 @@ Deno.serve(async (request) => {
 
     const existingProfile = await admin
       .from('profiles')
-      .select('user_id')
+      .select('user_id,status,center_id,birth_date,joined_on')
       .eq('email', email)
       .maybeSingle();
+    if (existingProfile.error) {
+      await reportFunctionError('create-account', existingProfile.error.message, { step: 'lookup_existing_profile' });
+      return json({ error: 'Unable to check existing account right now.' }, 500);
+    }
     if (existingProfile.data?.user_id) {
-      return json({ error: 'An account with this email already exists. Use Reset temporary password instead.' }, 409);
+      const existing = existingProfile.data as {
+        user_id: string;
+        status: string;
+        center_id: string | null;
+        birth_date: string | null;
+        joined_on: string | null;
+      };
+      if (existing.status !== 'pending' || existing.center_id !== null) {
+        return json({ error: 'An account with this email already exists. Use Reset temporary password instead.' }, 409);
+      }
+
+      if (isMinorOnDate(existing.birth_date, today)) {
+        const guardianConsent = await admin
+          .from('consents')
+          .select('user_id')
+          .eq('user_id', existing.user_id)
+          .eq('kind', 'guardian')
+          .not('confirmed_at', 'is', null)
+          .maybeSingle();
+        if (guardianConsent.error) {
+          await reportFunctionError('create-account', guardianConsent.error.message, { step: 'guardian_check' });
+          return json({ error: 'Unable to verify guardian confirmation right now.' }, 500);
+        }
+        if (!guardianConsent.data) {
+          return json(
+            {
+              error:
+                'Guardian confirmation is required before activating an under-18 account. Use Pending approvals -> Confirm guardian.',
+            },
+            400,
+          );
+        }
+      }
+
+      const staffRole = role === 'devotee' ? null : role;
+      const expiresAt = new Date(Date.now() + 14 * 86_400_000).toISOString();
+      const inviteRes = await admin.from('invitations').upsert(
+        {
+          email,
+          center_id: centerId,
+          batch_id: batchId,
+          role: staffRole,
+          invite_role: role,
+          invited_by: callerAuth.user.id,
+          expires_at: expiresAt,
+          accepted_at: new Date().toISOString(),
+        },
+        { onConflict: 'email' },
+      );
+      if (inviteRes.error) {
+        await reportFunctionError('create-account', inviteRes.error.message, { step: 'activate_invitations' });
+        return json({ error: 'Unable to record invitation for this account.' }, 500);
+      }
+
+      const profileRes = await admin
+        .from('profiles')
+        .update({
+          center_id: centerId,
+          batch_id: batchId,
+          status: 'active',
+          joined_on: existing.joined_on ?? today,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('user_id', existing.user_id);
+      if (profileRes.error) {
+        await reportFunctionError('create-account', profileRes.error.message, { step: 'activate_profile' });
+        return json({ error: 'Unable to activate existing pending account.' }, 500);
+      }
+
+      const existingAssign = await admin
+        .from('devotee_assignments')
+        .select('id')
+        .eq('user_id', existing.user_id)
+        .limit(1)
+        .maybeSingle();
+      if (!existingAssign.data) {
+        const assignRes = await admin.from('devotee_assignments').insert({
+          user_id: existing.user_id,
+          from_date: existing.joined_on ?? today,
+          center_id: centerId,
+          batch_id: batchId,
+        });
+        if (assignRes.error) {
+          await reportFunctionError('create-account', assignRes.error.message, { step: 'activate_assignment' });
+          return json({ error: 'Account activated, but failed to create initial batch assignment.' }, 500);
+        }
+      }
+
+      if (staffRole) {
+        const staffRes = await admin.from('staff_members').upsert(
+          {
+            user_id: existing.user_id,
+            role: staffRole,
+            center_id: staffRole === 'in_charge' ? centerId : null,
+          },
+          { onConflict: 'user_id' },
+        );
+        if (staffRes.error) {
+          await reportFunctionError('create-account', staffRes.error.message, { step: 'activate_staff_members' });
+          return json({ error: 'Account activated, but failed to assign staff role.' }, 500);
+        }
+      }
+
+      await admin.from('audit_log').insert({
+        actor_id: callerAuth.user.id,
+        action: 'staff_create_account',
+        target_user_id: existing.user_id,
+        detail: { center_id: centerId, batch_id: batchId, role, activated_existing: true },
+      });
+
+      return json({
+        ok: true,
+        activatedExisting: true,
+        userId: existing.user_id,
+        email,
+      });
     }
 
     const temporaryPassword = generateTemporaryPassword(16);

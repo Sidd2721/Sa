@@ -58,7 +58,9 @@ export function CreateAccountPanel({
   const [inviteCenter, setInviteCenter] = useState(() => (staffRole === 'in_charge' && staffCenterId ? staffCenterId : ''));
   const [inviteBatch, setInviteBatch] = useState('');
   const [inviteRole, setInviteRole] = useState<'devotee' | 'in_charge' | 'admin'>('devotee');
-  const [createdCredential, setCreatedCredential] = useState<CreateAccountResult | null>(null);
+  const [createdCredential, setCreatedCredential] = useState<
+    (CreateAccountResult & { centerName?: string; batchName?: string }) | null
+  >(null);
   const [copiedCreatedPassword, setCopiedCreatedPassword] = useState(false);
 
   useEffect(() => {
@@ -122,7 +124,13 @@ export function CreateAccountPanel({
         batchId: input.batchId,
         role: staffRole === 'in_charge' ? 'devotee' : input.role,
       });
-      setCreatedCredential(created);
+      const center = dataset.centers.find((c) => c.id === input.centerId);
+      const batch = dataset.batches.find((b) => b.id === input.batchId);
+      setCreatedCredential({
+        ...created,
+        centerName: center?.name ?? '',
+        batchName: batch?.name ?? '',
+      });
       setCopiedCreatedPassword(false);
       setInviteEmail('');
       onCreated?.();
@@ -138,7 +146,28 @@ export function CreateAccountPanel({
         Creates an account immediately with a one-time temporary password. In-charges may create devotee accounts only in their own center.
       </p>
       <WriteStateBanner state={createAccountHook.state} error={createAccountHook.error} testIdPrefix="invite-write" />
-      {createdCredential && (
+      {createdCredential && createdCredential.activatedExisting && (
+        <div className="banner banner-ok stack" role="status" data-testid="activated-existing-account">
+          <strong>Existing pending account activated</strong>
+          <p style={{ margin: 0 }}>
+            Access granted for <strong>{createdCredential.email}</strong> (existing Google/pending account activated in{' '}
+            <strong>
+              {createdCredential.centerName || 'selected center'} · {createdCredential.batchName || 'selected batch'}
+            </strong>
+            ).
+          </p>
+          <div className="row-wrap">
+            <button
+              type="button"
+              data-testid="dismiss-activated-account"
+              onClick={() => setCreatedCredential(null)}
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+      {createdCredential && !createdCredential.activatedExisting && createdCredential.temporaryPassword && (
         <div className="banner banner-warn stack" role="status" data-testid="temp-password-once">
           <strong>Temporary password — shown once</strong>
           <p style={{ margin: 0 }}>
@@ -151,7 +180,9 @@ export function CreateAccountPanel({
                 type="button"
                 data-testid="copy-temp-password"
                 onClick={() => {
-                  void navigator.clipboard?.writeText(createdCredential.temporaryPassword);
+                  if (createdCredential.temporaryPassword) {
+                    void navigator.clipboard?.writeText(createdCredential.temporaryPassword);
+                  }
                   setCopiedCreatedPassword(true);
                 }}
               >
